@@ -205,3 +205,5 @@ Rust→Lean）各自证明同一命题，双向不一致时结果即为可疑—
 | 2026-12-18 | 探测 `Nat.land / Nat.lor / Nat.xor / Nat.shiftLeft / Nat.shiftRight` 核心可用性 | ✅ 五个名字均在 4.36.0 核心解析；`lean probe_natbw.lean` EXIT 0 |
 | 2026-12-18 | `check examples/bitwise_inv_test.json --lean-out lean/bitwise_cert.lean` | ✅ Z3 通过，不变量两条均验证 |
 | 2026-12-18 | `lean bitwise_cert.lean`（含 `Int.ofNat(Nat.land …)` 编码，`simp_all;omega` 路径） | ✅ EXIT 0 |
+| 2026-12-18 | **阶段三 c：CSP R1–R3 健康性条件 Lean 移植** | |
+| 2026-12-18 | `lean/csp_r1_r3.lean` 生成：R1/R2/R3min 定义；通用进程与有界长度进程的健全性实例；`CSPHealthy` 结构体；工具可靠性边界定理 `tool_soundness_boundary`；文档化 R2 可达性缺口（开放研究项） | ✅ EXIT 0 |

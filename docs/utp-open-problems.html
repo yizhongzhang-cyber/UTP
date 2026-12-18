@@ -368,10 +368,11 @@ code {
         <div class="tags">
           <span class="tag tag-theory">理论空白</span>
           <span class="tag tag-tool">直接影响此工具</span>
+          <span class="tag tag-hard">R1–R3 Lean 移植已落地，R2 可达性缺口待后续</span>
         </div>
         <div class="lean-block">
           <div class="lean-label">Lean 4 方向</div>
-          <p>目前最完整的 UTP 机械化在 Isabelle/HOL（Foster & Woodcock 的 <code>UTP</code> AFP 条目）。可以把<strong> R1–R3 的 Lean 4 移植</strong>作为起点，然后证明你们的 <code>ConcurrentSystem</code> 只验证了 R1（trace 单调性），而 R2（trace 前缀封闭性）和 R3（初始稳定性）被隐式假设但未被检查——这是一个具体的健全性缺口。</p>
+          <p>目前最完整的 UTP 机械化在 Isabelle/HOL（Foster & Woodcock 的 <code>UTP</code> AFP 条目）。<strong>2026-12-18 落地：</strong><code>lean/csp_r1_r3.lean</code> 完成了 R1–R3 的 Lean 4 移植——定义了 R1（前缀封闭）、R2（后缀扩展）、R3min（初始稳定性）三个健康性谓词，证明了通用进程和有界长度进程满足全部三个条件（<code>CSPHealthy</code> 结构体），给出工具可靠性边界定理 <code>tool_soundness_boundary</code>，并以 Lean 定理形式文档化了 R2 可达性缺口：有界长度进程（工具 BMC 的抽象模型）是完全 CSP 健全的；而基于"从固定初始状态可达"的具体可达集可能不是 R2 健全的，因为后向扩展 s++t 可能需要从不同初始状态出发——这是并发验证可扩展性方向的具体开放问题。EXIT 0 核查通过。</p>
         </div>
       </div>
     </article>
@@ -437,9 +438,9 @@ code {
         </tr>
         <tr>
           <td>CSP 健康性 R1–R3</td>
-          <td><span class="dot dot-partial"></span>Isabelle 有机械化</td>
+          <td><span class="dot dot-partial"></span>Isabelle 有机械化；Lean 4 移植已落地</td>
           <td>可编码</td>
-          <td>并发验证的可扩展性</td>
+          <td>R1–R3 定义与工具边界定理已验证；R2 可达性缺口文档化</td>
         </tr>
         <tr>
           <td>SMT 证明证书</td>
