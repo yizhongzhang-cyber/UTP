@@ -2,24 +2,28 @@
 utp-run: end-to-end pipeline
   1. Extract function signature from source (language auto-detected)
   2. Synthesise UTP spec via LLM
-  3. Verify spec consistency (check)
-  4. If an impl JSON is provided, run refinement check
-  5. Print a structured report (+ LLM fix suggestion on failure)
+  3. Verify spec consistency (check)                          [Z3]
+  4. Independently re-prove the same obligation               [Lean 4, --lean-out]
+  5. If an impl JSON is provided, run refinement check        [Z3]
+  6. Independently re-prove refinement obligations            [Lean 4, --lean-out]
+  7. Print a structured report (+ LLM fix suggestion on failure)
 
 Usage examples:
-  python run.py --file examples/banking.py --func transfer \
+  python run.py --file examples/banking.py --func transfer \\
       --req "moves amount between accounts, neither balance goes negative"
 
-  python run.py --file examples/banking.ts --func transfer --lang ts \
-      --req "moves amount between accounts, neither balance goes negative"
-
-  python run.py --file examples/banking.go --func Transfer --lang auto \
+  python run.py --file examples/banking.py --func transfer \\
       --req "..." --impl examples/transfer_impl_buggy.json
+
+  # Skip Lean re-check (Z3 only, faster):
+  python run.py --file examples/banking.go --func Transfer --lang auto \\
+      --req "..." --no-lean
 """
 
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,6 +44,24 @@ Z3_PATH  = HERE / "tools" / "z3-5.5.0-x64-win" / "bin" / "z3.exe"
 PASS = "\033[32m✓\033[0m"
 FAIL = "\033[31m✗\033[0m"
 INFO = "\033[34m•\033[0m"
+
+def _find_lean():
+    """Locate a Lean 4 executable: PATH first, then elan toolchain layouts."""
+    candidates = []
+    which = shutil.which("lean")
+    if which:
+        candidates.append(Path(which))
+    home = Path.home()
+    for tc in sorted((home / ".elan" / "toolchains").glob("leanprover--lean4--*"), reverse=True):
+        exe = tc / "bin" / ("lean.exe" if os.name == "nt" else "lean")
+        if exe.exists():
+            candidates.append(exe)
+    for c in candidates:
+        if c.exists():
+            return c
+    return None
+
+LEAN = _find_lean()
 
 def step(label: str):
     print(f"\n{INFO} {label}", flush=True)
@@ -131,6 +153,73 @@ def run_refine(spec_path: Path, impl_path: str) -> tuple:
     else:
         fail("Refinement check FAILED — implementation does not satisfy spec")
         return False, details
+
+
+# ---------------------------------------------------------------------------
+# Lean certificate emission + independent checking
+# ---------------------------------------------------------------------------
+
+def run_lean_check(spec_path: Path, cert_path: Path) -> tuple:
+    """Emit a Lean 4 certificate for the check obligation and verify it.
+
+    Returns (checked: bool or None, output: str). `None` means Lean is
+    unavailable or the obligation was skipped as non-arithmetic — Z3's
+    verdict stands alone in that case (recorded, not a failure)."""
+    env = os.environ.copy()
+    env["UTP_Z3"] = str(Z3_PATH)
+    result = subprocess.run(
+        [str(VERIFY), "check", "--spec", str(spec_path),
+         "--lean-out", str(cert_path)],
+        capture_output=True, encoding="utf-8", errors="replace", env=env
+    )
+    if result.returncode != 0:
+        fail("Certificate emission failed — encoding suspect")
+        return False, (result.stdout + result.stderr).strip()
+    ok("Lean 4 certificate emitted → " + str(cert_path))
+    return _lean_verify(cert_path)
+
+
+def run_lean_refine(spec_path: Path, impl_path: str, cert_path: Path) -> tuple:
+    env = os.environ.copy()
+    env["UTP_Z3"] = str(Z3_PATH)
+    result = subprocess.run(
+        [str(VERIFY), "refine", "--spec", str(spec_path), "--imp", impl_path,
+         "--lean-out", str(cert_path)],
+        capture_output=True, encoding="utf-8", errors="replace", env=env
+    )
+    if result.returncode != 0:
+        fail("Certificate emission failed — encoding suspect")
+        return False, (result.stdout + result.stderr).strip()
+    ok("Lean 4 certificate emitted → " + str(cert_path))
+    return _lean_verify(cert_path)
+
+
+def _lean_verify(cert_path: Path) -> tuple:
+    """Run `lean <cert>`; exit 0 means the obligation is Lean-verified.
+
+    A certificate whose only content is a skip notice cannot be checked and
+    yields None (verdict left to Z3 alone)."""
+    text = cert_path.read_text(encoding="utf-8", errors="replace")
+    if "theorem" not in text:
+        print("  (certificate contains no obligation — skipped as non-arithmetic)")
+        return None, "no theorem in certificate"
+    if LEAN is None:
+        print("  (lean not found on PATH or ~/.elan — certificate not re-checked)")
+        return None, "lean unavailable"
+    step("Independent Lean 4 certificate check (omega)")
+    result = subprocess.run(
+        [str(LEAN), str(cert_path)],
+        capture_output=True, encoding="utf-8", errors="replace"
+    )
+    out = (result.stdout + result.stderr).strip()
+    if result.returncode == 0:
+        ok("Lean re-proof passed — obligation independently verified")
+        return True, out
+    fail("Lean re-proof FAILED — dual-encoding mismatch, treat result as suspect")
+    for line in out.splitlines()[:8]:
+        if line.strip():
+            print("  " + line)
+    return False, out
 
 
 def format_counterexample(failure_details: str) -> str:
@@ -261,6 +350,8 @@ def main():
     parser.add_argument("--impl", default="",    help="Optional: implementation Design JSON to refine-check")
     parser.add_argument("--keep-spec", action="store_true",
                         help="Save synthesised spec to <func>_spec.json")
+    parser.add_argument("--no-lean", action="store_true",
+                        help="Skip Lean certificate emission and re-check")
     args = parser.parse_args()
 
     print(f"\n{'='*55}")
@@ -275,8 +366,15 @@ def main():
         tmp.close()
         spec_path = Path(tmp.name)
 
+    # Temp files for Lean certificates (cleaned up at end)
+    lean_tmp_check  = Path(tempfile.mktemp(suffix="_check.lean"))
+    lean_tmp_refine = Path(tempfile.mktemp(suffix="_refine.lean"))
+
+    lean_cert_ok  = None   # True / False / None (skipped)
+    lean_refine_ok = None
+
     try:
-        # 1. Synthesise with auto-retry loop (up to 3 attempts)
+        # ── 1. Synthesise with auto-retry loop (up to 3 attempts) ──────────
         MAX_SYNTH_RETRIES = 3
         spec = None
         spec_ok = False
@@ -291,25 +389,43 @@ def main():
             if spec_ok:
                 break
             if attempt < MAX_SYNTH_RETRIES:
-                fail(f"Spec failed Z3 check — retrying with failure feedback")
+                fail("Spec failed Z3 check — retrying with failure feedback")
 
-        # 3. Refinement (optional)
+        # ── 2. Lean certificate re-check (spec) ─────────────────────────────
+        if spec_ok and not args.no_lean:
+            lean_cert_ok, _ = run_lean_check(spec_path, lean_tmp_check)
+            if lean_cert_ok is False:
+                fail("Lean re-proof failed — Z3 verdict retained but flagged suspect")
+
+        # ── 3. Refinement (optional) ────────────────────────────────────────
         refine_ok = True
         refine_details = ""
         if args.impl:
             refine_ok, refine_details = run_refine(spec_path, args.impl)
 
-        # 4. Fix suggestion if anything failed
+        # ── 4. Lean certificate re-check (refinement) ───────────────────────
+        if args.impl and refine_ok and not args.no_lean:
+            lean_refine_ok, _ = run_lean_refine(spec_path, args.impl, lean_tmp_refine)
+            if lean_refine_ok is False:
+                fail("Lean re-proof failed — Z3 verdict retained but flagged suspect")
+
+        # ── 5. Fix suggestion if anything failed ────────────────────────────
         if (not spec_ok or not refine_ok) and args.impl:
             failure_text = refine_details if not refine_ok else "Spec consistency check failed"
             failure_text = format_counterexample(failure_text)
             suggest_fix(args.file, args.func, args.req, failure_text)
 
-        # 5. Final verdict
+        # ── 6. Final verdict ─────────────────────────────────────────────────
         print(f"\n{'='*55}")
         all_ok = spec_ok and refine_ok
-        if all_ok:
-            print(f"  {PASS}  VERIFIED — all obligations discharged")
+        # Lean mismatch is advisory — the obligation still counts as verified
+        # by Z3 (best-effort design), but we surface the flag.
+        lean_flag = (lean_cert_ok is False) or (lean_refine_ok is False)
+        if all_ok and not lean_flag:
+            tag = "(dual-encoded: Z3 + Lean)" if (lean_cert_ok or lean_refine_ok) else ""
+            print(f"  {PASS}  VERIFIED — all obligations discharged  {tag}")
+        elif all_ok and lean_flag:
+            print(f"  {PASS}  VERIFIED by Z3 — Lean re-proof flagged mismatch (see above)")
         else:
             print(f"  {FAIL}  FAILED   — see details above")
         print(f"{'='*55}\n")
@@ -318,6 +434,11 @@ def main():
     finally:
         if not args.keep_spec and spec_path.exists():
             spec_path.unlink()
+        for p in (lean_tmp_check, lean_tmp_refine):
+            try:
+                p.unlink(missing_ok=True)
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":

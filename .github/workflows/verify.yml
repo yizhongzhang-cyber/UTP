@@ -25,6 +25,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install Lean 4 (elan)
+        uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+
       - name: Cache Z3
         id: z3-cache
         uses: actions/cache@v4
@@ -116,6 +124,45 @@ jobs:
               if ($LASTEXITCODE -eq 0) {
                 Write-Host "::error::buggy spec $($case.spec) unexpectedly PASSED"
                 $fail = $true
+              }
+            }
+          }
+          if ($fail) { exit 1 }
+
+      - name: Lean certificate regression
+        shell: pwsh
+        run: |
+          $fail = $false
+          # Re-emit certificates for representative examples and re-check
+          # each with core Lean (omega) — a failing exit code is a regression
+          # of the dual-encoding contract.
+          $exe = "utp-verify\target\release\utp-verify.exe"
+          $cases = @(
+            @{ spec = "examples\transfer_req_spec.json";
+               imp  = "examples\transfer_impl_correct.json";
+               certs = @("check_transfer_cert.lean", "refine_transfer_cert.lean") }
+          )
+          foreach ($c in $cases) {
+            & $exe check --spec $c.spec --lean-out $c.certs[0]
+            if ($LASTEXITCODE -ne 0) { Write-Host "::error::check cert emission failed"; $fail = $true }
+            & $exe refine --spec $c.spec --imp $c.imp --lean-out $c.certs[1]
+            if ($LASTEXITCODE -ne 0) { Write-Host "::error::refine cert emission failed"; $fail = $true }
+          }
+          # Certificates already committed to the repo must also still check.
+          $leanFiles = @(
+            "lean\transfer_cert.lean",
+            "lean\transfer_refine_cert.lean",
+            "lean\UtpCert.lean"
+          )
+          $leanFiles += @("check_transfer_cert.lean", "refine_transfer_cert.lean")
+          foreach ($f in $leanFiles) {
+            if (Test-Path $f) {
+              lean $f
+              if ($LASTEXITCODE -ne 0) {
+                Write-Host "::error::Lean re-proof failed for $f"
+                $fail = $true
+              } else {
+                Write-Host "ok: $f"
               }
             }
           }

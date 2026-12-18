@@ -23,12 +23,33 @@ pub enum Ty {
     /// Set of elements; encoded as a Z3 Array sort (Array elem Bool).
     /// Serialises as {"SetT":{"elem":...}}.
     SetT { elem: Box<Ty> },
+    /// Named enumeration type; encoded as Int with named integer constants.
+    /// Serialises as {"EnumT":{"name":"Status"}}.
+    EnumT { name: String },
+    /// Named record type; flattened to one SMT constant per field.
+    /// Serialises as {"StructT":{"name":"Account"}}.
+    StructT { name: String },
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Var {
     pub name: String,
     pub ty: Ty,
+}
+
+/// Named enumeration: variants are encoded as integer constants (index = value).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct EnumDef {
+    pub name: String,
+    pub variants: Vec<String>,
+}
+
+/// Named record type: each field is a typed, named component.
+/// Variables of this type are flattened to one SMT constant per field.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct StructDef {
+    pub name: String,
+    pub fields: Vec<Var>,
 }
 
 /// A single refinement predicate in the UTP sense:
@@ -151,6 +172,14 @@ pub enum Expr {
     MapSet { map: Box<Expr>, key: Box<Expr>, val: Box<Expr> },
     /// Set functional update — adds one element: (store set elem true).
     SetAdd { set: Box<Expr>, elem: Box<Expr> },
+    /// Enum variant constant: resolves to the named integer constant
+    /// `<ty>_<variant>` declared alongside the enum definition.
+    /// Serialises as {"EnumVal":{"ty":"Status","variant":"Shipped"}}.
+    EnumVal { ty: String, variant: String },
+    /// Struct field access; the receiver must be a Var or PrimedVar of a
+    /// StructT type. Encoded as the flattened component symbol `<var>__<field>`.
+    /// Serialises as {"FieldGet":{"rec":{...},"field":"balance"}}.
+    FieldGet { rec: Box<Expr>, field: String },
 }
 
 /// A UTP Design: (pre, post) pair representing a refinement unit.
@@ -166,6 +195,12 @@ pub struct Design {
     pub post: Pred,
     /// Data invariants: must hold before AND after every call
     pub invariants: Vec<Pred>,
+    /// Named enumerations used by this design's types.
+    #[serde(default)]
+    pub enums: Vec<EnumDef>,
+    /// Named record types used by this design's types.
+    #[serde(default)]
+    pub structs: Vec<StructDef>,
 }
 
 impl Design {
@@ -247,6 +282,10 @@ pub struct StateMachine {
     /// Invariants that must hold in every reachable state
     #[serde(default)]
     pub invariants: Vec<Pred>,
+    /// Named enumerations used by this machine's variable types
+    /// (variants become integer constants in every generated script).
+    #[serde(default)]
+    pub enums: Vec<EnumDef>,
 }
 
 impl StateMachine {

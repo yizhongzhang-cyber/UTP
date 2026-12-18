@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use crate::ir::{CmpOp, Design, Expr, Pred, Protocol, Ty};
+use crate::ir::{CmpOp, Design, EnumDef, Expr, Pred, Protocol, StructDef, Ty};
 
 const POST: &str = "_post";
 
@@ -33,7 +33,8 @@ impl SmtChecker {
         let vars = design_closure_vars(d);
         let names: Vec<String> = vars.iter().map(|(n, _)| n.clone()).collect();
         let mut script = String::new();
-        declare_typed(&mut script, &vars);
+        script.push_str(&enum_decls(&d.enums));
+        declare_typed(&mut script, &vars, &d.structs);
         script.push_str(&format!("(assert {})\n", enc_pred(&d.pre)?));
         script.push_str(&format!("(assert {})\n", enc_pred(&d.post)?));
         if d.invariants.is_empty() {
@@ -101,11 +102,25 @@ impl SmtChecker {
             seeds,
         );
 
-        let pre_holds = self.check_impl_typed(&spec.pre, &imp.pre, &typed_vars)?;
+        // Merge enum and struct definitions from both designs.
+        let mut all_enums: Vec<EnumDef> = spec.enums.clone();
+        for e in &imp.enums {
+            if !all_enums.iter().any(|d| d.name == e.name) {
+                all_enums.push(e.clone());
+            }
+        }
+        let mut all_structs: Vec<StructDef> = spec.structs.clone();
+        for s in &imp.structs {
+            if !all_structs.iter().any(|d| d.name == s.name) {
+                all_structs.push(s.clone());
+            }
+        }
+
+        let pre_holds = self.check_impl_typed(&spec.pre, &imp.pre, &typed_vars, &all_enums, &all_structs)?;
         let framed_post = Pred::And(vec![spec.pre.clone(), imp_post.clone()]);
-        let post_holds  = self.check_impl_typed(&framed_post, &spec.post, &typed_vars)?;
+        let post_holds  = self.check_impl_typed(&framed_post, &spec.post, &typed_vars, &all_enums, &all_structs)?;
         let own_framed = Pred::And(vec![imp.pre.clone(), imp_post.clone()]);
-        let safety_holds = self.check_impl_typed(&own_framed, &spec.post, &typed_vars)?;
+        let safety_holds = self.check_impl_typed(&own_framed, &spec.post, &typed_vars, &all_enums, &all_structs)?;
         // Invariant obligation: within the impl's own domain (imp.pre ∧
         // renamed imp.post), every spec data invariant must hold. This is
         // what catches a missing guard: an impl with pre = true must keep
@@ -117,7 +132,7 @@ impl SmtChecker {
             Pred::And(vec![imp.pre.clone(), imp_post.clone()])
         };
         let invariants_hold = spec.invariants.is_empty()
-            || self.check_impl_typed(&inv_frame, &inv_conj, &typed_vars)?;
+            || self.check_impl_typed(&inv_frame, &inv_conj, &typed_vars, &all_enums, &all_structs)?;
         Ok(RefinementResult {
             impl_name: imp.name.clone(),
             spec_name:  spec.name.clone(),
@@ -263,9 +278,17 @@ impl SmtChecker {
     }
 
     /// Validity of p => q, encoded as unsat(p ∧ ¬q). Uses typed declaration.
-    fn check_impl_typed(&self, p: &Pred, q: &Pred, vars: &[(String, Ty)]) -> Result<bool> {
+    fn check_impl_typed(
+        &self,
+        p: &Pred,
+        q: &Pred,
+        vars: &[(String, Ty)],
+        enums: &[EnumDef],
+        structs: &[StructDef],
+    ) -> Result<bool> {
         let mut s = String::new();
-        declare_typed(&mut s, vars);
+        s.push_str(&enum_decls(enums));
+        declare_typed(&mut s, vars, structs);
         s.push_str(&format!(
             "(assert (and {} (not {})))\n(check-sat)\n",
             enc_pred(p)?,
@@ -347,6 +370,9 @@ fn smt_sort(ty: &Ty) -> String {
         // Map and Set use Z3 Array sorts.
         Ty::MapT { key, val } => format!("(Array {} {})", smt_sort(key), smt_sort(val)),
         Ty::SetT { elem } => format!("(Array {} Bool)", smt_sort(elem)),
+        // Enum is encoded as Int; StructT is always flattened (placeholder).
+        Ty::EnumT { .. } => "Int".into(),
+        Ty::StructT { .. } => "Int".into(),
     }
 }
 
@@ -367,23 +393,26 @@ pub(crate) fn z3_sort(ty: &Ty) -> Result<String> {
         Ty::Option(t) => z3_sort(t),
         Ty::Tuple { .. } | Ty::ResultT { .. } =>
             Err(anyhow!("use flattened component names for Tuple/ResultT sorts")),
+        Ty::EnumT { .. } => Ok("Int".into()),
+        Ty::StructT { .. } => Err(anyhow!("use flattened component names for StructT sorts")),
     }
 }
 
 /// Recursively declare flattened SMT constants for one variable.
 /// Tuple{fields:[A,B]} -> name__0 (sort A), name__1 (sort B).
 /// ResultT{ok:T,..}    -> name__ok (Bool), name__val (sort T).
+/// StructT{name}       -> name__field (field sort) for each field in structs.
 /// All other types use their direct sort (Option gets companion bool).
-fn component_declare(script: &mut String, name: &str, ty: &Ty) {
+fn component_declare(script: &mut String, name: &str, ty: &Ty, structs: &[StructDef]) {
     match ty {
         Ty::Tuple { fields } => {
             for (i, f) in fields.iter().enumerate() {
-                component_declare(script, &format!("{name}__{i}"), f);
+                component_declare(script, &format!("{name}__{i}"), f, structs);
             }
         }
         Ty::ResultT { ok, .. } => {
             script.push_str(&format!("(declare-fun {name}__ok () Bool)\n"));
-            component_declare(script, &format!("{name}__val"), ok);
+            component_declare(script, &format!("{name}__val"), ok, structs);
         }
         Ty::Option(_) => {
             script.push_str(&format!(
@@ -399,6 +428,16 @@ fn component_declare(script: &mut String, name: &str, ty: &Ty) {
                 "(assert (and (>= {name} -{half}) (<= {name} {max})))\n"
             ));
         }
+        Ty::StructT { name: sname } => {
+            if let Some(def) = structs.iter().find(|d| d.name == *sname) {
+                for f in &def.fields {
+                    component_declare(script, &format!("{name}__{}", f.name), &f.ty, structs);
+                }
+            } else {
+                // Unknown struct definition: declare as Int placeholder.
+                script.push_str(&format!("(declare-fun {name} () Int)\n"));
+            }
+        }
         _ => {
             script.push_str(&format!(
                 "(declare-fun {name} () {})\n",
@@ -408,11 +447,26 @@ fn component_declare(script: &mut String, name: &str, ty: &Ty) {
     }
 }
 
-/// Declare a set of typed variables (flattens Tuple and ResultT).
-pub fn declare_typed(script: &mut String, vars: &[(String, Ty)]) {
+/// Declare a set of typed variables (flattens Tuple, ResultT, and StructT).
+pub fn declare_typed(script: &mut String, vars: &[(String, Ty)], structs: &[StructDef]) {
     for (name, ty) in vars {
-        component_declare(script, name, ty);
+        component_declare(script, name, ty, structs);
     }
+}
+
+/// Emit SMT-LIB2 constant declarations for all enum definitions.
+/// Each variant becomes a declared-const Int asserted equal to its index.
+pub fn enum_decls(enums: &[EnumDef]) -> String {
+    let mut s = String::new();
+    for e in enums {
+        for (i, v) in e.variants.iter().enumerate() {
+            s.push_str(&format!(
+                "(declare-const {}_{} Int)\n(assert (= {}_{} {}))\n",
+                e.name, v, e.name, v, i
+            ));
+        }
+    }
+    s
 }
 
 /// Legacy: declare a list of names as Int (backward compat for refinement checks).

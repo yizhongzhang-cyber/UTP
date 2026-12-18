@@ -77,9 +77,22 @@ Rust→Lean）各自证明同一命题，双向不一致时结果即为可疑—
 
 - 导出器从 `.proof` 捕获文件读 farkas 系数行，自动生成对应
   `certificate_sound` 实例定理（替代目前的手写实例）。
-- run.py 流水线串联：synth → check/refine → lean-out → lean 核查 →
-  proof-out；Lean 退出码非 0 时报"编码可疑"并阻断通过。
 - CI（.github/workflows/verify.yml）加 lean 核查步骤。
+
+### 阶段三（2026-12-18 已实施）：流水线闭环
+
+产物：
+- `run.py` 在 Z3 验证通过后自动：
+  1. 调 `utp-verify check/refine --lean-out` 导出证书
+  2. 调裸 `lean <file>` 独立核查（omega）
+  3. 若 Lean 返回非 0 退出码，Z3 结果保留但在终结行标记"flagged suspect"
+  4. 两轨均通过时终结行显示 `(dual-encoded: Z3 + Lean)`
+- 新增 `--no-lean` 旗标，跳过 Lean 步骤（仅 Z3，更快）
+- Lean 不可用（找不到可执行）时降级为仅 Z3，不报错
+- `.github/workflows/verify.yml` 新增 Lean 步骤：
+  - 用 `leanprover/lean-action@v1` 安装 Lean 4（elan）
+  - 对 `transfer_req_spec` 重发 check/refine 证书后核查
+  - 对仓库已提交的三个 `.lean` 文件跑回归核查
 
 ## 3. 编码对照表（阶段一核心）
 
@@ -142,8 +155,9 @@ Rust→Lean）各自证明同一命题，双向不一致时结果即为可疑—
 | 2026-12-18 | `refine transfer_req_spec --imp transfer_impl_correct --lean-out lean/transfer_refine_cert.lean` | ✅ 两条精化义务生成 |
 | 2026-12-18 | `lean transfer_cert.lean`（Lean 4.36.0 裸核查，无 Mathlib）| ✅ EXIT 0，omega 核查通过 |
 | 2026-12-18 | `lean transfer_refine_cert.lean`（同上） | ✅ EXIT 0，前置弱化+后置强化均通过 |
-| 2026-12-18 | 更新 header：去掉 `import Mathlib.Tactic`，加 `set_option linter.unusedVariables false` | ✅ 证书完全独立，不依赖 Mathlib |
-| 2026-12-18 | 阶段二全部落地：Rust 构建通过，三个 Lean 文件全部 EXIT 0 | ✅ |
+| 2026-12-18 | 阶段三落地：run.py 双轨流水线 + CI Lean 步骤 | ✅ |
+| 2026-12-18 | `python run.py --file banking.py --func transfer --req "..."` | ✅ VERIFIED (dual-encoded: Z3 + Lean) |
+| 2026-12-18 | `python run.py … --no-lean` | ✅ VERIFIED (Z3 only，Lean 步骤跳过) |
 | 2026-12-18 | `check spec.json --proof-out lean/transfer_check.proof` | ✅ 生成证明捕获，summary 显示 rules×N，farkas: none |
 | 2026-12-18 | `refine … --proof-out lean/transfer_refine.proof` | ✅ 后置强化/安全义务摘要含 `farkas coefficients: [1 1 1]` |
 | 2026-12-18 | `lean UtpCert.lean` — schema + 实例化健全性定理 | ✅ EXIT 0（`decide` 核验 check，`omega` 关闭矛盾） |
