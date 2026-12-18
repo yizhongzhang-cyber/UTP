@@ -272,7 +272,7 @@ code {
   <header class="site-header">
     <p class="eyebrow">Unifying Theories of Programming</p>
     <h1>程序理论中的前沿开放问题</h1>
-    <p class="lead">UTP 的 Design 核心已经成熟，但这六个问题代表了当前研究边界——每一个都可以用 Lean 4 作为形式化载体去推进。其中第 06 项（证明证书）的阶段一已于 2026-12-18 在本仓库落地。</p>
+    <p class="lead">UTP 的 Design 核心已经成熟，但这六个问题代表了当前研究边界——每一个都可以用 Lean 4 作为形式化载体去推进。其中第 06 项（证明证书）的三个阶段已于 2026-12-18 在本仓库全部落地并接入 CI。</p>
   </header>
 
   <div class="section-label">核心理论问题</div>
@@ -387,11 +387,11 @@ code {
         <div class="tags">
           <span class="tag tag-tool">直接影响此工具</span>
           <span class="tag tag-theory">可信度问题</span>
-          <span class="tag tag-hard">阶段一已落地</span>
+          <span class="tag tag-hard">三阶段全部落地</span>
         </div>
         <div class="lean-block">
           <div class="lean-label">Lean 4 方向</div>
-          <p><code>lean4-smt</code> 项目（Abdalrhman Mohamed 等）正在构建 SMT → Lean 证明重建管道。<strong>阶段一于 2026-12-18 落地</strong>：<code>check</code> / <code>refine</code> 支持 <code>--lean-out</code>，每条义务独立翻译成无 Mathlib 依赖的 Lean 4 定理（<code>omega</code> 重证明），Z3 与 Lean 双编码交叉验证，transfer 的 check 与 refine 证书均以退出码 0 核查通过。<strong>阶段二同日落地</strong>：<code>--proof-out</code> 捕获每条义务的 Z3 原始证明项并输出规则计数摘要；refine 义务的证明中实测出现 <code>th-lemma arith farkas 1 1 1</code>，提取器抓到系数 [1,1,1]；<code>lean/UtpCert.lean</code> 给出证书语义（Lin3 行、Cert3.check 良构条件、捕获证书的 <code>decide</code> 核验、健全性实例的 <code>omega</code> 证明）。阶段三待办：从捕获文件自动生成健全性实例定理、流水线串联 Lean 核查、接入 CI。全过程见 <code>docs/proof-certificates.md</code>。</p>
+          <p><strong>三个阶段均于 2026-12-18 落地。</strong>阶段一（提交 <code>0185a9a</code>）：<code>check</code> / <code>refine</code> 支持 <code>--lean-out</code>，每条义务独立翻译为无 Mathlib 依赖的 Lean 4 定理，由核心 tactic <code>omega</code> 重证明，Z3 与 Lean 双编码交叉验证同一命题。阶段二（提交 <code>50e9864</code>）：<code>--proof-out</code> 捕获每条义务的 Z3 原始证明项并输出规则计数摘要；refine 义务的证明中实测出现 <code>th-lemma arith farkas 1 1 1</code>，提取器抓到系数 [1,1,1]；<code>lean/UtpCert.lean</code> 给出证书语义（Lin3 行、<code>decide</code> 核验的良构条件、健全性实例的 <code>omega</code> 证明）。阶段三（提交 <code>5131c16</code>）：<code>run.py</code> 流水线闭环——Z3 通过后自动导出证书并独立核查，两轨均通过时报告 <code>(dual-encoded: Z3 + Lean)</code>，Lean 失配时标记 suspect；CI 增加 Lean 证书回归步骤，仓库内三个证书文件全部纳入回归。信任链从"相信 Z3"升级为"Z3 判定 + Lean 独立重证明 + 可人工审阅的证书文件"。遗留：WInt/位运算与字符串义务仍为 Z3 单轨（证书内标注 skipped），自动实例化健全性定理与 CSP R1–R3 移植列为后续工作。全过程见 <code>docs/proof-certificates.md</code>。</p>
         </div>
       </div>
     </article>
@@ -443,9 +443,9 @@ code {
         </tr>
         <tr>
           <td>SMT 证明证书</td>
-          <td><span class="dot dot-partial"></span>阶段一、二均已落地</td>
+          <td><span class="dot dot-partial"></span>三阶段均落地（双轨 + 捕获 + CI）</td>
           <td>有 -proof 模式</td>
-          <td><code>--lean-out</code> + <code>--proof-out</code> + UtpCert 均可用；阶段三做自动实例化</td>
+          <td><code>--lean-out</code> / <code>--proof-out</code> / run.py 双轨 / CI 回归均可用</td>
         </tr>
       </tbody>
     </table>
