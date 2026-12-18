@@ -1,0 +1,25 @@
+{
+  "name": "pure_double",
+  "params": [
+    {"name": "x", "ty": "Int"},
+    {"name": "untouched", "ty": "Int"}
+  ],
+  "returns": [{"name": "r", "ty": "Int"}],
+  "frame": ["r"],
+  "pre": {"Cmp": {"lhs": {"Var": "x"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+  "post": {
+    "And": [
+      {"Cmp": {
+        "lhs": {"PrimedVar": "r"},
+        "op": "Eq",
+        "rhs": {"Add": [{"Var": "x"}, {"Var": "x"}]}
+      }},
+      {"Cmp": {
+        "lhs": {"PrimedVar": "untouched"},
+        "op": "Eq",
+        "rhs": {"Var": "untouched"}
+      }}
+    ]
+  },
+  "invariants": []
+}

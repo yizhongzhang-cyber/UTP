@@ -79,6 +79,38 @@ Rust→Lean）各自证明同一命题，双向不一致时结果即为可疑—
   `certificate_sound` 实例定理（替代目前的手写实例）。
 - CI（.github/workflows/verify.yml）加 lean 核查步骤。
 
+### 阶段三 a（2026-12-18 已实施）：自动实例化健全性定理
+
+产物：
+- `utp-verify/src/smt/proof.rs` 新增 S 表达式解析器与 Farkas 实例发射器：
+  - `parse_sexps`：S 表达式 token 化，支持嵌套 let/括号；
+  - `collect_lets`：收集全部 let 绑定 → `HashMap<String, Sexp>`；
+  - `lin_of`：将表达式递归解析为线性形式 `(系数集, 常量)`, 变量乘变量
+    返回 `None`（非线性回退）；
+  - `deref_sexp`：在 env 中展开原子引用（处理 `$xN` 引用链）；
+  - `row_of_literal`：将一个字面量（比较式或其否定）翻译为
+    `FarkasRow { coeffs, op, rhs }`，整数否定加 ±1 偏移；
+  - `find_farkas_lemmas`：在证明项树中定位所有
+    `((_ th-lemma arith farkas …) …)` 节点；
+  - `farkas_theorems`：对每个 farkas 实例发射一个
+    `theorem <prefix>_farkas_<n> (vars : Int) (h0 … hn) : False := by omega`；
+  - `farkas_lean_file`：组装多条义务的结果为完整 Lean 文件；
+  - `CaptureOutput { rendered, raw_parts }`：capture 函数新返回结构，
+    携带各义务的原始 Z3 输出供 farkas 发射器消费。
+- CLI：`check` / `refine` 新增 `--farkas-out <file>`。
+- `lean/transfer_farkas_cert.lean`：从 `transfer_impl_correct refines transfer`
+  的 invariants 义务自动生成的 `transfer_correct_impl_invariants_farkas_0`，
+  Lean 4.36.0 EXIT 0 核查通过。
+- `lean/transfer_check_farkas.lean`：check 义务（纯逻辑关闭，无 farkas 实例），
+  文件注释写明 "no farkas instances"，`lean` 也以 EXIT 0 通过。
+
+设计决定（复盘用）：
+- `row_of_literal` 的 `(not …)` 分支原先不经 `deref_sexp` 展开内层，
+  导致内层为 `$x183` 原子引用时找不到比较算子。修复：所有递归路径均先
+  `deref_sexp`，再看 head。
+- 生成的定理假设原先写 `(h ≥ 0)` 形式（无绑定器名），Lean 报
+  `unexpected token '≥'`。修复：改为 `(h0 : …)` 显式带名绑定器形式。
+
 ### 阶段三（2026-12-18 已实施）：流水线闭环
 
 产物：
@@ -155,7 +187,11 @@ Rust→Lean）各自证明同一命题，双向不一致时结果即为可疑—
 | 2026-12-18 | `refine transfer_req_spec --imp transfer_impl_correct --lean-out lean/transfer_refine_cert.lean` | ✅ 两条精化义务生成 |
 | 2026-12-18 | `lean transfer_cert.lean`（Lean 4.36.0 裸核查，无 Mathlib）| ✅ EXIT 0，omega 核查通过 |
 | 2026-12-18 | `lean transfer_refine_cert.lean`（同上） | ✅ EXIT 0，前置弱化+后置强化均通过 |
-| 2026-12-18 | 阶段三落地：run.py 双轨流水线 + CI Lean 步骤 | ✅ |
+| 2026-12-18 | 阶段三 a 落地：`--farkas-out` 自动实例化健全性定理 | ✅ |
+| 2026-12-18 | `refine … --farkas-out lean/transfer_farkas_cert.lean` | ✅ 生成 `_farkas_0` 定理 |
+| 2026-12-18 | `lean transfer_farkas_cert.lean` | ✅ EXIT 0 |
+| 2026-12-18 | `lean transfer_check_farkas.lean`（无 farkas 实例） | ✅ EXIT 0 |
+| 2026-12-18 | 全部 5 个 Lean 文件同时 EXIT 0 | ✅ |
 | 2026-12-18 | `python run.py --file banking.py --func transfer --req "..."` | ✅ VERIFIED (dual-encoded: Z3 + Lean) |
 | 2026-12-18 | `python run.py … --no-lean` | ✅ VERIFIED (Z3 only，Lean 步骤跳过) |
 | 2026-12-18 | `check spec.json --proof-out lean/transfer_check.proof` | ✅ 生成证明捕获，summary 显示 rules×N，farkas: none |

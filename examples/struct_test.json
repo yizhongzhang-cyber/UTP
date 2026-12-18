@@ -1,0 +1,55 @@
+{
+  "name": "account_adjust",
+  "structs": [
+    {
+      "name": "Account",
+      "fields": [
+        { "name": "balance", "ty": "Int" },
+        { "name": "frozen", "ty": "Bool" }
+      ]
+    }
+  ],
+  "params": [
+    { "name": "acct", "ty": { "StructT": { "name": "Account" } } },
+    { "name": "delta", "ty": "Int" }
+  ],
+  "returns": [
+    { "name": "updated", "ty": { "StructT": { "name": "Account" } } }
+  ],
+  "pre": {
+    "Cmp": {
+      "lhs": {
+        "Add": [
+          { "FieldGet": { "rec": { "Var": "acct" }, "field": "balance" } },
+          { "Var": "delta" }
+        ]
+      },
+      "op": "Ge",
+      "rhs": { "IntLit": 0 }
+    }
+  },
+  "post": {
+    "And": [
+      {
+        "Cmp": {
+          "lhs": { "FieldGet": { "rec": { "PrimedVar": "updated" }, "field": "balance" } },
+          "op": "Eq",
+          "rhs": {
+            "Add": [
+              { "FieldGet": { "rec": { "Var": "acct" }, "field": "balance" } },
+              { "Var": "delta" }
+            ]
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": { "FieldGet": { "rec": { "PrimedVar": "updated" }, "field": "frozen" } },
+          "op": "Eq",
+          "rhs": { "FieldGet": { "rec": { "Var": "acct" }, "field": "frozen" } }
+        }
+      }
+    ]
+  },
+  "invariants": []
+}

@@ -633,6 +633,98 @@ def extract_any(file_path: str, func_name: str) -> dict:
     info["_lang"] = lang
     return info
 
+
+# ---------------------------------------------------------------------------
+# E3: Docstring / leading-comment extraction
+# ---------------------------------------------------------------------------
+
+def extract_docstring(source: str, func_name: str, lang: str = "auto") -> str:
+    """Extract the docstring or leading comment block for func_name in source.
+
+    Python: uses ast.get_docstring (robust).
+    For ts/js/go/java/kotlin/cs/c/cpp/rust/verilog/vhdl: grabs the
+    /** ... */ block or consecutive // or # lines immediately before the
+    function signature line. Returns stripped text, or '' when nothing found.
+    lang may be 'auto' (inferred from presence of def/fn/func keywords).
+    """
+    _lang = lang
+    if _lang == "auto":
+        if re.search(r"(?m)^(?:async\s+)?def\s+" + re.escape(func_name) + r"\s*\(", source):
+            _lang = "python"
+        else:
+            _lang = "other"
+
+    if _lang == "python":
+        try:
+            tree = ast.parse(source)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                        and node.name == func_name:
+                    doc = ast.get_docstring(node)
+                    return doc.strip() if doc else ""
+        except SyntaxError:
+            pass
+        return ""
+
+    # Non-Python: find the signature line then scan backward for comment block.
+    lines = source.splitlines()
+    sig_pats = [
+        re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?"
+                   r"(?:extern\s*\"[^\"]*\"\s*)?fn\s+" + re.escape(func_name) + r"\b"),
+        re.compile(r"(?:export\s+)?(?:async\s+)?function\s+" + re.escape(func_name) + r"\s*\("),
+        re.compile(r"(?:export\s+)?const\s+" + re.escape(func_name) + r"\s*=\s*(?:async\s*)?\("),
+        re.compile(r"\bfunc\s+" + re.escape(func_name) + r"\s*\("),
+        re.compile(r"\bfun\s+" + re.escape(func_name) + r"\s*\("),
+        re.compile(r"\b" + re.escape(func_name) + r"\s*\([^)]*\)\s*(?:\{|;|=>|throws)"),
+    ]
+    sig_idx = None
+    for idx, line in enumerate(lines):
+        for pat in sig_pats:
+            if pat.search(line):
+                sig_idx = idx
+                break
+        if sig_idx is not None:
+            break
+    if sig_idx is None:
+        return ""
+
+    i = sig_idx - 1
+    if i >= 0 and lines[i].strip() == "":
+        i -= 1          # skip one blank line between comment and signature
+
+    # Case 1: block comment ending with */
+    if i >= 0 and lines[i].strip().endswith("*/"):
+        raw, j = [], i
+        while j >= 0:
+            stripped = lines[j].strip()
+            raw.insert(0, stripped)
+            if "/*" in stripped:
+                break
+            j -= 1
+        collected = []
+        for ln in raw:
+            ln = re.sub(r"^/\*+!?\s*", "", ln)
+            ln = re.sub(r"\s*\*+/$", "", ln)
+            ln = re.sub(r"^\*+\s?", "", ln)
+            if ln.strip():
+                collected.append(ln.strip())
+        return "\n".join(collected).strip()
+
+    # Case 2: consecutive // or # lines
+    collected = []
+    while i >= 0:
+        stripped = lines[i].strip()
+        if stripped.startswith("//"):
+            collected.insert(0, re.sub(r"^//+!?\s*", "", stripped).strip())
+            i -= 1
+        elif stripped.startswith("#") and not stripped.startswith("#!"):
+            collected.insert(0, re.sub(r"^#+\s?", "", stripped).strip())
+            i -= 1
+        else:
+            break
+    return "\n".join(collected).strip()
+
+
 # Relay endpoint and model: override with env vars if they change.
 API_BASE = os.environ.get(
     "UTP_API_BASE", "https://apix.nz/v1/chat/completions"
@@ -1619,6 +1711,85 @@ def load_api_key() -> str:
     )
 
 
+# ---------------------------------------------------------------------------
+# E1: LLM counterexample explanation
+# ---------------------------------------------------------------------------
+
+def explain_counterexample(spec_name: str, details_lines: str, api_key: str) -> str:
+    """Call the relay LLM to produce 2-4 plain-language sentences explaining a
+    verifier counterexample.
+
+    Raises RuntimeError on network/HTTP failure — callers should catch and
+    print 'explanation unavailable: <err>' without aborting the pipeline.
+    """
+    import requests
+    prompt = (
+        f"A formal verifier found a counterexample for spec '{spec_name}'.\n\n"
+        f"Failure details (variable assignments and failing obligation):\n"
+        f"```\n{details_lines.strip()}\n```\n\n"
+        "In 2 to 4 concise plain-language sentences, explain:\n"
+        "1. The concrete values that triggered the failure (name each variable and its value).\n"
+        "2. What the program computed with those values.\n"
+        "3. Which obligation (precondition, postcondition, or invariant) was violated and why.\n"
+        "No code, no JSON — only plain prose."
+    )
+    try:
+        resp = requests.post(
+            API_BASE,
+            headers={"Content-Type": "application/json",
+                     "Authorization": f"Bearer {api_key}"},
+            json={
+                "model": API_MODEL,
+                "messages": [
+                    {"role": "system",
+                     "content": "You are a formal-methods assistant that explains "
+                                "verifier counterexamples in clear plain language."},
+                    {"role": "user", "content": prompt},
+                ],
+            },
+            timeout=120,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+    except Exception as e:
+        raise RuntimeError(str(e)) from e
+    content = (body.get("choices") or [{}])[0].get("message", {}).get("content", "").strip()
+    if content.startswith("```"):
+        content = "\n".join(content.split("\n")[1:])
+    if content.endswith("```"):
+        content = "\n".join(content.split("\n")[:-1])
+    return content.strip()
+
+
+def _resolve_req(args, func_info: dict) -> str:
+    """Return the requirement string from --req or --req-from-doc.
+
+    Priority: --req wins over docstring. Raises SystemExit when neither
+    source is available.
+    """
+    req = getattr(args, "req", "") or ""
+    req_from_doc = getattr(args, "req_from_doc", False)
+    if req and req_from_doc:
+        print("  Requirement source: --req (overrides docstring)")
+        return req
+    if req:
+        return req
+    if req_from_doc:
+        try:
+            source_text = open(args.file, encoding="utf-8", errors="replace").read()
+        except OSError as e:
+            raise SystemExit(f"--req-from-doc: cannot read {args.file}: {e}")
+        doc = extract_docstring(source_text, args.func)
+        if doc:
+            print(f"  Requirement source: docstring")
+            return doc
+        raise SystemExit(
+            f"--req-from-doc: no docstring or leading comment found "
+            f"in {args.file}::{args.func} and --req not given"
+        )
+    raise SystemExit("--req is required (or use --req-from-doc to extract from source comments)")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Synthesise UTP specs (Design or StateMachine) via LLM")
     sub = parser.add_subparsers(dest="mode", required=True)
@@ -1626,7 +1797,9 @@ def main():
     p_any = sub.add_parser("auto", help="Auto-detect language and synthesise spec")
     p_any.add_argument("--file", required=True, help="Source file (any supported language)")
     p_any.add_argument("--func", required=True, help="Function/module name")
-    p_any.add_argument("--req",  required=True, help="Natural-language requirement")
+    p_any.add_argument("--req",  default="", help="Natural-language requirement (or use --req-from-doc)")
+    p_any.add_argument("--req-from-doc", action="store_true",
+                       help="Use docstring/leading comment as requirement (--req overrides)")
     p_any.add_argument("--out",  default="spec.json", help="Output JSON file")
 
     p_fn = sub.add_parser("function", help="Synthesise a function Design spec")
@@ -1663,8 +1836,15 @@ def main():
     p_vt = sub.add_parser("voted", help="Multi-model voting spec synthesis (UTP_MODELS env var)")
     p_vt.add_argument("--file", required=True, help="Source file (any supported language)")
     p_vt.add_argument("--func", required=True, help="Function name")
-    p_vt.add_argument("--req",  required=True, help="Natural-language requirement")
+    p_vt.add_argument("--req",  default="", help="Natural-language requirement (or use --req-from-doc)")
+    p_vt.add_argument("--req-from-doc", action="store_true",
+                       help="Use docstring/leading comment as requirement (--req overrides)")
     p_vt.add_argument("--out",  default="spec.json", help="Output JSON file")
+
+    p_ex = sub.add_parser("explain", help="LLM plain-language explanation of a counterexample (E1)")
+    p_ex.add_argument("--spec-name", default="<spec>", help="Name of the failing spec")
+    p_ex.add_argument("--details", default="-",
+                      help="File containing failure details, or '-' for stdin")
 
     args = parser.parse_args()
 
@@ -1676,8 +1856,9 @@ def main():
         print(f"  Language: {func_info.get('_lang', '?')}")
         print(f"  Signature: {func_info['source']}")
 
+        req = _resolve_req(args, func_info)
         print("Calling LLM to synthesise spec...")
-        design = synthesize_spec(func_info, args.req, api_key)
+        design = synthesize_spec(func_info, req, api_key)
         design = normalise_design(design)
 
         out_path = args.out
@@ -1705,10 +1886,11 @@ def main():
         print(f"  Language: {func_info.get('_lang', '?')}")
         print(f"  Signature: {func_info['source']}")
 
+        req = _resolve_req(args, func_info)
         env_models = os.environ.get("UTP_MODELS", "")
         models = [m.strip() for m in env_models.split(",") if m.strip()] or [API_MODEL]
         print(f"Voting across models: {', '.join(models)}")
-        design = synthesize_spec_voted(func_info, args.req, api_key, models=models)
+        design = synthesize_spec_voted(func_info, req, api_key, models=models)
         vote = design.get("_vote", {})
         print(f"  Votes for chosen spec: {vote.get('votes')}/{vote.get('total_candidates')}"
               f" (distinct specs: {vote.get('distinct_specs')})")
@@ -1790,6 +1972,18 @@ def main():
         with open(out_path, "w", encoding="utf-8") as f:
             json.dump(sm, f, indent=2)
         print(f"Machine spec written to {out_path}")
+
+    if args.mode == "explain":
+        if args.details == "-":
+            details_text = sys.stdin.read()
+        else:
+            details_text = open(args.details, encoding="utf-8", errors="replace").read()
+        try:
+            text = explain_counterexample(args.spec_name, details_text, api_key)
+            print(text)
+        except Exception as e:
+            print(f"explanation unavailable: {e}", file=sys.stderr)
+            sys.exit(1)
 
 
 if __name__ == "__main__":

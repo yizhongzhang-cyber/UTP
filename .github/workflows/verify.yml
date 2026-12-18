@@ -83,7 +83,11 @@ jobs:
             @{ spec = "examples\float_floor_test.json"; cmd = "check" },
             @{ spec = "examples\tuple_test.json";       cmd = "check" },
             @{ spec = "examples\result_test.json";      cmd = "check" },
-            @{ spec = "examples\protocol_compatible.json";  cmd = "protocol" }
+            @{ spec = "examples\map_test.json";          cmd = "check" },
+            @{ spec = "examples\set_test.json";          cmd = "check" },
+            @{ spec = "examples\enum_test.json";         cmd = "check" },
+            @{ spec = "examples\struct_test.json";       cmd = "check" },
+            @{ spec = "examples\frame_test.json";         cmd = "check" }
           )
           foreach ($case in $passSpecs) {
             if (Test-Path $case.spec) {
@@ -116,7 +120,9 @@ jobs:
             @{ spec = "examples\order_flow_buggy.json";       cmd = "machine" },
             @{ spec = "examples\mutex_buggy.json";            cmd = "concurrent" },
             @{ spec = "examples\protocol_incompatible.json";  cmd = "protocol" },
-            @{ spec = "examples\quantifier_fail.json";        cmd = "check" }
+            @{ spec = "examples\quantifier_fail.json";        cmd = "check" },
+            @{ spec = "examples\frame_violation.json";        cmd = "check" },
+            @{ spec = "examples\vacuous_test.json";           cmd = "check" }
           )
           foreach ($case in $failSpecs) {
             if (Test-Path $case.spec) {

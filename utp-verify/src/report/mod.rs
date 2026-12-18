@@ -49,6 +49,15 @@ impl Report {
                     format!("  Reason: {}", reason),
                 ],
             },
+            CheckResult::VacuousPre => Report {
+                design_name: design.name.clone(),
+                passed: false,
+                details: vec![
+                    format!("✗ Vacuous specification detected in `{}`", design.name),
+                    "  ⚠ Precondition is unsatisfiable — spec is vacuous (no input can trigger it)".into(),
+                    "  Fix: review the precondition; it currently admits no inputs.".into(),
+                ],
+            },
         }
     }
 
@@ -134,6 +143,59 @@ impl Report {
             "design": self.design_name,
             "passed": self.passed,
             "details": self.details,
+        })
+        .to_string()
+    }
+
+    /// D4 — SARIF 2.1.0 output for GitHub Code Scanning.
+    /// One result object per failing detail line (level "error"); when the
+    /// verification passed, a single success result with level "none" is
+    /// emitted so tooling can see the run happened.
+    pub fn to_sarif(&self, spec_path: &str) -> String {
+        // SARIF artifact URIs are paths: use forward slashes regardless of host OS.
+        let uri = spec_path.replace('\\', "/");
+        let results: Vec<serde_json::Value> = if self.passed {
+            vec![serde_json::json!({
+                "ruleId": "UTP001",
+                "level": "none",
+                "message": { "text": format!("`{}` passed all verification obligations", self.design_name) },
+                "locations": [{ "physicalLocation": { "artifactLocation": { "uri": uri } } }],
+            })]
+        } else {
+            self.details
+                .iter()
+                .filter(|d| d.contains('✗') || d.contains('?'))
+                .map(|d| {
+                    let text = d
+                        .trim_start()
+                        .trim_start_matches(|c: char| c == '✗' || c == '?' || c == '✓' || c == '⚠')
+                        .trim_start();
+                    serde_json::json!({
+                        "ruleId": "UTP001",
+                        "level": "error",
+                        "message": { "text": text },
+                        "locations": [{ "physicalLocation": { "artifactLocation": { "uri": uri } } }],
+                    })
+                })
+                .collect()
+        };
+        serde_json::json!({
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "version": "2.1.0",
+            "runs": [{
+                "tool": {
+                    "driver": {
+                        "name": "utp-verify",
+                        "informationUri": "https://github.com/",
+                        "version": "0.1.0",
+                        "rules": [{
+                            "id": "UTP001",
+                            "shortDescription": { "text": "design property violated" },
+                        }],
+                    },
+                },
+                "results": results,
+            }],
         })
         .to_string()
     }

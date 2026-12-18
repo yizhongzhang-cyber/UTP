@@ -144,6 +144,15 @@ impl<'a> ConcurrentChecker<'a> {
     // -----------------------------------------------------------------------
 
     fn declare_vars(&self, s: &mut String, sys: &ConcurrentSystem, depth: usize) {
+        // Emit enum constants from all component machines (deduplicated by name).
+        let mut seen_enums: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for c in &sys.components {
+            for e in &c.machine.enums {
+                if seen_enums.insert(e.name.clone()) {
+                    s.push_str(&crate::smt::enum_decls(std::slice::from_ref(e)));
+                }
+            }
+        }
         for step in 0..=depth {
             // One Int per component representing its current state index
             for c in &sys.components {
@@ -458,6 +467,12 @@ fn enc_expr_concurrent(
             enc_expr_concurrent(st, step, sys, res)?,
             enc_expr_concurrent(el, step, sys, res)?
         )),
+        Expr::EnumVal { ty, variant } => Ok(format!("{ty}_{variant}")),
+        Expr::FieldGet { rec, field } => match rec.as_ref() {
+            Expr::Var(n)       => Ok(format!("{n}__{field}_{step}")),
+            Expr::PrimedVar(n) => Ok(format!("{n}__{field}_{}", step + 1)),
+            _ => Err(anyhow!("FieldGet only supported on Var or PrimedVar in concurrent encoding")),
+        },
         _ => Err(anyhow!("unsupported expr in concurrent encoding")),
     }
 }
@@ -526,6 +541,12 @@ fn enc_expr_concurrent_update(e: &Expr, step: usize) -> Result<String> {
             enc_expr_concurrent_update(st, step)?,
             enc_expr_concurrent_update(el, step)?
         )),
+        Expr::EnumVal { ty, variant } => Ok(format!("{ty}_{variant}")),
+        Expr::FieldGet { rec, field } => match rec.as_ref() {
+            Expr::Var(n)       => Ok(format!("{n}__{field}_{step}")),
+            Expr::PrimedVar(n) => Ok(format!("{n}__{field}_{}", step + 1)),
+            _ => Err(anyhow!("FieldGet only supported on Var or PrimedVar in concurrent update encoding")),
+        },
         _ => Err(anyhow!("unsupported expr in update encoding")),
     }
 }

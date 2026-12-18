@@ -256,6 +256,27 @@ def format_counterexample(failure_details: str) -> str:
     return failure_details + f"\n\nCounterexample summary: {summary}"
 
 
+def _maybe_explain(spec_name: str, details: str, args):
+    """Print an LLM plain-language explanation of a counterexample.
+
+    Guarded by --no-explain flag and UTP_NO_EXPLAIN=1 env var.
+    Network or key errors are caught and printed without aborting the pipeline.
+    """
+    if getattr(args, "no_explain", False) or os.environ.get("UTP_NO_EXPLAIN", "") == "1":
+        return
+    try:
+        api_key = synth.load_api_key()
+    except SystemExit as e:
+        print(f"  explanation unavailable: {e}")
+        return
+    try:
+        text = synth.explain_counterexample(spec_name, details, api_key)
+        print("--- LLM explanation ---")
+        print(text)
+    except Exception as e:
+        print(f"explanation unavailable: {e}")
+
+
 def print_spec_summary(spec: dict):
     name = spec.get("name", "?")
     pre  = spec.get("pre", {})
@@ -352,6 +373,8 @@ def main():
                         help="Save synthesised spec to <func>_spec.json")
     parser.add_argument("--no-lean", action="store_true",
                         help="Skip Lean certificate emission and re-check")
+    parser.add_argument("--no-explain", action="store_true",
+                        help="Skip LLM counterexample explanation (also set UTP_NO_EXPLAIN=1)")
     args = parser.parse_args()
 
     print(f"\n{'='*55}")
@@ -391,6 +414,10 @@ def main():
             if attempt < MAX_SYNTH_RETRIES:
                 fail("Spec failed Z3 check — retrying with failure feedback")
 
+        if not spec_ok:
+            _maybe_explain(spec.get("name", spec_path.stem) if spec else "?",
+                           check_output, args)
+
         # ── 2. Lean certificate re-check (spec) ─────────────────────────────
         if spec_ok and not args.no_lean:
             lean_cert_ok, _ = run_lean_check(spec_path, lean_tmp_check)
@@ -402,6 +429,9 @@ def main():
         refine_details = ""
         if args.impl:
             refine_ok, refine_details = run_refine(spec_path, args.impl)
+            if not refine_ok:
+                _maybe_explain(spec.get("name", spec_path.stem) if spec else "?",
+                               refine_details, args)
 
         # ── 4. Lean certificate re-check (refinement) ───────────────────────
         if args.impl and refine_ok and not args.no_lean:

@@ -201,6 +201,12 @@ pub struct Design {
     /// Named record types used by this design's types.
     #[serde(default)]
     pub structs: Vec<StructDef>,
+    /// Frame conditions: names of variables this design is PERMITTED to modify.
+    /// When non-empty, check_design asserts that every PrimedVar in post that is
+    /// a declared param or return and is NOT in this list must equal its pre-state
+    /// counterpart.  Empty means "no frame assumed" — current behaviour unchanged.
+    #[serde(default)]
+    pub frame: Vec<String>,
 }
 
 impl Design {

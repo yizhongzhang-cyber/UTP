@@ -162,6 +162,8 @@ impl<'a> SmMachineChecker<'a> {
 
         for depth in 1..=MAX_DEPTH {
             let mut script = String::new();
+            // Enum variant constants (shared across all steps of this script)
+            script.push_str(&crate::smt::enum_decls(&sm.enums));
             // Declare state variables s0, s1, ..., s_depth
             for step in 0..=depth {
                 writeln!(script, "(declare-fun s{step} () Int)").unwrap();
@@ -234,6 +236,7 @@ impl<'a> SmMachineChecker<'a> {
         // beyond >=0, causing spurious violations on output-signal invariants).
         for depth in 1..=MAX_DEPTH {
             let mut script = String::new();
+            script.push_str(&crate::smt::enum_decls(&sm.enums));
             for step in 0..=depth {
                 writeln!(script, "(declare-fun s{step} () Int)").unwrap();
                 for v in &sm.vars {
@@ -284,6 +287,7 @@ impl<'a> SmMachineChecker<'a> {
         // Inductive step: invariant at step 0 + one transition → invariant at step 1.
         // No initial-state constraint: we want structural induction to close.
         let mut script = String::new();
+        script.push_str(&crate::smt::enum_decls(&sm.enums));
         for step in 0..=1 {
             writeln!(script, "(declare-fun s{step} () Int)").unwrap();
             for v in &sm.vars {
@@ -459,6 +463,11 @@ fn enc_expr_inv(e: &Expr, step: usize) -> Result<String> {
         Expr::SetAdd { set: st, elem: el } => Ok(format!(
             "(store {} {} true)", enc_expr_inv(st, step)?, enc_expr_inv(el, step)?
         )),
+        Expr::EnumVal { ty, variant } => Ok(format!("{ty}_{variant}")),
+        Expr::FieldGet { rec, field } => match rec.as_ref() {
+            Expr::Var(n) | Expr::PrimedVar(n) => Ok(format!("{n}__{field}_{step}")),
+            _ => Err(anyhow!("FieldGet only supported on Var or PrimedVar in machine invariants")),
+        },
         _ => Err(anyhow!("unsupported expr type in state machine invariant")),
     }
 }
@@ -573,6 +582,12 @@ fn enc_expr_at(e: &Expr, step: usize) -> Result<String> {
         Expr::SetAdd { set: st, elem: el } => Ok(format!(
             "(store {} {} true)", enc_expr_at(st, step)?, enc_expr_at(el, step)?
         )),
+        Expr::EnumVal { ty, variant } => Ok(format!("{ty}_{variant}")),
+        Expr::FieldGet { rec, field } => match rec.as_ref() {
+            Expr::Var(n)       => Ok(format!("{n}__{field}_{step}")),
+            Expr::PrimedVar(n) => Ok(format!("{n}__{field}_{}", step + 1)),
+            _ => Err(anyhow!("FieldGet only supported on Var or PrimedVar in machine encoding")),
+        },
         _                  => Err(anyhow!("unsupported expr in state machine encoding")),
     }
 }
@@ -581,6 +596,12 @@ fn enc_expr_at_to(e: &Expr, from: usize, to: usize) -> Result<String> {
     match e {
         Expr::Var(n)       => Ok(format!("{n}_{from}")),
         Expr::PrimedVar(n) => Ok(format!("{n}_{to}")),
+        Expr::EnumVal { ty, variant } => Ok(format!("{ty}_{variant}")),
+        Expr::FieldGet { rec, field } => match rec.as_ref() {
+            Expr::Var(n)       => Ok(format!("{n}__{field}_{from}")),
+            Expr::PrimedVar(n) => Ok(format!("{n}__{field}_{to}")),
+            _ => Err(anyhow!("FieldGet only supported on Var or PrimedVar in machine encoding")),
+        },
         other              => enc_expr_at(other, from),
     }
 }

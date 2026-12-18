@@ -29,7 +29,39 @@ impl SmtChecker {
     /// guarantees), then look for a state where an invariant breaks.
     /// Unsat means every execution permitted by the precondition satisfies
     /// the invariants. If no invariants exist, check pre/post consistency.
+    ///
+    /// Also performs:
+    ///   C5 — Vacuity check: if pre is unsatisfiable, returns CheckResult::VacuousPre.
+    ///   A5 — Frame conditions: when d.frame is non-empty, synthesises equality
+    ///        invariants for every primed param/return not in the frame list.
     pub fn check_design(&self, d: &Design) -> Result<CheckResult> {
+        // ------------------------------------------------------------------ C5
+        // Vacuity check: run a separate Z3 query asserting only declarations +
+        // pre.  If UNSAT, no input can ever satisfy the precondition — the spec
+        // is vacuously true and reports a failure.
+        {
+            let vars = design_closure_vars(d);
+            let mut vac = String::new();
+            vac.push_str(&enum_decls(&d.enums));
+            declare_typed(&mut vac, &vars, &d.structs);
+            vac.push_str(&format!("(assert {})\n(check-sat)\n", enc_pred(&d.pre)?));
+            let vac_out = self.run(&vac)?;
+            if first_status(&vac_out) == Some("unsat") {
+                return Ok(CheckResult::VacuousPre);
+            }
+        }
+
+        // ------------------------------------------------------------------ A5
+        // Frame conditions: for every PrimedVar name that appears in post AND
+        // names a declared param or return NOT listed in d.frame, synthesise an
+        // equality invariant "primed == unprimed".  These are merged with the
+        // design's own invariants before the main check; an empty frame list
+        // leaves behaviour identical to the previous version.
+        let frame_invs = build_frame_invariants(d);
+        let all_invariants: Vec<Pred> =
+            d.invariants.iter().cloned().chain(frame_invs).collect();
+
+        // ------------------------------------------------------------------ main
         let vars = design_closure_vars(d);
         let names: Vec<String> = vars.iter().map(|(n, _)| n.clone()).collect();
         let mut script = String::new();
@@ -37,7 +69,7 @@ impl SmtChecker {
         declare_typed(&mut script, &vars, &d.structs);
         script.push_str(&format!("(assert {})\n", enc_pred(&d.pre)?));
         script.push_str(&format!("(assert {})\n", enc_pred(&d.post)?));
-        if d.invariants.is_empty() {
+        if all_invariants.is_empty() {
             // Consistency: pre ∧ post must be satisfiable, otherwise the
             // design is vacuous (unimplementable spec).
             script.push_str("(check-sat)\n");
@@ -50,7 +82,7 @@ impl SmtChecker {
                 _ => Ok(CheckResult::Unknown("z3 returned unknown".into())),
             };
         }
-        let viol: Result<Vec<String>> = d.invariants.iter()
+        let viol: Result<Vec<String>> = all_invariants.iter()
             .map(|inv| Ok(format!("(not {})", enc_pred(inv)?)))
             .collect();
         let viol = viol?;
@@ -533,6 +565,8 @@ fn scan_expr(e: &Expr, acc: &mut BTreeSet<String>) {
             scan_expr(map, acc); scan_expr(key, acc); scan_expr(val, acc);
         }
         Expr::SetAdd { set, elem } => { scan_expr(set, acc); scan_expr(elem, acc); }
+        Expr::EnumVal { .. } => {}
+        Expr::FieldGet { rec, .. } => scan_expr(rec, acc),
     }
 }
 
@@ -556,6 +590,107 @@ fn closure_with(preds: &[&Pred], seeds: Vec<(String, Ty)>) -> Vec<(String, Ty)> 
     for p in preds { scan_pred(p, &mut acc); }
     for n in acc { map.entry(n).or_insert_with(|| Ty::Int); }
     map.into_iter().collect()
+}
+
+// ---------------------------------------------------------------------------
+// Frame conditions (A5): primed-name scan + equality-invariant synthesis
+// ---------------------------------------------------------------------------
+
+/// Collect the BASE names of every PrimedVar reference inside a predicate.
+/// (Unlike scan_pred, which yields SMT symbols like "x_post", this yields "x".)
+fn scan_primed_names(p: &Pred, acc: &mut BTreeSet<String>) {
+    match p {
+        Pred::True | Pred::False => {}
+        Pred::Cmp { lhs, rhs, .. } => { scan_primed_names_expr(lhs, acc); scan_primed_names_expr(rhs, acc); }
+        Pred::And(ps) | Pred::Or(ps) => ps.iter().for_each(|q| scan_primed_names(q, acc)),
+        Pred::Not(inner) => scan_primed_names(inner, acc),
+        Pred::Implies(a, b) => { scan_primed_names(a, acc); scan_primed_names(b, acc); }
+        Pred::StrContains { haystack, needle } => { scan_primed_names_expr(haystack, acc); scan_primed_names_expr(needle, acc); }
+        Pred::StrPrefix { prefix, s }    => { scan_primed_names_expr(prefix, acc); scan_primed_names_expr(s, acc); }
+        Pred::StrSuffix { suffix, s }    => { scan_primed_names_expr(suffix, acc); scan_primed_names_expr(s, acc); }
+        Pred::SeqContains { seq, elem }  => { scan_primed_names_expr(seq, acc); scan_primed_names_expr(elem, acc); }
+        Pred::ForAll { bound, body, .. } => { scan_primed_names_expr(bound, acc); scan_primed_names(body, acc); }
+        Pred::Exists { bound, body, .. } => { scan_primed_names_expr(bound, acc); scan_primed_names(body, acc); }
+        Pred::IsSome { opt } | Pred::IsNone { opt } => scan_primed_names_expr(opt, acc),
+        Pred::IsOk { res } | Pred::IsErr { res } => scan_primed_names_expr(res, acc),
+        Pred::MapHasKey { map, key, sentinel } => {
+            scan_primed_names_expr(map, acc); scan_primed_names_expr(key, acc); scan_primed_names_expr(sentinel, acc);
+        }
+        Pred::SetContains { set, elem } => { scan_primed_names_expr(set, acc); scan_primed_names_expr(elem, acc); }
+        Pred::SetSubset { sub, sup }     => { scan_primed_names_expr(sub, acc); scan_primed_names_expr(sup, acc); }
+    }
+}
+
+fn scan_primed_names_expr(e: &Expr, acc: &mut BTreeSet<String>) {
+    match e {
+        Expr::PrimedVar(n) => { acc.insert(n.clone()); }
+        Expr::Var(_) | Expr::IntLit(_) | Expr::FloatLit(_) | Expr::BoolLit(_) | Expr::StrLit(_)
+        | Expr::MachineRef(_) | Expr::StateRef { .. } | Expr::EnumVal { .. } => {}
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b)
+        | Expr::Mod(a, b) | Expr::SeqConcat(a, b) | Expr::StrConcat(a, b)
+        | Expr::SeqNth(a, b) | Expr::StrIndexOf(a, b)
+        | Expr::BitAnd(a, b) | Expr::BitOr(a, b) | Expr::BitXor(a, b)
+        | Expr::Shl(a, b) | Expr::Shr(a, b) => { scan_primed_names_expr(a, acc); scan_primed_names_expr(b, acc); }
+        Expr::Neg(a) | Expr::StrLen(a) | Expr::SeqLen(a) | Expr::Abs(a) | Expr::Floor(a) | Expr::Ceil(a) => scan_primed_names_expr(a, acc),
+        Expr::StrSubstr(a, b, c) | Expr::StrReplace(a, b, c) => {
+            scan_primed_names_expr(a, acc); scan_primed_names_expr(b, acc); scan_primed_names_expr(c, acc);
+        }
+        Expr::TupleGet { tup, .. } => scan_primed_names_expr(tup, acc),
+        Expr::TupleLit { elems } => elems.iter().for_each(|e| scan_primed_names_expr(e, acc)),
+        Expr::OkVal(e) | Expr::ErrVal(e) => scan_primed_names_expr(e, acc),
+        Expr::MapGet { map, key } => { scan_primed_names_expr(map, acc); scan_primed_names_expr(key, acc); }
+        Expr::MapSet { map, key, val } => {
+            scan_primed_names_expr(map, acc); scan_primed_names_expr(key, acc); scan_primed_names_expr(val, acc);
+        }
+        Expr::SetAdd { set, elem } => { scan_primed_names_expr(set, acc); scan_primed_names_expr(elem, acc); }
+        Expr::FieldGet { rec, .. } => scan_primed_names_expr(rec, acc),
+    }
+}
+
+/// Frame-condition scope (documented precisely):
+///
+/// `d.frame` lists the variable names this design is PERMITTED to modify.
+/// A frame constraint is generated for every name `v` such that:
+///   (1) `PrimedVar(v)` occurs somewhere in `d.post`, AND
+///   (2) `v` names a declared parameter or return variable of the design, AND
+///   (3) `v` is NOT listed in `d.frame`.
+/// The generated constraint is the equality predicate `v' == v` (SMT:
+/// `v_post == v`).  These constraints are merged into the invariant set of
+/// check_design, so a postcondition that changes a non-frame variable makes
+/// `pre ∧ post ∧ (v' != v)` satisfiable and the check FAILS with a
+/// counterexample naming the modified variable.
+///
+/// Params are pre-state: their primed counterparts only exist when the post
+/// references them, which condition (1) enforces.  Return variables are
+/// observable post-state; a return not in frame must not change relative to
+/// its pre-state symbol when such a symbol exists (a return sharing a param
+/// name compares against that param; a return-only name compares against the
+/// free pre-state constant the closure scan declares).  An empty frame list
+/// produces no constraints — fully backward compatible.
+fn build_frame_invariants(d: &Design) -> Vec<Pred> {
+    if d.frame.is_empty() { return vec![]; }
+    let frame_set: std::collections::BTreeSet<&str> =
+        d.frame.iter().map(|s| s.as_str()).collect();
+
+    let mut primed_in_post: BTreeSet<String> = BTreeSet::new();
+    scan_primed_names(&d.post, &mut primed_in_post);
+
+    let mut invariants = vec![];
+    for name in &primed_in_post {
+        if frame_set.contains(name.as_str()) { continue; }
+        // Only emit a frame constraint when the name is a declared param or
+        // return of this design; free primed names are left to the closure
+        // scan (declaring a symbol), not framed.
+        let is_declared = d.params.iter().any(|v| &v.name == name)
+            || d.returns.iter().any(|v| &v.name == name);
+        if !is_declared { continue; }
+        invariants.push(Pred::Cmp {
+            lhs: Expr::PrimedVar(name.clone()),
+            op: crate::ir::CmpOp::Eq,
+            rhs: Expr::Var(name.clone()),
+        });
+    }
+    invariants
 }
 
 // ---------------------------------------------------------------------------
@@ -674,6 +809,11 @@ fn subst_expr_primed(e: &Expr, map: &std::collections::HashMap<String, String>) 
         Expr::SetAdd { set: st, elem: el } => Expr::SetAdd {
             set:  bx(subst_expr_primed(st, map)),
             elem: bx(subst_expr_primed(el, map)),
+        },
+        Expr::EnumVal { .. } => e.clone(),
+        Expr::FieldGet { rec, field } => Expr::FieldGet {
+            rec: bx(subst_expr_primed(rec, map)),
+            field: field.clone(),
         },
         _ => e.clone(),
     }
@@ -952,6 +1092,11 @@ fn subst_expr_var(e: &Expr, var: &str, val: i64) -> Expr {
             set:  Box::new(subst_expr_var(st, var, val)),
             elem: Box::new(subst_expr_var(el, var, val)),
         },
+        Expr::EnumVal { .. } => e.clone(),
+        Expr::FieldGet { rec, field } => Expr::FieldGet {
+            rec: Box::new(subst_expr_var(rec, var, val)),
+            field: field.clone(),
+        },
         _ => e.clone(),
     }
 }
@@ -1041,6 +1186,13 @@ pub fn enc_expr(e: &Expr) -> Result<String> {
         Expr::SetAdd { set: st, elem: el } => Ok(format!(
             "(store {} {} true)", enc_expr(st)?, enc_expr(el)?
         )),
+        // --- Enum and Struct expressions ---
+        Expr::EnumVal { ty, variant } => Ok(format!("{ty}_{variant}")),
+        Expr::FieldGet { rec, field } => match rec.as_ref() {
+            Expr::Var(n)       => Ok(format!("{n}__{field}")),
+            Expr::PrimedVar(n) => Ok(format!("{n}{POST}__{field}")),
+            _ => Err(anyhow!("FieldGet is only supported on Var or PrimedVar")),
+        },
     }
 }
 
@@ -1193,6 +1345,13 @@ fn enc_expr_pfx(e: &Expr, pfx: &str) -> Result<String> {
         Expr::SetAdd { set: st, elem: el } => Ok(format!(
             "(store {} {} true)", enc_expr_pfx(st, pfx)?, enc_expr_pfx(el, pfx)?
         )),
+        // --- Enum and Struct expressions ---
+        Expr::EnumVal { ty, variant } => Ok(format!("{ty}_{variant}")),
+        Expr::FieldGet { rec, field } => match rec.as_ref() {
+            Expr::Var(n)       => Ok(format!("{pfx}_in_{n}__{field}")),
+            Expr::PrimedVar(n) => Ok(format!("{pfx}_out_{n}__{field}")),
+            _ => Err(anyhow!("FieldGet is only supported on Var or PrimedVar in protocol encoding")),
+        },
     }
 }
 
@@ -1276,6 +1435,9 @@ pub enum CheckResult {
     Valid,
     Counterexample(Vec<String>),
     Unknown(String),
+    /// Precondition is unsatisfiable: no input can trigger the spec.
+    /// Returned by the C5 vacuity check inside check_design.
+    VacuousPre,
 }
 
 #[derive(Debug)]
