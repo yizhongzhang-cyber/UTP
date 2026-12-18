@@ -1,0 +1,454 @@
+<title>UTP 前沿开放问题</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="UTP Unifying Theories of Programming open research problems program theory Lean formal verification. Covers termination, higher-order programs, probabilistic programs, hybrid systems, compositional concurrency, proof certificates, and LLM spec synthesis. Academic overview with Lean 4 connections for each problem.">
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,300..700;1,8..60,300..700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+
+<style>
+/* Layout: single-column academic scroll with sticky section markers */
+:root {
+  --bg:        #F7F6F3;
+  --bg-card:   #FFFFFF;
+  --fg:        #1A1917;
+  --fg-mid:    #4A4845;
+  --fg-soft:   #7A7773;
+  --accent:    #1A6B6B;
+  --accent-bg: #EAF3F3;
+  --accent-lt: #2E9494;
+  --warn:      #8B5500;
+  --warn-bg:   #FDF4E7;
+  --rule:      #E2E0DB;
+  --code-bg:   #EDECE9;
+  --num:       #C9C5BC;
+
+  --f-serif:  'Source Serif 4', Georgia, serif;
+  --f-sans:   'Inter', system-ui, sans-serif;
+  --f-mono:   'JetBrains Mono', 'Courier New', monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg:        #131210;
+    --bg-card:   #1D1C19;
+    --fg:        #EAE8E3;
+    --fg-mid:    #A8A49D;
+    --fg-soft:   #6A6660;
+    --accent:    #3AAFAF;
+    --accent-bg: #0E2929;
+    --accent-lt: #5ECECE;
+    --warn:      #D4921A;
+    --warn-bg:   #1C1200;
+    --rule:      #2A2924;
+    --code-bg:   #252420;
+    --num:       #3A3832;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg:        #131210;
+  --bg-card:   #1D1C19;
+  --fg:        #EAE8E3;
+  --fg-mid:    #A8A49D;
+  --fg-soft:   #6A6660;
+  --accent:    #3AAFAF;
+  --accent-bg: #0E2929;
+  --accent-lt: #5ECECE;
+  --warn:      #D4921A;
+  --warn-bg:   #1C1200;
+  --rule:      #2A2924;
+  --code-bg:   #252420;
+  --num:       #3A3832;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--f-sans);
+  font-size: 15px;
+  line-height: 1.65;
+  padding-left:  max(16px, env(safe-area-inset-left,  0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0;
+}
+
+.page-wrap {
+  max-width: 760px;
+  margin: 0 auto;
+  padding-block: 3.5rem 5rem;
+}
+
+/* Header */
+.site-header {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 2rem;
+  margin-bottom: 2.5rem;
+}
+.eyebrow {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 .6rem;
+}
+h1 {
+  font-family: var(--f-serif);
+  font-size: clamp(1.6rem, 4vw, 2.2rem);
+  font-weight: 600;
+  line-height: 1.2;
+  text-wrap: balance;
+  margin: 0 0 .9rem;
+  color: var(--fg);
+}
+.lead {
+  font-family: var(--f-serif);
+  font-size: 1.05rem;
+  color: var(--fg-mid);
+  line-height: 1.6;
+  margin: 0;
+  max-width: 60ch;
+}
+
+/* Problem cards */
+.problems { display: flex; flex-direction: column; gap: 1.6rem; }
+
+.problem {
+  background: var(--bg-card);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 1.5rem 1.5rem 1.4rem;
+  display: grid;
+  grid-template-columns: 2.6rem 1fr;
+  gap: 0 1rem;
+}
+.problem-num {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--num);
+  letter-spacing: .06em;
+  padding-top: 4px;
+  user-select: none;
+}
+.problem-body { min-width: 0; }
+
+.problem-title {
+  font-family: var(--f-serif);
+  font-size: 1.08rem;
+  font-weight: 600;
+  color: var(--fg);
+  margin: 0 0 .5rem;
+  text-wrap: balance;
+  line-height: 1.3;
+}
+
+.problem-desc {
+  color: var(--fg-mid);
+  margin: 0 0 .9rem;
+  font-size: .93rem;
+}
+.problem-desc strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+/* Tags */
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-bottom: .9rem;
+}
+.tag {
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  padding: 2px 8px;
+  border-radius: 3px;
+  letter-spacing: .04em;
+}
+.tag-theory  { background: var(--accent-bg); color: var(--accent-lt); }
+.tag-hard    { background: var(--warn-bg);   color: var(--warn); }
+.tag-tool    { background: var(--code-bg);   color: var(--fg-mid); }
+
+/* Lean block */
+.lean-block {
+  border-left: 2px solid var(--accent);
+  padding: .6rem .9rem;
+  margin: .9rem 0 0;
+  background: var(--accent-bg);
+  border-radius: 0 4px 4px 0;
+}
+.lean-label {
+  font-family: var(--f-mono);
+  font-size: 10px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--accent-lt);
+  margin-bottom: .3rem;
+}
+.lean-block p {
+  margin: 0;
+  font-size: .88rem;
+  color: var(--fg-mid);
+  line-height: 1.55;
+}
+.lean-block p strong { color: var(--fg); font-weight: 500; }
+
+code {
+  font-family: var(--f-mono);
+  font-size: .84em;
+  background: var(--code-bg);
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: var(--fg);
+}
+.lean-block code { background: transparent; padding: 0; font-size: .9em; }
+
+/* Divider section */
+.section-label {
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--fg-soft);
+  margin: 2.8rem 0 1rem;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+.section-label::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--rule);
+}
+
+/* Summary table */
+.summary-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .88rem;
+  margin-top: .8rem;
+}
+.summary-table th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--fg-soft);
+  font-family: var(--f-mono);
+  font-size: 10px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  padding: .5rem .75rem;
+  border-bottom: 1px solid var(--rule);
+}
+.summary-table td {
+  padding: .55rem .75rem;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+  color: var(--fg-mid);
+}
+.summary-table td:first-child { color: var(--fg); font-weight: 500; }
+.summary-table tr:last-child td { border-bottom: none; }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
+.dot-open    { background: var(--warn); }
+.dot-partial { background: var(--accent-lt); }
+.dot-ref     { background: var(--fg-soft); }
+.overflow-wrap { overflow-x: auto; }
+
+@media (max-width: 540px) {
+  .problem {
+    grid-template-columns: 1fr;
+    gap: .5rem 0;
+  }
+  .problem-num { padding-top: 0; }
+}
+</style>
+
+<div class="page-wrap">
+
+  <header class="site-header">
+    <p class="eyebrow">Unifying Theories of Programming</p>
+    <h1>程序理论中的前沿开放问题</h1>
+    <p class="lead">UTP 的 Design 核心已经成熟，但这六个问题代表了当前研究边界——每一个都可以用 Lean 4 作为形式化载体去推进。其中第 06 项（证明证书）的阶段一已于 2026-12-18 在本仓库落地。</p>
+  </header>
+
+  <div class="section-label">核心理论问题</div>
+
+  <div class="problems">
+
+    <!-- 1 -->
+    <article class="problem">
+      <span class="problem-num">01</span>
+      <div class="problem-body">
+        <h2 class="problem-title">完全正确性：终止性缺失于 Design 理论</h2>
+        <p class="problem-desc">
+          UTP 的 Design <code>P ⊢ Q</code> 只保证<strong>部分正确性</strong>：前置成立时，若程序终止则后置成立。但它对是否终止沉默不语。全程序正确性需要在 Design 之上叠加<strong>良基序（well-founded order）</strong>，使每次迭代都对某个度量严格递减——这个度量本身必须作为 spec 的一部分声明和验证。Z3 的算术理论原则上支持，但现有 UTP 形式化没有把终止论证统一进精化关系。
+        </p>
+        <div class="tags">
+          <span class="tag tag-theory">理论空白</span>
+          <span class="tag tag-hard">自动化困难</span>
+        </div>
+        <div class="lean-block">
+          <div class="lean-label">Lean 4 方向</div>
+          <p>用 <code>WellFoundedRelation</code> + <code>termination_by</code> 机制，把终止度量作为 <code>Design</code> 的附加字段，然后证明<strong>"带度量的精化"蕴含"不带度量的精化"</strong>。这样可以证明：你的工具目前的精化检查在终止程序上是健全的，而对可能不终止的程序会有误报。</p>
+        </div>
+      </div>
+    </article>
+
+    <!-- 2 -->
+    <article class="problem">
+      <span class="problem-num">02</span>
+      <div class="problem-body">
+        <h2 class="problem-title">高阶程序：函数作为一等值</h2>
+        <p class="problem-desc">
+          UTP 的观测变量模型预设程序的"状态"是一组基本类型的值。当函数可以作为参数传递、返回、存储时（闭包、回调、高阶函数），观测空间本身需要包含<strong>函数类型</strong>，而此时精化序的定义需要重建。He Jifeng 和 Hoare 在原著中有所讨论，但至今没有一个可以直接用于自动验证的统一处理。
+        </p>
+        <div class="tags">
+          <span class="tag tag-theory">理论空白</span>
+          <span class="tag tag-hard">表达力极限</span>
+        </div>
+        <div class="lean-block">
+          <div class="lean-label">Lean 4 方向</div>
+          <p>Lean 本身是依赖类型系统，可以把<strong>高阶函数空间</strong>直接建模为 <code>Pred</code> 的值域扩展。核心问题是：两个高阶 Design 的精化关系能否被还原为一族一阶 SMT 查询？目前猜测是否定的，但证明这个不可归约性本身就是一个有价值的 Lean 定理。</p>
+        </div>
+      </div>
+    </article>
+
+    <!-- 3 -->
+    <article class="problem">
+      <span class="problem-num">03</span>
+      <div class="problem-body">
+        <h2 class="problem-title">概率程序：UTP 中的不确定性类型</h2>
+        <p class="problem-desc">
+          UTP 经典框架中的不确定性是<strong>非确定性</strong>（nondeterminism）：程序可以选择任意满足后置条件的输出。但现实中的算法——随机算法、差分隐私、机器学习推断——需要的是<strong>概率不确定性</strong>：输出是一个分布，正确性是概率意义上的。McIver & Morgan 的 pGCL 把 UTP Design 推广到了期望变换器，但这个理论与 SMT 自动化之间的鸿沟至今未被弥合。
+        </p>
+        <div class="tags">
+          <span class="tag tag-theory">活跃前沿</span>
+          <span class="tag tag-hard">超出 SMT 能力</span>
+        </div>
+        <div class="lean-block">
+          <div class="lean-label">Lean 4 方向</div>
+          <p>Mathlib4 有 <code>MeasureTheory</code> 和 <code>Probability</code> 库。可以在 Lean 中<strong>形式化 pGCL 的期望变换器</strong>，然后证明：经典 UTP Design 是 pGCL 的一个特例（Dirac 分布的情形）。这个包含关系目前只在论文层面存在，没有机器验证的版本。</p>
+        </div>
+      </div>
+    </article>
+
+    <div class="section-label">系统层问题</div>
+
+    <!-- 4 -->
+    <article class="problem">
+      <span class="problem-num">04</span>
+      <div class="problem-body">
+        <h2 class="problem-title">混合系统：连续动力学嵌入 UTP</h2>
+        <p class="problem-desc">
+          物理-信息融合系统（无人机控制、医疗设备、汽车软件）混合了<strong>连续微分方程</strong>和离散状态跳转。He Jifeng 等人提出了 HCSP（Hybrid CSP），把连续演化算子 <code>⟨F(x) & B⟩</code> 嵌入 UTP 框架，但对这个扩展的形式化验证至今极少——主要障碍是连续演化的 Z3 编码需要实分析，而 Z3 的 Real 理论对非线性系统很快进入 unknown。
+        </p>
+        <div class="tags">
+          <span class="tag tag-theory">He Jifeng 原始工作</span>
+          <span class="tag tag-hard">验证自动化困难</span>
+        </div>
+        <div class="lean-block">
+          <div class="lean-label">Lean 4 方向</div>
+          <p>Mathlib4 的 <code>ODE</code> 和 <code>Analysis.SpecificLimits</code> 提供了实分析基础。可以在 Lean 中<strong>证明离散状态机是 HCSP 的子理论</strong>：你的 <code>StateMachine</code> IR 对应于驻留时间为零的 HCSP 程序。这使你们现有的验证结果在理论上与 HCSP 体系衔接。</p>
+        </div>
+      </div>
+    </article>
+
+    <!-- 5 -->
+    <article class="problem">
+      <span class="problem-num">05</span>
+      <div class="problem-body">
+        <h2 class="problem-title">CSP 健康性条件的可组合性</h2>
+        <p class="problem-desc">
+          你们的并发验证用的是<strong>交错乘积构造</strong>：把 n 个组件的所有可能步骤枚举出来，状态空间指数增长。UTP 的 CSP 子理论有组合律（<code>P || Q</code> 的精化可以从 P 和 Q 各自的精化推导），理论上可以避免乘积展开。但这些组合律依赖 R1–R3 健康性条件（Reactive 程序的基础），把这些健康性条件编码进你们的 <code>ConcurrentSystem</code> IR 是一个既有理论价值又有工程价值的开放问题。
+        </p>
+        <div class="tags">
+          <span class="tag tag-theory">理论空白</span>
+          <span class="tag tag-tool">直接影响此工具</span>
+        </div>
+        <div class="lean-block">
+          <div class="lean-label">Lean 4 方向</div>
+          <p>目前最完整的 UTP 机械化在 Isabelle/HOL（Foster & Woodcock 的 <code>UTP</code> AFP 条目）。可以把<strong> R1–R3 的 Lean 4 移植</strong>作为起点，然后证明你们的 <code>ConcurrentSystem</code> 只验证了 R1（trace 单调性），而 R2（trace 前缀封闭性）和 R3（初始稳定性）被隐式假设但未被检查——这是一个具体的健全性缺口。</p>
+        </div>
+      </div>
+    </article>
+
+    <!-- 6 -->
+    <article class="problem">
+      <span class="problem-num">06</span>
+      <div class="problem-body">
+        <h2 class="problem-title">证明证书：从 Z3 UNSAT 到 Lean 可检查证明</h2>
+        <p class="problem-desc">
+          你们工具的信任根是 Z3。Z3 返回 <code>unsat</code> 意味着精化成立，但这个结论没有<strong>独立可检查的证据</strong>：如果 Z3 有 bug，或者你们的 SMT 编码有误，工具会给出错误的"已验证"。SMT 领域的 proof-producing solver（Z3 的 <code>-proof</code> 模式，CVC5 的 Alethe 格式证明）可以输出证明项，原则上可以在 Lean 中重建，但这个管道目前在 UTP 场景下没有实现。
+        </p>
+        <div class="tags">
+          <span class="tag tag-tool">直接影响此工具</span>
+          <span class="tag tag-theory">可信度问题</span>
+          <span class="tag tag-hard">阶段一已落地</span>
+        </div>
+        <div class="lean-block">
+          <div class="lean-label">Lean 4 方向</div>
+          <p><code>lean4-smt</code> 项目（Abdalrhman Mohamed 等）正在构建 SMT → Lean 证明重建管道。<strong>阶段一已于 2026-12-18 落地</strong>：工具的 <code>check</code> / <code>refine</code> 子命令支持 <code>--lean-out</code>，把每条验证义务独立翻译成无 Mathlib 依赖的 Lean 4 定理文件（<code>theorem … : False := by omega</code>），由核心 tactic <code>omega</code> 重新证明。Z3 与 Lean 两套独立编码交叉验证同一命题，bank transfer 的 check 与 refine 证书均以退出码 0 通过核查（见 <code>docs/proof-certificates.md</code>）。阶段二剩余工作：解析 Z3 <code>-proof</code> 输出的 Farkas 系数，在 <code>lean/UtpCert.lean</code> 中重建完整证明项。</p>
+        </div>
+      </div>
+    </article>
+
+  </div>
+
+  <div class="section-label">问题一览</div>
+
+  <div class="overflow-wrap">
+    <table class="summary-table">
+      <thead>
+        <tr>
+          <th>问题</th>
+          <th>理论状态</th>
+          <th>Z3 能覆盖？</th>
+          <th>与此工具的关系</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>终止性 / 全正确性</td>
+          <td><span class="dot dot-partial"></span>部分有理论，无自动化</td>
+          <td>有限支持（well-founded int）</td>
+          <td>当前工具有健全性缺口</td>
+        </tr>
+        <tr>
+          <td>高阶程序</td>
+          <td><span class="dot dot-open"></span>开放</td>
+          <td>原则上否</td>
+          <td>闭包、回调无法编码</td>
+        </tr>
+        <tr>
+          <td>概率程序</td>
+          <td><span class="dot dot-partial"></span>pGCL 有理论，SMT 未接</td>
+          <td>否</td>
+          <td>ML 推断代码无法验证</td>
+        </tr>
+        <tr>
+          <td>混合系统 HCSP</td>
+          <td><span class="dot dot-partial"></span>He Jifeng 有理论</td>
+          <td>非线性时否</td>
+          <td>硬件/物理模块空缺</td>
+        </tr>
+        <tr>
+          <td>CSP 健康性 R1–R3</td>
+          <td><span class="dot dot-partial"></span>Isabelle 有机械化</td>
+          <td>可编码</td>
+          <td>并发验证的可扩展性</td>
+        </tr>
+        <tr>
+          <td>SMT 证明证书</td>
+          <td><span class="dot dot-partial"></span>阶段一已落地（omega 双轨）</td>
+          <td>有 -proof 模式</td>
+          <td><code>--lean-out</code> 已可用；阶段二做 Farkas 重建</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+</div>

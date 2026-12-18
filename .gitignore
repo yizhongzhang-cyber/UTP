@@ -14,3 +14,20 @@ tools/z3.zip
 
 # Specs produced by synth runs
 spec.json
+
+# Lean build artifacts
+lean/.lake/
+lean/probe_noimport.lean
+
+# Scratch / temp
+scratch/
+
+# Large binaries - Z3 DLLs and tools
+tools/z3-5.5.0-x64-win/bin/*.dll
+tools/z3-5.5.0-x64-win/bin/*.lib
+tools/z3-5.5.0-x64-win/bin/*.pdb
+tools/z3-5.5.0-x64-win/bin/*.exe
+tools/z3-5.5.0-x64-win/bin/python/
+tools/z3-5.5.0-x64-win/include/
+tools/z3-5.5.0-x64-win/java/
+download/

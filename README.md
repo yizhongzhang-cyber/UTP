@@ -103,6 +103,11 @@ utp-verify check --spec spec.json
 # Refinement: does implementation satisfy spec?
 utp-verify refine --spec spec.json --imp impl.json
 
+# Same checks, plus a standalone Lean 4 proof certificate
+# (omega re-proof of the obligation; `lean file.lean` exits 0 on success)
+utp-verify check --spec spec.json --lean-out cert.lean
+utp-verify refine --spec spec.json --imp impl.json --lean-out cert.lean
+
 # State machine
 utp-verify machine --spec order_sm.json
 
