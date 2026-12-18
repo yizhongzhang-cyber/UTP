@@ -198,3 +198,10 @@ Rust→Lean）各自证明同一命题，双向不一致时结果即为可疑—
 | 2026-12-18 | `refine … --proof-out lean/transfer_refine.proof` | ✅ 后置强化/安全义务摘要含 `farkas coefficients: [1 1 1]` |
 | 2026-12-18 | `lean UtpCert.lean` — schema + 实例化健全性定理 | ✅ EXIT 0（`decide` 核验 check，`omega` 关闭矛盾） |
 | 2026-12-18 | 后台 `lake exe cache get` 失败（旧 lakefile 带 BOM + 旧语法触发解析错误，且 elan 误装 v4.37.1） | 已修复：lakefile 无 BOM 重写；Mathlib 缓存仅阶段二 `UtpCert.lean` 需要，证书文件本身不再依赖 |
+| 2026-12-18 | **阶段三 b：WInt 范围假设 + 位运算证书** | |
+| 2026-12-18 | `lean_emit` 扩展：`wint_ranges` 生成 `(h_rng_lo_x : x ≥ lo)` / `(h_rng_hi_x : x ≤ hi)` 绑定器；`has_bitwise` 检测 BitAnd/BitOr/BitXor/Shl/Shr；`theorem_block` 在 bitwise=true 时使用 `first \| omega \| (simp_all; omega)` | ✅ `cargo build` 零 error |
+| 2026-12-18 | `check examples/wint_test.json --lean-out lean/wint_cert.lean` | ✅ Z3 通过，`wint_cert.lean` 生成 |
+| 2026-12-18 | `lean wint_cert.lean`（Lean 4.36.0，w=8 计数器，含范围假设） | ✅ EXIT 0 |
+| 2026-12-18 | 探测 `Nat.land / Nat.lor / Nat.xor / Nat.shiftLeft / Nat.shiftRight` 核心可用性 | ✅ 五个名字均在 4.36.0 核心解析；`lean probe_natbw.lean` EXIT 0 |
+| 2026-12-18 | `check examples/bitwise_inv_test.json --lean-out lean/bitwise_cert.lean` | ✅ Z3 通过，不变量两条均验证 |
+| 2026-12-18 | `lean bitwise_cert.lean`（含 `Int.ofNat(Nat.land …)` 编码，`simp_all;omega` 路径） | ✅ EXIT 0 |

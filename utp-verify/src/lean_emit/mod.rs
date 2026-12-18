@@ -42,6 +42,8 @@ pub fn emit_check(d: &Design, timestamp: &str) -> String {
         &pre_hyps(&d.pre),
         &post_hyps(&d.post),
         &inv_negation(&d.invariants),
+        &wint_ranges(d),
+        has_bitwise(d),
     ));
     out
 }
@@ -64,6 +66,15 @@ pub fn emit_refinement(spec: &Design, imp: &Design, timestamp: &str) -> String {
             vars.push(v);
         }
     }
+    // Merge WInt range hypotheses, deduplicated by binder name.
+    let mut ranges = wint_ranges(spec);
+    for h in wint_ranges(imp) {
+        let binder = h.split(" : ").next().unwrap_or("").to_string();
+        if !ranges.iter().any(|x| x.starts_with(&binder)) {
+            ranges.push(h);
+        }
+    }
+    let bitwise = has_bitwise(spec) || has_bitwise(imp);
     // Align post-state names: imp's return i maps to spec's return i
     let ret_map = build_ret_map(spec, imp);
 
@@ -76,6 +87,8 @@ pub fn emit_refinement(spec: &Design, imp: &Design, timestamp: &str) -> String {
         &pre_hyps(&spec.pre),
         &[],
         &[format!("h_neg_imp_pre : ¬ ({})", emit_pred(&imp.pre))],
+        &ranges,
+        bitwise,
     ));
 
     // --- Post-strengthening (framed) ---
@@ -88,6 +101,8 @@ pub fn emit_refinement(spec: &Design, imp: &Design, timestamp: &str) -> String {
         &pre_hyps(&spec.pre),
         &post_hyps(&imp_post_renamed),
         &[format!("h_neg_spec_post : ¬ ({})", emit_pred(&spec.post))],
+        &ranges,
+        bitwise,
     ));
 
     out
@@ -104,6 +119,8 @@ fn theorem_block(
     pre_hyps: &[String],
     post_hyps: &[String],
     neg_hyps: &[String],
+    range_hyps: &[String],
+    bitwise: bool,
 ) -> String {
     let mut s = String::new();
     s.push_str(&format!("/-- {} -/\n", doc));
@@ -121,6 +138,12 @@ fn theorem_block(
     for (i, h) in post_hyps.iter().enumerate() {
         hyps.push(format!("(h_post_{} : {})", i, h));
     }
+    for h in range_hyps {
+        // wint_ranges already emits fully-parenthesised binders like
+        // `(h_rng_lo_x : x ≥ (-128 : Int))`.  Push them verbatim; wrapping
+        // again would produce double-paren syntax errors.
+        hyps.push(h.to_string());
+    }
     for h in neg_hyps {
         hyps.push(format!("({})", h));
     }
@@ -129,7 +152,14 @@ fn theorem_block(
         s.push_str(&hyps.join("\n    "));
         s.push('\n');
     }
-    s.push_str("    : False := by\n  omega\n");
+    // Bitwise obligations carry Int.ofNat/Nat.land casts that omega cannot
+    // cross; simp_all unfolds the casts and applies Nat bitwise lemmas
+    // (e.g. Nat.and_le_left) before the residual arithmetic goes to omega.
+    if bitwise {
+        s.push_str("    : False := by\n  first\n    | omega\n    | (simp_all; omega)\n");
+    } else {
+        s.push_str("    : False := by\n  omega\n");
+    }
     s
 }
 
@@ -160,13 +190,13 @@ fn int_vars(d: &Design) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = vec![];
     let mut seen = std::collections::BTreeSet::new();
     for v in &d.params {
-        if matches!(v.ty, Ty::Int) && seen.insert(v.name.clone()) {
+        if matches!(v.ty, Ty::Int | Ty::WInt { .. }) && seen.insert(v.name.clone()) {
             out.push((v.name.clone(), "Int".into()));
         }
     }
     for v in &d.returns {
         let post_name = format!("{}_post", v.name);
-        if matches!(v.ty, Ty::Int) && seen.insert(post_name.clone()) {
+        if matches!(v.ty, Ty::Int | Ty::WInt { .. }) && seen.insert(post_name.clone()) {
             out.push((post_name, "Int".into()));
         }
     }
@@ -180,6 +210,63 @@ fn int_vars(d: &Design) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// WInt width-derived range hypotheses: -(2^(w-1)) ≤ x ≤ 2^(w-1)-1, one
+/// clause per pre-state param and post-state return. These mirror the range
+/// assertions the SMT backend's declare_typed emits, so the Lean re-proof
+/// sees the same assumption set Z3 did.
+fn wint_ranges(d: &Design) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut push = |name: &str, width: u8| {
+        let w = width.max(1).min(64) as u32;
+        let hi: i128 = (1i128 << (w - 1)) - 1;
+        let lo: i128 = -(1i128 << (w - 1));
+        let clean: String = name.chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' }).collect();
+        out.push(format!("(h_rng_lo_{} : {} ≥ ({} : Int))", clean, name, lo));
+        out.push(format!("(h_rng_hi_{} : {} ≤ ({} : Int))", clean, name, hi));
+    };
+    for v in &d.params {
+        if let Ty::WInt { width } = v.ty { push(&v.name, width); }
+    }
+    for v in &d.returns {
+        if let Ty::WInt { width } = v.ty {
+            push(&format!("{}_post", v.name), width);
+        }
+    }
+    out
+}
+
+/// Does any predicate of this design mention a bitwise operator?
+/// Such obligations get a two-branch tactic: omega alone cannot cross the
+/// Nat-cast boundary, so simp_all (which unfolds Int.ofNat/Int.toNat casts
+/// and can use Nat.and_le_left) runs as fallback.
+fn has_bitwise(d: &Design) -> bool {
+    fn expr_bit(e: &Expr) -> bool {
+        match e {
+            Expr::BitAnd(_, _) | Expr::BitOr(_, _) | Expr::BitXor(_, _)
+            | Expr::Shl(_, _) | Expr::Shr(_, _) => true,
+            Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b)
+            | Expr::Div(a, b) | Expr::Mod(a, b) | Expr::SeqConcat(a, b)
+            | Expr::StrConcat(a, b) | Expr::SeqNth(a, b) | Expr::StrIndexOf(a, b)
+                => expr_bit(a) || expr_bit(b),
+            Expr::StrSubstr(a, b, c) | Expr::StrReplace(a, b, c)
+                => expr_bit(a) || expr_bit(b) || expr_bit(c),
+            Expr::Neg(a) | Expr::StrLen(a) | Expr::SeqLen(a)
+            | Expr::Abs(a) | Expr::Floor(a) | Expr::Ceil(a) => expr_bit(a),
+            _ => false,
+        }
+    }
+    fn pred_bit(p: &Pred) -> bool {
+        match p {
+            Pred::Cmp { lhs, rhs, .. } => expr_bit(lhs) || expr_bit(rhs),
+            Pred::And(ps) | Pred::Or(ps) => ps.iter().any(pred_bit),
+            Pred::Not(inner) => pred_bit(inner),
+            Pred::Implies(a, b) => pred_bit(a) || pred_bit(b),
+            _ => false,
+        }
+    }
+    pred_bit(&d.pre) || pred_bit(&d.post) || d.invariants.iter().any(pred_bit)
 }
 
 fn scan_pred_vars(p: &Pred, acc: &mut std::collections::BTreeSet<String>) {
@@ -198,10 +285,12 @@ fn scan_expr_vars(e: &Expr, acc: &mut std::collections::BTreeSet<String>) {
         Expr::Var(n) => { acc.insert(n.clone()); }
         Expr::PrimedVar(n) => { acc.insert(format!("{}_post", n)); }
         Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b)
-        | Expr::Div(a, b) | Expr::Mod(a, b) => {
+        | Expr::Div(a, b) | Expr::Mod(a, b)
+        | Expr::BitAnd(a, b) | Expr::BitOr(a, b) | Expr::BitXor(a, b)
+        | Expr::Shl(a, b) | Expr::Shr(a, b) => {
             scan_expr_vars(a, acc); scan_expr_vars(b, acc);
         }
-        Expr::Neg(a) => scan_expr_vars(a, acc),
+        Expr::Neg(a) | Expr::Abs(a) | Expr::Floor(a) | Expr::Ceil(a) => scan_expr_vars(a, acc),
         _ => {}
     }
 }
@@ -332,10 +421,28 @@ fn emit_expr_opt(e: &Expr) -> Option<String> {
         Expr::Mul(a, b) => match (a.as_ref(), b.as_ref()) {
             (Expr::IntLit(c), _) => Some(format!("({} * {})", c, emit_expr_opt(b)?)),
             (_, Expr::IntLit(c)) => Some(format!("({} * {})", emit_expr_opt(a)?, c)),
-            _ => None, // non-linear: skip
+            _ => None,
         },
         Expr::Div(a, b) => Some(format!("({} / {})", emit_expr_opt(a)?, emit_expr_opt(b)?)),
         Expr::Mod(a, b) => Some(format!("({} % {})", emit_expr_opt(a)?, emit_expr_opt(b)?)),
+        // Bitwise ops: encode via Int.toNat cast, Nat bitwise, then Int.ofNat.
+        // omega cannot cross the cast boundary; theorems using these get
+        // `first | omega | (simp_all; omega)` as proof tactic.
+        Expr::BitAnd(a, b) =>
+            Some(format!("(Int.ofNat (Nat.land (Int.toNat {}) (Int.toNat {})))",
+                emit_expr_opt(a)?, emit_expr_opt(b)?)),
+        Expr::BitOr(a, b) =>
+            Some(format!("(Int.ofNat (Nat.lor (Int.toNat {}) (Int.toNat {})))",
+                emit_expr_opt(a)?, emit_expr_opt(b)?)),
+        Expr::BitXor(a, b) =>
+            Some(format!("(Int.ofNat (Nat.xor (Int.toNat {}) (Int.toNat {})))",
+                emit_expr_opt(a)?, emit_expr_opt(b)?)),
+        Expr::Shl(a, b) =>
+            Some(format!("(Int.ofNat (Nat.shiftLeft (Int.toNat {}) (Int.toNat {})))",
+                emit_expr_opt(a)?, emit_expr_opt(b)?)),
+        Expr::Shr(a, b) =>
+            Some(format!("(Int.ofNat (Nat.shiftRight (Int.toNat {}) (Int.toNat {})))",
+                emit_expr_opt(a)?, emit_expr_opt(b)?)),
         // Non-arithmetic: skip
         _ => None,
     }

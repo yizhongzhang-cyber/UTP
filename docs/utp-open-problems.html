@@ -272,7 +272,7 @@ code {
   <header class="site-header">
     <p class="eyebrow">Unifying Theories of Programming</p>
     <h1>程序理论中的前沿开放问题</h1>
-    <p class="lead">UTP 的 Design 核心已经成熟，但这六个问题代表了当前研究边界——每一个都可以用 Lean 4 作为形式化载体去推进。其中第 06 项（证明证书）的四个阶段（含 3a 自动实例化）已于 2026-12-18 在本仓库全部落地并接入 CI。</p>
+    <p class="lead">UTP 的 Design 核心已经成熟，但这六个问题代表了当前研究边界——每一个都可以用 Lean 4 作为形式化载体去推进。其中第 06 项（证明证书）的五个阶段（含 3a 自动实例化与三 b WInt/位运算证书）已于 2026-12-18 在本仓库全部落地并接入 CI。</p>
   </header>
 
   <div class="section-label">核心理论问题</div>
@@ -387,11 +387,11 @@ code {
         <div class="tags">
           <span class="tag tag-tool">直接影响此工具</span>
           <span class="tag tag-theory">可信度问题</span>
-          <span class="tag tag-hard">四阶段落地，含自动实例化</span>
+          <span class="tag tag-hard">五阶段落地，含 WInt/位运算证书</span>
         </div>
         <div class="lean-block">
           <div class="lean-label">Lean 4 方向</div>
-          <p><strong>三个阶段及 3a 自动实例化均于 2026-12-18 落地。</strong>阶段一（提交 <code>0185a9a</code>）：<code>--lean-out</code> 把每条义务独立翻译为无 Mathlib 依赖的 Lean 4 定理，由核心 tactic <code>omega</code> 重证明，Z3 与 Lean 双编码交叉验证同一命题。阶段二（<code>50e9864</code>）：<code>--proof-out</code> 捕获 Z3 原始证明项并输出规则计数摘要；refine 义务实测出现 <code>th-lemma arith farkas 1 1 1</code>，系数 [1,1,1] 被提取；<code>lean/UtpCert.lean</code> 给出证书语义（Lin3 行、<code>decide</code> 核验良构、健全性实例的 <code>omega</code> 证明）。阶段三（<code>5131c16</code>）：run.py 双轨闭环与 CI Lean 回归步骤。阶段 3a（<code>fc3bf60</code>）：<code>--farkas-out</code> 直接解析捕获的证明项（S 表达式解析、let 绑定解析、线性形式还原），对每个 farkas 引理自动生成健全性实例定理——假设即引理自身的前提文字，<code>omega</code> 关闭；<code>transfer_correct_impl_invariants_farkas_0</code> 由工具自动生成并核查通过（EXIT 0），手写实例被取代。check 义务的纯逻辑反驳（无 farkas 引理）同样被自动识别并注明。遗留：WInt/位运算与字符串义务仍为 Z3 单轨（非线性/非算术，超出 <code>omega</code> 判定片段），CSP R1–R3 健康性条件的 Lean 移植是下一项。全程记录见 <code>docs/proof-certificates.md</code>。</p>
+          <p><strong>三个阶段及 3a 自动实例化均于 2026-12-18 落地；阶段三 b（WInt/位运算证书）同日完成。</strong>阶段一（提交 <code>0185a9a</code>）：<code>--lean-out</code> 把每条义务独立翻译为无 Mathlib 依赖的 Lean 4 定理，由核心 tactic <code>omega</code> 重证明，Z3 与 Lean 双编码交叉验证同一命题。阶段二（<code>50e9864</code>）：<code>--proof-out</code> 捕获 Z3 原始证明项并输出规则计数摘要；refine 义务实测出现 <code>th-lemma arith farkas 1 1 1</code>，系数 [1,1,1] 被提取；<code>lean/UtpCert.lean</code> 给出证书语义（Lin3 行、<code>decide</code> 核验良构、健全性实例的 <code>omega</code> 证明）。阶段三（<code>5131c16</code>）：run.py 双轨闭环与 CI Lean 回归步骤。阶段 3a（<code>fc3bf60</code>）：<code>--farkas-out</code> 直接解析捕获的证明项，对每个 farkas 引理自动生成健全性实例定理，<code>omega</code> 关闭；<code>transfer_correct_impl_invariants_farkas_0</code> 由工具自动生成并核查通过（EXIT 0）。<strong>阶段三 b（2026-12-18）：</strong><code>lean_emit</code> 扩展以支持 WInt（有界整数）与位运算义务——<code>wint_ranges</code> 为每个 WInt 参数/返回值生成宽度导出的范围假设 <code>(h_rng_lo_x : x ≥ lo)</code>/<code>(h_rng_hi_x : x ≤ hi)</code>，<code>has_bitwise</code> 检测 BitAnd/BitOr/BitXor/Shl/Shr，定理体在含位运算时使用 <code>first | omega | (simp_all; omega)</code> 双策略。位运算通过 <code>Int.ofNat (Nat.land (Int.toNat a) (Int.toNat b))</code> 等 Int→Nat→Int 转换编码（探测确认 <code>Nat.land/lor/xor/shiftLeft/shiftRight</code> 在 Lean 4.36.0 核心均可用）。<code>lean/wint_cert.lean</code>（w=8 计数器）与 <code>lean/bitwise_cert.lean</code>（flags&amp;mask 不变量）均通过裸 Lean 核查 EXIT 0。遗留：CSP R1–R3 健康性条件的 Lean 移植是下一项。全程记录见 <code>docs/proof-certificates.md</code>。</p>
         </div>
       </div>
     </article>
@@ -443,9 +443,9 @@ code {
         </tr>
         <tr>
           <td>SMT 证明证书</td>
-          <td><span class="dot dot-partial"></span>四阶段落地（3a 自动实例化）</td>
+          <td><span class="dot dot-partial"></span>五阶段落地（3a 自动实例化 + 3b WInt/位运算）</td>
           <td>有 -proof 模式</td>
-          <td><code>--lean-out</code> / <code>--proof-out</code> / <code>--farkas-out</code> / run.py 双轨 / CI 回归</td>
+          <td><code>--lean-out</code> / <code>--proof-out</code> / <code>--farkas-out</code> / run.py 双轨 / CI 回归 / WInt 范围与位运算证书</td>
         </tr>
       </tbody>
     </table>
