@@ -14,10 +14,72 @@ use anyhow::{anyhow, Result};
 use std::fmt::Write as FmtWrite;
 use crate::smt::int_bv2;
 
-use crate::ir::{Pred, Expr, CmpOp, StateMachine, Transition};
+use crate::ir::{Pred, Expr, CmpOp, StateMachine, Transition, Ty};
 
 const MAX_DEPTH: usize = 10;
 const STATE_VAR: &str = "__state";
+
+/// SMT sort string for a data-variable type (machine context: Int or Real only).
+fn var_sort(ty: &Ty) -> &'static str {
+    match ty {
+        Ty::Float => "Real",
+        _ => "Int",
+    }
+}
+
+/// Declare one machine data variable at a step, flattening Tuple/ResultT:
+/// Tuple{[A,B]} -> v__0_step, v__1_step; ResultT -> v__ok_step (Bool) + v__val_step.
+/// Map/Set variables are declared with their Z3 Array sort.
+fn declare_var_stepped(script: &mut String, name: &str, ty: &Ty, step: usize) {
+    match ty {
+        Ty::Tuple { fields } => {
+            for (i, f) in fields.iter().enumerate() {
+                declare_var_stepped(script, &format!("{name}__{i}"), f, step);
+            }
+        }
+        Ty::ResultT { ok, .. } => {
+            writeln!(script, "(declare-fun {name}__ok_{step} () Bool)").unwrap();
+            declare_var_stepped(script, &format!("{name}__val"), ok, step);
+        }
+        Ty::MapT { .. } | Ty::SetT { .. } => {
+            let sort = crate::smt::z3_sort(ty)
+                .unwrap_or_else(|_| "Int".into());
+            writeln!(script, "(declare-fun {name}_{step} () {sort})").unwrap();
+        }
+        _ => writeln!(script, "(declare-fun {name}_{step} () {})", var_sort(ty)).unwrap(),
+    }
+}
+
+/// Frame conditions: an unassigned variable keeps its value across a step.
+fn stutter_conds(name: &str, ty: &Ty, from: usize, to: usize, out: &mut Vec<String>) {
+    match ty {
+        Ty::Tuple { fields } => {
+            for (i, f) in fields.iter().enumerate() {
+                stutter_conds(&format!("{name}__{i}"), f, from, to, out);
+            }
+        }
+        Ty::ResultT { ok, .. } => {
+            out.push(format!("(= {name}__ok_{to} {name}__ok_{from})"));
+            stutter_conds(&format!("{name}__val"), ok, from, to, out);
+        }
+        _ => out.push(format!("(= {name}_{to} {name}_{from})")),
+    }
+}
+
+/// Step-0 non-negativity sentinels for numeric data components.
+/// Map/Set array variables get no initial constraint (Z3 picks freely).
+fn initial_conds(name: &str, ty: &Ty, out: &mut Vec<String>) {
+    match ty {
+        Ty::Tuple { fields } => {
+            for (i, f) in fields.iter().enumerate() {
+                initial_conds(&format!("{name}__{i}"), f, out);
+            }
+        }
+        Ty::ResultT { ok, .. } => initial_conds(&format!("{name}__val"), ok, out),
+        Ty::MapT { .. } | Ty::SetT { .. } => {}
+        _ => out.push(format!("(assert (>= {name}_0 0))")),
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -103,19 +165,21 @@ impl<'a> SmMachineChecker<'a> {
             // Declare state variables s0, s1, ..., s_depth
             for step in 0..=depth {
                 writeln!(script, "(declare-fun s{step} () Int)").unwrap();
-                // Additional data vars at each step
+                // Additional data vars at each step — flattened if Tuple/ResultT
                 for v in &sm.vars {
-                    writeln!(script, "(declare-fun {}_{step} () Int)", v.name).unwrap();
+                    declare_var_stepped(&mut script, &v.name, &v.ty, step);
                 }
             }
             // Initial state constraint
             writeln!(script, "(assert (= s0 {initial_idx}))").unwrap();
-            // Data variable initial values: constrain each var to >= 0 at step 0
-            // (non-negative sentinel; unconstrained unbounded integers would
-            // let Z3 choose arbitrarily negative values and spuriously violate
-            // invariants before the first transition fires).
+            // Data variable initial values: constrain each numeric component
+            // to >= 0 at step 0 (non-negative sentinel; unconstrained unbounded
+            // integers would let Z3 choose arbitrarily negative values and
+            // spuriously violate invariants before the first transition fires).
             for v in &sm.vars {
-                writeln!(script, "(assert (>= {}_0 0))", v.name).unwrap();
+                let mut conds = vec![];
+                initial_conds(&v.name, &v.ty, &mut conds);
+                for c in conds { writeln!(script, "{c}").unwrap(); }
             }
             for step in 0..depth {
                 let rel = self.encode_transition_relation(sm, step, step + 1)?;
@@ -173,12 +237,14 @@ impl<'a> SmMachineChecker<'a> {
             for step in 0..=depth {
                 writeln!(script, "(declare-fun s{step} () Int)").unwrap();
                 for v in &sm.vars {
-                    writeln!(script, "(declare-fun {}_{step} () Int)", v.name).unwrap();
+                    declare_var_stepped(&mut script, &v.name, &v.ty, step);
                 }
             }
             writeln!(script, "(assert (= s0 {initial_idx}))").unwrap();
             for v in &sm.vars {
-                writeln!(script, "(assert (>= {}_0 0))", v.name).unwrap();
+                let mut conds = vec![];
+                initial_conds(&v.name, &v.ty, &mut conds);
+                for c in conds { writeln!(script, "{c}").unwrap(); }
             }
             for step in 0..depth {
                 let rel = self.encode_transition_relation(sm, step, step + 1)?;
@@ -221,7 +287,7 @@ impl<'a> SmMachineChecker<'a> {
         for step in 0..=1 {
             writeln!(script, "(declare-fun s{step} () Int)").unwrap();
             for v in &sm.vars {
-                writeln!(script, "(declare-fun {}_{step} () Int)", v.name).unwrap();
+                declare_var_stepped(&mut script, &v.name, &v.ty, step);
             }
         }
         // Hypothesis: the invariant holds at step 0 (for any state satisfying it).
@@ -288,7 +354,9 @@ impl<'a> SmMachineChecker<'a> {
         // Stutter: vars not assigned by this transition keep their value
         for v in &sm.vars {
             if !updated.contains(&v.name) {
-                conditions.push(format!("(= {}_{to_step} {}_{from_step})", v.name, v.name));
+                let mut conds = vec![];
+                stutter_conds(&v.name, &v.ty, from_step, to_step, &mut conds);
+                conditions.extend(conds);
             }
         }
         Ok(format!("(and {})", conditions.join(" ")))
@@ -342,6 +410,14 @@ fn enc_pred_inv(p: &Pred, step: usize) -> Result<String> {
         Pred::Not(inner)    => Ok(format!("(not {})", enc_pred_inv(inner, step)?)),
         Pred::Implies(a, b) => Ok(format!("(=> {} {})",
             enc_pred_inv(a, step)?, enc_pred_inv(b, step)?)),
+        Pred::MapHasKey { map, key, sentinel } => Ok(format!(
+            "(distinct (select {} {}) {})",
+            enc_expr_inv(map, step)?, enc_expr_inv(key, step)?, enc_expr_inv(sentinel, step)?
+        )),
+        Pred::SetContains { set, elem } => Ok(format!(
+            "(select {} {})", enc_expr_inv(set, step)?, enc_expr_inv(elem, step)?
+        )),
+        Pred::SetSubset { .. } => Err(anyhow!("SetSubset not yet supported")),
         _ => Err(anyhow!("string/seq predicates not supported in state machine invariants")),
     }
 }
@@ -351,16 +427,38 @@ fn enc_expr_inv(e: &Expr, step: usize) -> Result<String> {
         // Both pre-state Var and post-state PrimedVar map to current step
         Expr::Var(n) | Expr::PrimedVar(n) => Ok(format!("{n}_{step}")),
         Expr::IntLit(v)    => Ok(v.to_string()),
+        Expr::FloatLit(v)  => Ok(if v.fract() == 0.0 { format!("{:.1}", v) } else { format!("{v}") }),
         Expr::Add(a, b)    => Ok(format!("(+ {} {})", enc_expr_inv(a, step)?, enc_expr_inv(b, step)?)),
         Expr::Sub(a, b)    => Ok(format!("(- {} {})", enc_expr_inv(a, step)?, enc_expr_inv(b, step)?)),
         Expr::Mul(a, b)    => Ok(format!("(* {} {})", enc_expr_inv(a, step)?, enc_expr_inv(b, step)?)),
-        Expr::Div(a, b)    => Ok(format!("(div {} {})", enc_expr_inv(a, step)?, enc_expr_inv(b, step)?)),
+        Expr::Div(a, b)    => Ok(format!("(/ {} {})", enc_expr_inv(a, step)?, enc_expr_inv(b, step)?)),
         Expr::Neg(a)       => Ok(format!("(- {})", enc_expr_inv(a, step)?)),
+        Expr::Abs(a) => {
+            let inner = enc_expr_inv(a, step)?;
+            Ok(format!("(ite (>= {inner} 0.0) {inner} (- 0.0 {inner}))"))
+        }
+        Expr::Floor(a) => {
+            let inner = enc_expr_inv(a, step)?;
+            Ok(format!("(to_real (to_int {inner}))"))
+        }
+        Expr::Ceil(a) => {
+            let inner = enc_expr_inv(a, step)?;
+            Ok(format!("(- 0.0 (to_real (to_int (- 0.0 {inner}))))"))
+        }
         Expr::BitAnd(a, b) => int_bv2("bvand",  enc_expr_inv(a, step)?, enc_expr_inv(b, step)?),
         Expr::BitOr(a, b)  => int_bv2("bvor",   enc_expr_inv(a, step)?, enc_expr_inv(b, step)?),
         Expr::BitXor(a, b) => int_bv2("bvxor",  enc_expr_inv(a, step)?, enc_expr_inv(b, step)?),
         Expr::Shl(a, b)    => int_bv2("bvshl",  enc_expr_inv(a, step)?, enc_expr_inv(b, step)?),
         Expr::Shr(a, b)    => int_bv2("bvlshr", enc_expr_inv(a, step)?, enc_expr_inv(b, step)?),
+        Expr::MapGet { map: m, key: k } => Ok(format!(
+            "(select {} {})", enc_expr_inv(m, step)?, enc_expr_inv(k, step)?
+        )),
+        Expr::MapSet { map: m, key: k, val: v } => Ok(format!(
+            "(store {} {} {})", enc_expr_inv(m, step)?, enc_expr_inv(k, step)?, enc_expr_inv(v, step)?
+        )),
+        Expr::SetAdd { set: st, elem: el } => Ok(format!(
+            "(store {} {} true)", enc_expr_inv(st, step)?, enc_expr_inv(el, step)?
+        )),
         _ => Err(anyhow!("unsupported expr type in state machine invariant")),
     }
 }
@@ -389,6 +487,14 @@ fn enc_pred_at(p: &Pred, step: usize) -> Result<String> {
         }
         Pred::Not(inner)    => Ok(format!("(not {})", enc_pred_at(inner, step)?)),
         Pred::Implies(a, b) => Ok(format!("(=> {} {})", enc_pred_at(a, step)?, enc_pred_at(b, step)?)),
+        Pred::MapHasKey { map, key, sentinel } => Ok(format!(
+            "(distinct (select {} {}) {})",
+            enc_expr_at(map, step)?, enc_expr_at(key, step)?, enc_expr_at(sentinel, step)?
+        )),
+        Pred::SetContains { set, elem } => Ok(format!(
+            "(select {} {})", enc_expr_at(set, step)?, enc_expr_at(elem, step)?
+        )),
+        Pred::SetSubset { .. } => Err(anyhow!("SetSubset not yet supported")),
         _ => Err(anyhow!("string/seq/quantifier predicates not supported in state machine guards")),
     }
 }
@@ -418,6 +524,14 @@ fn enc_pred_at_to(p: &Pred, from: usize, to: usize) -> Result<String> {
         }
         Pred::Not(inner)    => Ok(format!("(not {})", enc_pred_at_to(inner, from, to)?)),
         Pred::Implies(a, b) => Ok(format!("(=> {} {})", enc_pred_at_to(a, from, to)?, enc_pred_at_to(b, from, to)?)),
+        Pred::MapHasKey { map, key, sentinel } => Ok(format!(
+            "(distinct (select {} {}) {})",
+            enc_expr_at_to(map, from, to)?, enc_expr_at_to(key, from, to)?, enc_expr_at_to(sentinel, from, to)?
+        )),
+        Pred::SetContains { set, elem } => Ok(format!(
+            "(select {} {})", enc_expr_at_to(set, from, to)?, enc_expr_at_to(elem, from, to)?
+        )),
+        Pred::SetSubset { .. } => Err(anyhow!("SetSubset not yet supported")),
         _ => Err(anyhow!("string/seq predicates not supported in state machine updates")),
     }
 }
@@ -427,16 +541,38 @@ fn enc_expr_at(e: &Expr, step: usize) -> Result<String> {
         Expr::Var(n)       => Ok(format!("{n}_{step}")),
         Expr::PrimedVar(n) => Ok(format!("{n}_{}", step + 1)),
         Expr::IntLit(v)    => Ok(v.to_string()),
+        Expr::FloatLit(v)  => Ok(if v.fract() == 0.0 { format!("{:.1}", v) } else { format!("{v}") }),
         Expr::Add(a, b)    => Ok(format!("(+ {} {})", enc_expr_at(a, step)?, enc_expr_at(b, step)?)),
         Expr::Sub(a, b)    => Ok(format!("(- {} {})", enc_expr_at(a, step)?, enc_expr_at(b, step)?)),
         Expr::Mul(a, b)    => Ok(format!("(* {} {})", enc_expr_at(a, step)?, enc_expr_at(b, step)?)),
-        Expr::Div(a, b)    => Ok(format!("(div {} {})", enc_expr_at(a, step)?, enc_expr_at(b, step)?)),
+        Expr::Div(a, b)    => Ok(format!("(/ {} {})", enc_expr_at(a, step)?, enc_expr_at(b, step)?)),
         Expr::Neg(a)       => Ok(format!("(- {})", enc_expr_at(a, step)?)),
+        Expr::Abs(a) => {
+            let inner = enc_expr_at(a, step)?;
+            Ok(format!("(ite (>= {inner} 0.0) {inner} (- 0.0 {inner}))"))
+        }
+        Expr::Floor(a) => {
+            let inner = enc_expr_at(a, step)?;
+            Ok(format!("(to_real (to_int {inner}))"))
+        }
+        Expr::Ceil(a) => {
+            let inner = enc_expr_at(a, step)?;
+            Ok(format!("(- 0.0 (to_real (to_int (- 0.0 {inner}))))"))
+        }
         Expr::BitAnd(a, b) => int_bv2("bvand",  enc_expr_at(a, step)?, enc_expr_at(b, step)?),
         Expr::BitOr(a, b)  => int_bv2("bvor",   enc_expr_at(a, step)?, enc_expr_at(b, step)?),
         Expr::BitXor(a, b) => int_bv2("bvxor",  enc_expr_at(a, step)?, enc_expr_at(b, step)?),
         Expr::Shl(a, b)    => int_bv2("bvshl",  enc_expr_at(a, step)?, enc_expr_at(b, step)?),
         Expr::Shr(a, b)    => int_bv2("bvlshr", enc_expr_at(a, step)?, enc_expr_at(b, step)?),
+        Expr::MapGet { map: m, key: k } => Ok(format!(
+            "(select {} {})", enc_expr_at(m, step)?, enc_expr_at(k, step)?
+        )),
+        Expr::MapSet { map: m, key: k, val: v } => Ok(format!(
+            "(store {} {} {})", enc_expr_at(m, step)?, enc_expr_at(k, step)?, enc_expr_at(v, step)?
+        )),
+        Expr::SetAdd { set: st, elem: el } => Ok(format!(
+            "(store {} {} true)", enc_expr_at(st, step)?, enc_expr_at(el, step)?
+        )),
         _                  => Err(anyhow!("unsupported expr in state machine encoding")),
     }
 }

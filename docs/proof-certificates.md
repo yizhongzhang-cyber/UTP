@@ -28,18 +28,58 @@ Rust→Lean）各自证明同一命题，双向不一致时结果即为可疑—
 - CLI 旗标 `--lean-out <file>`（`check` 和 `refine` 子命令）。
 - `lean/UtpCert.lean`：证书基础定义（阶段二占位）。
 
-### 阶段二（未实施）：Z3 Farkas 证书 → Lean 重建
+### 阶段二（2026-12-18 已实施）：Z3 证明捕获 + Farkas 提取 + Lean 语义
 
-对线性整数算术，Z3 的反驳本质是 **Farkas 系数**：一组正乘数
-c₁,…,cₙ 使得 Σ cᵢ·Lᵢ 产生严格矛盾。计划：
+实测事实（探测于 Z3 5.5.0）：
 
-1. Z3 调用加 `(set-option :produce-proofs true)` + `(get-proof)`。
-2. 解析证明项中的 `th-lemma arith farkas …` 节点，抽出系数。
-3. 把系数交给 Lean 的 `linarith`（它接受 Farkas 提示），重建完整证明项。
-4. 目标定理：`farkas_sound : cert_ok c → ¬ ∃ x, satisfies hyps x`。
+- 该构建不接受 `(set-option :proof-format-mode …)`；用
+  `(set-option :produce-proofs true)` + `(get-proof)` 即可拿到完整证明项。
+- **check 义务（银行转账不变量）的证明里没有 farkas 引理**——矛盾由纯
+  逻辑规则关闭：`asserted` / `and-elim` / `rewrite` / `monotonicity` /
+  `trans` / `mp` / 最终 `unit-resolution`。因此 Farkas 提取设计为
+  best-effort，证明捕获则对所有义务生效。
+- **refine 义务（后置强化与安全）的证明里出现真实 farkas 引理**：
+  `((_ th-lemma arith farkas 1 1 1) …)`，提取器抓到系数 `[1 1 1]`。
 
-参考：lean4-smt（Abdalrhman Mohamed 等）、Alethe 格式（cvc5）、
-Isabelle/HOL 的 UTP AFP 条目（Foster–Zeyda–Woodcock，最完整的 UTP 机械化）。
+产物：
+- `utp-verify/src/smt/proof.rs`：证明捕获与 Farkas 扫描。每条义务
+  独立重跑（produce-proofs 脚本 + `(get-proof)`），输出文件含
+  status、规则计数摘要、farkas 系数行、原始证明项。
+- CLI：`check` / `refine` 新增 `--proof-out <file>`。
+- `SmtChecker.run` 改为 `pub`（proof 模块复用执行管道）。
+- `lean/UtpCert.lean`：证书语义。
+  - `Lin3`（线性下界 `a1·v1+a2·v2+a3·v3 ≥ c`）与 `Cert3.check`
+    （乘数非负、逐列相消、合并界严格为正）。
+  - 捕获证书作为数据：`transferRefineRows` / `transferRefineCert`，
+    其 check 由 `decide` 核验通过。
+  - `transferRefine_certificate_sound`：对捕获引理形状的 Lean 级
+    健全性实例（行 1、2 加权得 `v1+v2 ≥ 0`，行 3 为否定目标的整
+    数形式 `v1+v2 ≤ -1`），`omega` 关闭——即 Z3 那条
+    `th-lemma arith farkas 1 1 1` 的 Lean 重放。
+
+设计决定（记录理由，复盘用）：
+
+1. **通用符号乘数版 `farkas3_sound` 降级为按捕获实例化。**
+   原型（乘数、系数全为变量）的证明负担是非线性整数算术
+   （`m·a` 变量乘变量），裸核心 `omega` 无法放电，而本仓库的证书
+   路线刻意不依赖 Mathlib。改为：schema 留在 `UtpCert.lean`，
+   每次捕获由导出器实例化字面量行与乘数，`omega`/`decide` 逐例关闭。
+   arity-N 泛化与通用健全性定理列为后续工作（需 Mathlib 或
+   手写归纳）。
+2. **行约定取 ≥（下界）**。首次实现用了 ≤ 约定，导致合并常量恒
+   非正、矛盾证不出来；Z3 的 farkas 引理把否定目标打包成
+   `≤ -1` 一侧，≥ 约定与它直接对齐。
+3. **结构体字段逐行声明**。Lean 4.36.0 的结构体不支持
+   `a1 a2 a3 : Int` 一行多字段共享类型标注，会导致其余字段类型
+   推断失败并级联报投影/匿名构造器错误。
+
+### 阶段三（未实施）：证书自动化闭环
+
+- 导出器从 `.proof` 捕获文件读 farkas 系数行，自动生成对应
+  `certificate_sound` 实例定理（替代目前的手写实例）。
+- run.py 流水线串联：synth → check/refine → lean-out → lean 核查 →
+  proof-out；Lean 退出码非 0 时报"编码可疑"并阻断通过。
+- CI（.github/workflows/verify.yml）加 lean 核查步骤。
 
 ## 3. 编码对照表（阶段一核心）
 
@@ -103,4 +143,8 @@ Isabelle/HOL 的 UTP AFP 条目（Foster–Zeyda–Woodcock，最完整的 UTP �
 | 2026-12-18 | `lean transfer_cert.lean`（Lean 4.36.0 裸核查，无 Mathlib）| ✅ EXIT 0，omega 核查通过 |
 | 2026-12-18 | `lean transfer_refine_cert.lean`（同上） | ✅ EXIT 0，前置弱化+后置强化均通过 |
 | 2026-12-18 | 更新 header：去掉 `import Mathlib.Tactic`，加 `set_option linter.unusedVariables false` | ✅ 证书完全独立，不依赖 Mathlib |
+| 2026-12-18 | 阶段二全部落地：Rust 构建通过，三个 Lean 文件全部 EXIT 0 | ✅ |
+| 2026-12-18 | `check spec.json --proof-out lean/transfer_check.proof` | ✅ 生成证明捕获，summary 显示 rules×N，farkas: none |
+| 2026-12-18 | `refine … --proof-out lean/transfer_refine.proof` | ✅ 后置强化/安全义务摘要含 `farkas coefficients: [1 1 1]` |
+| 2026-12-18 | `lean UtpCert.lean` — schema + 实例化健全性定理 | ✅ EXIT 0（`decide` 核验 check，`omega` 关闭矛盾） |
 | 2026-12-18 | 后台 `lake exe cache get` 失败（旧 lakefile 带 BOM + 旧语法触发解析错误，且 elan 误装 v4.37.1） | 已修复：lakefile 无 BOM 重写；Mathlib 缓存仅阶段二 `UtpCert.lean` 需要，证书文件本身不再依赖 |

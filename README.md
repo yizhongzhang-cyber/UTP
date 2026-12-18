@@ -108,6 +108,11 @@ utp-verify refine --spec spec.json --imp impl.json
 utp-verify check --spec spec.json --lean-out cert.lean
 utp-verify refine --spec spec.json --imp impl.json --lean-out cert.lean
 
+# Z3 proof capture: raw proof terms per obligation, plus rule-count
+# summaries and farkas coefficient runs when Z3 used an arith lemma
+utp-verify check --spec spec.json --proof-out check.proof
+utp-verify refine --spec spec.json --imp impl.json --proof-out refine.proof
+
 # State machine
 utp-verify machine --spec order_sm.json
 

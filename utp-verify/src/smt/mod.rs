@@ -3,6 +3,7 @@
 
 pub mod machine;
 pub mod concurrent;
+pub mod proof;
 
 use anyhow::{anyhow, Result};
 use std::collections::BTreeSet;
@@ -14,7 +15,7 @@ use crate::ir::{CmpOp, Design, Expr, Pred, Protocol, Ty};
 const POST: &str = "_post";
 
 pub struct SmtChecker {
-    z3: String,
+    pub z3: String,
 }
 
 impl SmtChecker {
@@ -287,7 +288,7 @@ impl SmtChecker {
         Ok(first_status(&out).map(|st| st == "unsat").unwrap_or(false))
     }
 
-    fn run(&self, script: &str) -> Result<String> {
+    pub fn run(&self, script: &str) -> Result<String> {
         let mut child = Command::new(&self.z3)
             .arg("-smt2")
             .arg("-in")
@@ -341,37 +342,76 @@ fn smt_sort(ty: &Ty) -> String {
         // Fixed-width integers stay Int-sorted; range assertions pin them
         // to their two's-complement interval (see declare_typed).
         Ty::WInt { .. } => "Int".into(),
+        // Tuple and ResultT are flattened; smt_sort is never used for them directly.
+        Ty::Tuple { .. } | Ty::ResultT { .. } => "Int".into(),
+        // Map and Set use Z3 Array sorts.
+        Ty::MapT { key, val } => format!("(Array {} {})", smt_sort(key), smt_sort(val)),
+        Ty::SetT { elem } => format!("(Array {} Bool)", smt_sort(elem)),
     }
 }
 
-/// Declare a set of typed variables.
-pub fn declare_typed(script: &mut String, vars: &[(String, Ty)]) {
-    for (name, ty) in vars {
-        match ty {
-            Ty::Option(_) => {
-                // Companion bool signals presence
-                script.push_str(&format!(
-                    "(declare-fun {} () Int)\n(declare-fun {}__some () Bool)\n",
-                    name, name
-                ));
-            }
-            Ty::WInt { width } => {
-                // Two's-complement range assertion: -2^(w-1) <= x <= 2^(w-1)-1
-                let w = if *width >= 1 && *width <= 64 { *width as u32 } else { 64 };
-                let half: i128 = 1i128 << (w - 1);
-                let max = half - 1;
-                script.push_str(&format!("(declare-fun {name} () Int)\n"));
-                script.push_str(&format!(
-                    "(assert (and (>= {name} -{half}) (<= {name} {max})))\n"
-                ));
-            }
-            _ => {
-                script.push_str(&format!(
-                    "(declare-fun {} () {})\n",
-                    name, smt_sort(ty)
-                ));
+/// Return the SMT-LIB2 sort string for a type.
+/// Used for Map/Set array sort declarations.
+/// Errors for Tuple and ResultT (which are flattened and cannot appear as
+/// Array key/value sorts directly).
+pub(crate) fn z3_sort(ty: &Ty) -> Result<String> {
+    match ty {
+        Ty::Int   => Ok("Int".into()),
+        Ty::Bool  => Ok("Bool".into()),
+        Ty::Float => Ok("Real".into()),
+        Ty::Str   => Ok("String".into()),
+        Ty::List(t) => Ok(format!("(Seq {})", z3_sort(t)?)),
+        Ty::WInt { width } => Ok(format!("(_ BitVec {})", width)),
+        Ty::MapT { key, val } => Ok(format!("(Array {} {})", z3_sort(key)?, z3_sort(val)?)),
+        Ty::SetT { elem } => Ok(format!("(Array {} Bool)", z3_sort(elem)?)),
+        Ty::Option(t) => z3_sort(t),
+        Ty::Tuple { .. } | Ty::ResultT { .. } =>
+            Err(anyhow!("use flattened component names for Tuple/ResultT sorts")),
+    }
+}
+
+/// Recursively declare flattened SMT constants for one variable.
+/// Tuple{fields:[A,B]} -> name__0 (sort A), name__1 (sort B).
+/// ResultT{ok:T,..}    -> name__ok (Bool), name__val (sort T).
+/// All other types use their direct sort (Option gets companion bool).
+fn component_declare(script: &mut String, name: &str, ty: &Ty) {
+    match ty {
+        Ty::Tuple { fields } => {
+            for (i, f) in fields.iter().enumerate() {
+                component_declare(script, &format!("{name}__{i}"), f);
             }
         }
+        Ty::ResultT { ok, .. } => {
+            script.push_str(&format!("(declare-fun {name}__ok () Bool)\n"));
+            component_declare(script, &format!("{name}__val"), ok);
+        }
+        Ty::Option(_) => {
+            script.push_str(&format!(
+                "(declare-fun {name} () Int)\n(declare-fun {name}__some () Bool)\n"
+            ));
+        }
+        Ty::WInt { width } => {
+            let w = if *width >= 1 && *width <= 64 { *width as u32 } else { 64 };
+            let half: i128 = 1i128 << (w - 1);
+            let max = half - 1;
+            script.push_str(&format!("(declare-fun {name} () Int)\n"));
+            script.push_str(&format!(
+                "(assert (and (>= {name} -{half}) (<= {name} {max})))\n"
+            ));
+        }
+        _ => {
+            script.push_str(&format!(
+                "(declare-fun {name} () {})\n",
+                smt_sort(ty)
+            ));
+        }
+    }
+}
+
+/// Declare a set of typed variables (flattens Tuple and ResultT).
+pub fn declare_typed(script: &mut String, vars: &[(String, Ty)]) {
+    for (name, ty) in vars {
+        component_declare(script, name, ty);
     }
 }
 
@@ -388,9 +428,7 @@ fn design_names(d: &Design) -> Vec<String> {
     for v in &d.params  { set.insert(v.name.clone()); }
     for v in &d.returns { set.insert(format!("{}{}", v.name, POST)); }
     set.into_iter().collect()
-}
-
-// ---------------------------------------------------------------------------
+}// ---------------------------------------------------------------------------
 // Free-variable scan: declare every variable a predicate mentions
 // ---------------------------------------------------------------------------
 
@@ -409,6 +447,12 @@ fn scan_pred(p: &Pred, acc: &mut BTreeSet<String>) {
         Pred::ForAll { bound, body, .. } => { scan_expr(bound, acc); scan_pred(body, acc); }
         Pred::Exists { bound, body, .. } => { scan_expr(bound, acc); scan_pred(body, acc); }
         Pred::IsSome { opt } | Pred::IsNone { opt } => scan_expr(opt, acc),
+        Pred::IsOk { res } | Pred::IsErr { res } => scan_expr(res, acc),
+        Pred::MapHasKey { map, key, sentinel } => {
+            scan_expr(map, acc); scan_expr(key, acc); scan_expr(sentinel, acc);
+        }
+        Pred::SetContains { set, elem } => { scan_expr(set, acc); scan_expr(elem, acc); }
+        Pred::SetSubset { sub, sup }   => { scan_expr(sub, acc); scan_expr(sup, acc); }
     }
 }
 
@@ -423,10 +467,18 @@ fn scan_expr(e: &Expr, acc: &mut BTreeSet<String>) {
         | Expr::SeqNth(a, b) | Expr::StrIndexOf(a, b)
         | Expr::BitAnd(a, b) | Expr::BitOr(a, b) | Expr::BitXor(a, b)
         | Expr::Shl(a, b) | Expr::Shr(a, b) => { scan_expr(a, acc); scan_expr(b, acc); }
-        Expr::Neg(a) | Expr::StrLen(a) | Expr::SeqLen(a) => scan_expr(a, acc),
+        Expr::Neg(a) | Expr::StrLen(a) | Expr::SeqLen(a) | Expr::Abs(a) | Expr::Floor(a) | Expr::Ceil(a) => scan_expr(a, acc),
         Expr::StrSubstr(a, b, c) | Expr::StrReplace(a, b, c) => {
             scan_expr(a, acc); scan_expr(b, acc); scan_expr(c, acc);
         }
+        Expr::TupleGet { tup, .. } => scan_expr(tup, acc),
+        Expr::TupleLit { elems } => elems.iter().for_each(|e| scan_expr(e, acc)),
+        Expr::OkVal(e) | Expr::ErrVal(e) => scan_expr(e, acc),
+        Expr::MapGet { map, key } => { scan_expr(map, acc); scan_expr(key, acc); }
+        Expr::MapSet { map, key, val } => {
+            scan_expr(map, acc); scan_expr(key, acc); scan_expr(val, acc);
+        }
+        Expr::SetAdd { set, elem } => { scan_expr(set, acc); scan_expr(elem, acc); }
     }
 }
 
@@ -503,6 +555,21 @@ fn subst_primed(p: &Pred, map: &std::collections::HashMap<String, String>) -> Pr
         },
         Pred::IsSome { opt } => Pred::IsSome { opt: Box::new(subst_expr_primed(opt, map)) },
         Pred::IsNone { opt } => Pred::IsNone { opt: Box::new(subst_expr_primed(opt, map)) },
+        Pred::IsOk { res } => Pred::IsOk { res: Box::new(subst_expr_primed(res, map)) },
+        Pred::IsErr { res } => Pred::IsErr { res: Box::new(subst_expr_primed(res, map)) },
+        Pred::MapHasKey { map: m, key: k, sentinel: s } => Pred::MapHasKey {
+            map:      Box::new(subst_expr_primed(m, map)),
+            key:      Box::new(subst_expr_primed(k, map)),
+            sentinel: Box::new(subst_expr_primed(s, map)),
+        },
+        Pred::SetContains { set, elem } => Pred::SetContains {
+            set:  Box::new(subst_expr_primed(set, map)),
+            elem: Box::new(subst_expr_primed(elem, map)),
+        },
+        Pred::SetSubset { sub, sup } => Pred::SetSubset {
+            sub: Box::new(subst_expr_primed(sub, map)),
+            sup: Box::new(subst_expr_primed(sup, map)),
+        },
     }
 }
 
@@ -519,6 +586,9 @@ fn subst_expr_primed(e: &Expr, map: &std::collections::HashMap<String, String>) 
         Expr::Div(a, b) => Expr::Div(bx(subst_expr_primed(a, map)), bx(subst_expr_primed(b, map))),
         Expr::Mod(a, b) => Expr::Mod(bx(subst_expr_primed(a, map)), bx(subst_expr_primed(b, map))),
         Expr::Neg(a)    => Expr::Neg(bx(subst_expr_primed(a, map))),
+        Expr::Abs(a)    => Expr::Abs(bx(subst_expr_primed(a, map))),
+        Expr::Floor(a)  => Expr::Floor(bx(subst_expr_primed(a, map))),
+        Expr::Ceil(a)   => Expr::Ceil(bx(subst_expr_primed(a, map))),
         Expr::StrLen(a) => Expr::StrLen(bx(subst_expr_primed(a, map))),
         Expr::SeqLen(a) => Expr::SeqLen(bx(subst_expr_primed(a, map))),
         Expr::SeqNth(xs, i) => Expr::SeqNth(
@@ -538,6 +608,19 @@ fn subst_expr_primed(e: &Expr, map: &std::collections::HashMap<String, String>) 
         Expr::BitXor(a, b) => Expr::BitXor(bx(subst_expr_primed(a, map)), bx(subst_expr_primed(b, map))),
         Expr::Shl(a, b)    => Expr::Shl(   bx(subst_expr_primed(a, map)), bx(subst_expr_primed(b, map))),
         Expr::Shr(a, b)    => Expr::Shr(   bx(subst_expr_primed(a, map)), bx(subst_expr_primed(b, map))),
+        Expr::MapGet { map: m, key: k } => Expr::MapGet {
+            map: bx(subst_expr_primed(m, map)),
+            key: bx(subst_expr_primed(k, map)),
+        },
+        Expr::MapSet { map: m, key: k, val: v } => Expr::MapSet {
+            map: bx(subst_expr_primed(m, map)),
+            key: bx(subst_expr_primed(k, map)),
+            val: bx(subst_expr_primed(v, map)),
+        },
+        Expr::SetAdd { set: st, elem: el } => Expr::SetAdd {
+            set:  bx(subst_expr_primed(st, map)),
+            elem: bx(subst_expr_primed(el, map)),
+        },
         _ => e.clone(),
     }
 }
@@ -600,6 +683,30 @@ pub fn enc_pred(p: &Pred) -> Result<String> {
         // --- Option presence predicates ---
         Pred::IsSome { opt } => Ok(opt_companion_sym(opt)?),
         Pred::IsNone { opt } => Ok(format!("(not {})", opt_companion_sym(opt)?)),
+        // --- Result presence predicates ---
+        Pred::IsOk { res } => match res.as_ref() {
+            Expr::Var(n)       => Ok(format!("{n}__ok")),
+            Expr::PrimedVar(n) => Ok(format!("{n}{POST}__ok")),
+            _ => Err(anyhow!("IsOk only supported on Var or PrimedVar")),
+        },
+        Pred::IsErr { res } => match res.as_ref() {
+            Expr::Var(n)       => Ok(format!("(not {n}__ok)")),
+            Expr::PrimedVar(n) => Ok(format!("(not {n}{POST}__ok)")),
+            _ => Err(anyhow!("IsErr only supported on Var or PrimedVar")),
+        },
+        // --- Map/Set predicates ---
+        // Z3 arrays are total; "has key" is approximated by checking the stored
+        // value at key differs from the caller-supplied sentinel.
+        Pred::MapHasKey { map, key, sentinel } => Ok(format!(
+            "(distinct (select {} {}) {})",
+            enc_expr(map)?, enc_expr(key)?, enc_expr(sentinel)?
+        )),
+        // Set membership: (select set elem) == true in the (Array elem Bool) encoding.
+        Pred::SetContains { set, elem } => Ok(format!(
+            "(select {} {})", enc_expr(set)?, enc_expr(elem)?
+        )),
+        // SetSubset requires universal quantification and is not supported yet.
+        Pred::SetSubset { .. } => Err(anyhow!("SetSubset not yet supported")),
     }
 }
 
@@ -695,6 +802,25 @@ fn subst_pred_var(p: &Pred, var: &str, val: i64) -> Pred {
         Pred::IsNone { opt } => Pred::IsNone {
             opt: Box::new(subst_expr_var(opt, var, val)),
         },
+        Pred::IsOk { res } => Pred::IsOk {
+            res: Box::new(subst_expr_var(res, var, val)),
+        },
+        Pred::IsErr { res } => Pred::IsErr {
+            res: Box::new(subst_expr_var(res, var, val)),
+        },
+        Pred::MapHasKey { map, key, sentinel } => Pred::MapHasKey {
+            map:      Box::new(subst_expr_var(map, var, val)),
+            key:      Box::new(subst_expr_var(key, var, val)),
+            sentinel: Box::new(subst_expr_var(sentinel, var, val)),
+        },
+        Pred::SetContains { set, elem } => Pred::SetContains {
+            set:  Box::new(subst_expr_var(set, var, val)),
+            elem: Box::new(subst_expr_var(elem, var, val)),
+        },
+        Pred::SetSubset { sub, sup } => Pred::SetSubset {
+            sub: Box::new(subst_expr_var(sub, var, val)),
+            sup: Box::new(subst_expr_var(sup, var, val)),
+        },
     }
 }
 
@@ -719,6 +845,9 @@ fn subst_expr_var(e: &Expr, var: &str, val: i64) -> Expr {
             Box::new(subst_expr_var(a, var, val)),
             Box::new(subst_expr_var(b, var, val))),
         Expr::Neg(a) => Expr::Neg(Box::new(subst_expr_var(a, var, val))),
+        Expr::Abs(a) => Expr::Abs(Box::new(subst_expr_var(a, var, val))),
+        Expr::Floor(a) => Expr::Floor(Box::new(subst_expr_var(a, var, val))),
+        Expr::Ceil(a) => Expr::Ceil(Box::new(subst_expr_var(a, var, val))),
         Expr::StrLen(a) => Expr::StrLen(Box::new(subst_expr_var(a, var, val))),
         Expr::SeqLen(a) => Expr::SeqLen(Box::new(subst_expr_var(a, var, val))),
         Expr::SeqNth(xs, i) => Expr::SeqNth(
@@ -756,6 +885,19 @@ fn subst_expr_var(e: &Expr, var: &str, val: i64) -> Expr {
         Expr::Shr(a, b) => Expr::Shr(
             Box::new(subst_expr_var(a, var, val)),
             Box::new(subst_expr_var(b, var, val))),
+        Expr::MapGet { map: m, key: k } => Expr::MapGet {
+            map: Box::new(subst_expr_var(m, var, val)),
+            key: Box::new(subst_expr_var(k, var, val)),
+        },
+        Expr::MapSet { map: m, key: k, val: vbox } => Expr::MapSet {
+            map: Box::new(subst_expr_var(m, var, val)),
+            key: Box::new(subst_expr_var(k, var, val)),
+            val: Box::new(subst_expr_var(vbox, var, val)),
+        },
+        Expr::SetAdd { set: st, elem: el } => Expr::SetAdd {
+            set:  Box::new(subst_expr_var(st, var, val)),
+            elem: Box::new(subst_expr_var(el, var, val)),
+        },
         _ => e.clone(),
     }
 }
@@ -769,15 +911,30 @@ pub fn enc_expr(e: &Expr) -> Result<String> {
         Expr::Var(n)        => Ok(n.clone()),
         Expr::PrimedVar(n)  => Ok(format!("{}{}", n, POST)),
         Expr::IntLit(v)     => Ok(v.to_string()),
-        Expr::FloatLit(v)   => Ok(format!("{}", v)),   // Real literal
+        Expr::FloatLit(v)   => Ok(if v.fract() == 0.0 { format!("{:.1}", v) } else { format!("{v}") }),
         Expr::BoolLit(b)    => Ok(if *b { "true".into() } else { "false".into() }),
         Expr::StrLit(s)     => Ok(format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))),
         Expr::Add(a, b)     => Ok(format!("(+ {} {})",   enc_expr(a)?, enc_expr(b)?)),
         Expr::Sub(a, b)     => Ok(format!("(- {} {})",   enc_expr(a)?, enc_expr(b)?)),
         Expr::Mul(a, b)     => Ok(format!("(* {} {})",   enc_expr(a)?, enc_expr(b)?)),
-        Expr::Div(a, b)     => Ok(format!("(div {} {})", enc_expr(a)?, enc_expr(b)?)),
+        Expr::Div(a, b)     => Ok(format!("(/ {} {})",   enc_expr(a)?, enc_expr(b)?)),
         Expr::Mod(a, b)     => Ok(format!("(mod {} {})", enc_expr(a)?, enc_expr(b)?)),
         Expr::Neg(a)        => Ok(format!("(- {})", enc_expr(a)?)),
+        // --- Float/Real operations (use only on Real-sorted expressions) ---
+        Expr::Abs(a) => {
+            let inner = enc_expr(a)?;
+            // (ite (>= e 0.0) e (- 0.0 e))
+            Ok(format!("(ite (>= {inner} 0.0) {inner} (- 0.0 {inner}))"))
+        }
+        Expr::Floor(a) => {
+            // Truncates toward zero; exact for non-negative reals
+            let inner = enc_expr(a)?;
+            Ok(format!("(to_real (to_int {inner}))"))
+        }
+        Expr::Ceil(a) => {
+            let inner = enc_expr(a)?;
+            Ok(format!("(- 0.0 (to_real (to_int (- 0.0 {inner}))))"))
+        }
         Expr::StrLen(s)     => Ok(format!("(str.len {})", enc_expr(s)?)),
         Expr::SeqLen(s)     => Ok(format!("(seq.len {})", enc_expr(s)?)),
         Expr::SeqNth(xs, i) => Ok(format!("(seq.nth {} {})", enc_expr(xs)?, enc_expr(i)?)),
@@ -794,8 +951,42 @@ pub fn enc_expr(e: &Expr) -> Result<String> {
         Expr::BitXor(a, b) => int_bv2("bvxor",  enc_expr(a)?, enc_expr(b)?),
         Expr::Shl(a, b)    => int_bv2("bvshl",  enc_expr(a)?, enc_expr(b)?),
         Expr::Shr(a, b)    => int_bv2("bvlshr", enc_expr(a)?, enc_expr(b)?),
+        // --- Tuple / Result expressions ---
+        Expr::TupleGet { tup, index } => match tup.as_ref() {
+            Expr::Var(n)       => Ok(format!("{n}__{index}")),
+            Expr::PrimedVar(n) => Ok(format!("{n}{POST}__{index}")),
+            Expr::TupleLit { elems } => {
+                if *index < elems.len() {
+                    enc_expr(&elems[*index])
+                } else {
+                    Err(anyhow!("TupleGet index {index} out of bounds (len={})", elems.len()))
+                }
+            }
+            _ => Err(anyhow!("TupleGet only supported on Var, PrimedVar, or TupleLit")),
+        },
+        Expr::TupleLit { .. } =>
+            Err(anyhow!("TupleLit can only appear as the subject of TupleGet")),
+        Expr::OkVal(e) => match e.as_ref() {
+            Expr::Var(n)       => Ok(format!("{n}__val")),
+            Expr::PrimedVar(n) => Ok(format!("{n}{POST}__val")),
+            _ => Err(anyhow!("OkVal only supported on Var or PrimedVar")),
+        },
+        Expr::ErrVal(e) => match e.as_ref() {
+            Expr::Var(n)       => Ok(format!("{n}__val")),
+            Expr::PrimedVar(n) => Ok(format!("{n}{POST}__val")),
+            _ => Err(anyhow!("ErrVal only supported on Var or PrimedVar")),
+        },
         Expr::MachineRef(_) | Expr::StateRef { .. } =>
             Err(anyhow!("concurrent-system expressions are only valid in concurrent encoding")),
+        Expr::MapGet { map: m, key: k } => Ok(format!(
+            "(select {} {})", enc_expr(m)?, enc_expr(k)?
+        )),
+        Expr::MapSet { map: m, key: k, val: v } => Ok(format!(
+            "(store {} {} {})", enc_expr(m)?, enc_expr(k)?, enc_expr(v)?
+        )),
+        Expr::SetAdd { set: st, elem: el } => Ok(format!(
+            "(store {} {} true)", enc_expr(st)?, enc_expr(el)?
+        )),
     }
 }
 
@@ -855,8 +1046,26 @@ fn enc_pred_pfx(p: &Pred, pfx: &str) -> Result<String> {
             Ok(format!("(seq.contains {} (seq.unit {}))", enc_expr_pfx(seq, pfx)?, enc_expr_pfx(elem, pfx)?)),
         Pred::IsSome { opt } => Ok(format!("{}_in_{}__some", pfx, opt_var_name(opt)?)),
         Pred::IsNone { opt } => Ok(format!("(not {}_in_{}__some)", pfx, opt_var_name(opt)?)),
+        Pred::IsOk { res } => match res.as_ref() {
+            Expr::Var(n)       => Ok(format!("{pfx}_in_{n}__ok")),
+            Expr::PrimedVar(n) => Ok(format!("{pfx}_out_{n}__ok")),
+            _ => Err(anyhow!("IsOk only supported on Var or PrimedVar in protocol encoding")),
+        },
+        Pred::IsErr { res } => match res.as_ref() {
+            Expr::Var(n)       => Ok(format!("(not {pfx}_in_{n}__ok)")),
+            Expr::PrimedVar(n) => Ok(format!("(not {pfx}_out_{n}__ok)")),
+            _ => Err(anyhow!("IsErr only supported on Var or PrimedVar in protocol encoding")),
+        },
         Pred::ForAll { .. } | Pred::Exists { .. } =>
             Err(anyhow!("quantifiers not supported in protocol encoding")),
+        Pred::MapHasKey { map, key, sentinel } => Ok(format!(
+            "(distinct (select {} {}) {})",
+            enc_expr_pfx(map, pfx)?, enc_expr_pfx(key, pfx)?, enc_expr_pfx(sentinel, pfx)?
+        )),
+        Pred::SetContains { set, elem } => Ok(format!(
+            "(select {} {})", enc_expr_pfx(set, pfx)?, enc_expr_pfx(elem, pfx)?
+        )),
+        Pred::SetSubset { .. } => Err(anyhow!("SetSubset not yet supported")),
     }
 }
 
@@ -865,15 +1074,29 @@ fn enc_expr_pfx(e: &Expr, pfx: &str) -> Result<String> {
         Expr::Var(n)        => Ok(format!("{pfx}_in_{n}")),
         Expr::PrimedVar(n)  => Ok(format!("{pfx}_out_{n}")),
         Expr::IntLit(v)     => Ok(v.to_string()),
-        Expr::FloatLit(v)   => Ok(format!("{v}")),
+        Expr::FloatLit(v)   => Ok(if v.fract() == 0.0 { format!("{:.1}", v) } else { format!("{v}") }),
         Expr::BoolLit(b)    => Ok(if *b { "true".into() } else { "false".into() }),
         Expr::StrLit(s)     => Ok(format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))),
         Expr::Add(a, b)     => Ok(format!("(+ {} {})",   enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?)),
         Expr::Sub(a, b)     => Ok(format!("(- {} {})",   enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?)),
         Expr::Mul(a, b)     => Ok(format!("(* {} {})",   enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?)),
-        Expr::Div(a, b)     => Ok(format!("(div {} {})", enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?)),
+        Expr::Div(a, b)     => Ok(format!("(/ {} {})", enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?)),
         Expr::Mod(a, b)     => Ok(format!("(mod {} {})", enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?)),
         Expr::Neg(a)        => Ok(format!("(- {})", enc_expr_pfx(a, pfx)?)),
+        // --- Float/Real operations (Real-sorted expressions only) ---
+        Expr::Abs(a) => {
+            let inner = enc_expr_pfx(a, pfx)?;
+            Ok(format!("(ite (>= {inner} 0.0) {inner} (- 0.0 {inner}))"))
+        }
+        Expr::Floor(a) => {
+            // Truncates toward zero; exact for non-negative reals
+            let inner = enc_expr_pfx(a, pfx)?;
+            Ok(format!("(to_real (to_int {inner}))"))
+        }
+        Expr::Ceil(a) => {
+            let inner = enc_expr_pfx(a, pfx)?;
+            Ok(format!("(- 0.0 (to_real (to_int (- 0.0 {inner}))))"))
+        }
         Expr::StrLen(s)     => Ok(format!("(str.len {})",  enc_expr_pfx(s, pfx)?)),
         Expr::SeqLen(s)     => Ok(format!("(seq.len {})",  enc_expr_pfx(s, pfx)?)),
         Expr::SeqNth(xs, i) => Ok(format!("(seq.nth {} {})", enc_expr_pfx(xs, pfx)?, enc_expr_pfx(i, pfx)?)),
@@ -887,8 +1110,35 @@ fn enc_expr_pfx(e: &Expr, pfx: &str) -> Result<String> {
         Expr::BitXor(a, b) => int_bv2("bvxor",  enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?),
         Expr::Shl(a, b)    => int_bv2("bvshl",  enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?),
         Expr::Shr(a, b)    => int_bv2("bvlshr", enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?),
+        // --- Tuple / Result expressions ---
+        Expr::TupleGet { tup, index } => match tup.as_ref() {
+            Expr::Var(n)       => Ok(format!("{pfx}_in_{n}__{index}")),
+            Expr::PrimedVar(n) => Ok(format!("{pfx}_out_{n}__{index}")),
+            _ => Err(anyhow!("TupleGet only supported on Var or PrimedVar in protocol encoding")),
+        },
+        Expr::TupleLit { .. } =>
+            Err(anyhow!("TupleLit not supported in protocol encoding")),
+        Expr::OkVal(e) => match e.as_ref() {
+            Expr::Var(n)       => Ok(format!("{pfx}_in_{n}__val")),
+            Expr::PrimedVar(n) => Ok(format!("{pfx}_out_{n}__val")),
+            _ => Err(anyhow!("OkVal only supported on Var or PrimedVar in protocol encoding")),
+        },
+        Expr::ErrVal(e) => match e.as_ref() {
+            Expr::Var(n)       => Ok(format!("{pfx}_in_{n}__val")),
+            Expr::PrimedVar(n) => Ok(format!("{pfx}_out_{n}__val")),
+            _ => Err(anyhow!("ErrVal only supported on Var or PrimedVar in protocol encoding")),
+        },
         Expr::MachineRef(_) | Expr::StateRef { .. } =>
             Err(anyhow!("concurrent-system expressions not valid in protocol encoding")),
+        Expr::MapGet { map: m, key: k } => Ok(format!(
+            "(select {} {})", enc_expr_pfx(m, pfx)?, enc_expr_pfx(k, pfx)?
+        )),
+        Expr::MapSet { map: m, key: k, val: v } => Ok(format!(
+            "(store {} {} {})", enc_expr_pfx(m, pfx)?, enc_expr_pfx(k, pfx)?, enc_expr_pfx(v, pfx)?
+        )),
+        Expr::SetAdd { set: st, elem: el } => Ok(format!(
+            "(store {} {} true)", enc_expr_pfx(st, pfx)?, enc_expr_pfx(el, pfx)?
+        )),
     }
 }
 

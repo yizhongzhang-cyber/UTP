@@ -13,6 +13,16 @@ pub enum Ty {
     /// Fixed-width wrapping integer (two's complement), width in bits.
     /// Encoded as a bitvector of the given width; arithmetic wraps.
     WInt { width: u8 },
+    /// Tuple of multiple types; flattened to one SMT constant per component.
+    Tuple { fields: Vec<Ty> },
+    /// Result type: Ok(ok-type) or Err(err-type); flattened to __ok (Bool) + __val (ok-sort).
+    ResultT { ok: Box<Ty>, err: Box<Ty> },
+    /// Map from key type to value type; encoded as a Z3 Array sort.
+    /// Serialises as {"MapT":{"key":..., "val":...}}.
+    MapT { key: Box<Ty>, val: Box<Ty> },
+    /// Set of elements; encoded as a Z3 Array sort (Array elem Bool).
+    /// Serialises as {"SetT":{"elem":...}}.
+    SetT { elem: Box<Ty> },
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -51,6 +61,21 @@ pub enum Pred {
     IsSome { opt: Box<Expr> },
     /// Option absence: variable holds None
     IsNone { opt: Box<Expr> },
+    /// Result success: variable holds an Ok value
+    IsOk { res: Box<Expr> },
+    /// Result failure: variable holds an Err value
+    IsErr { res: Box<Expr> },
+    /// Map membership approximation: Z3 arrays are total, so "has key" is
+    /// encoded as (distinct (select map key) sentinel).  The sentinel is a
+    /// user-supplied value that conventionally means "absent"
+    /// (e.g. 0 for Int-valued maps where valid values are non-zero).
+    MapHasKey { map: Box<Expr>, key: Box<Expr>, sentinel: Box<Expr> },
+    /// Set membership: (select set elem) == true in the (Array elem Bool) encoding.
+    SetContains { set: Box<Expr>, elem: Box<Expr> },
+    /// Set subset: requires universal quantification over the domain and is
+    /// not expressible without quantifiers in SMT-LIB2 for unbounded domains.
+    /// Encode-time calls return an error. TODO: implement via bounded key range.
+    SetSubset { sub: Box<Expr>, sup: Box<Expr> },
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -73,6 +98,15 @@ pub enum Expr {
     Div(Box<Expr>, Box<Expr>),
     Mod(Box<Expr>, Box<Expr>),
     Neg(Box<Expr>),
+    /// Absolute value: |e| — applies to numeric (Float/Real) expressions.
+    /// Encoded as (ite (>= e 0.0) e (- 0.0 e)); use only on Float-sorted exprs.
+    Abs(Box<Expr>),
+    /// Floor: largest integer ≤ e (truncates toward zero for non-negative reals).
+    /// Encoded as (to_real (to_int e)); exact for non-negative reals.
+    Floor(Box<Expr>),
+    /// Ceiling: smallest integer ≥ e.
+    /// Encoded as (- 0.0 (to_real (to_int (- 0.0 e)))).
+    Ceil(Box<Expr>),
     /// str.len s  — length of a String variable
     StrLen(Box<Expr>),
     /// seq.len xs — length of a List variable
@@ -99,10 +133,24 @@ pub enum Expr {
     Shl(Box<Expr>, Box<Expr>),
     /// Logical right shift (unsigned semantics)
     Shr(Box<Expr>, Box<Expr>),
+    /// Tuple literal: construct a tuple value from component expressions
+    TupleLit { elems: Vec<Expr> },
+    /// Access component `index` of a tuple-typed expression
+    TupleGet { tup: Box<Expr>, index: usize },
+    /// Wrap the Ok payload of a Result-typed variable
+    OkVal(Box<Expr>),
+    /// Wrap the Err payload of a Result-typed variable
+    ErrVal(Box<Expr>),
     /// Concurrent systems: term for component `machine`'s current state slot
     MachineRef(String),
     /// Concurrent systems: constant index of `state` within `machine`'s states
     StateRef { machine: String, state: String },
+    /// Map read: (select map key) in SMT-LIB2 / Z3.
+    MapGet { map: Box<Expr>, key: Box<Expr> },
+    /// Map functional update: (store map key val) in SMT-LIB2 / Z3.
+    MapSet { map: Box<Expr>, key: Box<Expr>, val: Box<Expr> },
+    /// Set functional update — adds one element: (store set elem true).
+    SetAdd { set: Box<Expr>, elem: Box<Expr> },
 }
 
 /// A UTP Design: (pre, post) pair representing a refinement unit.

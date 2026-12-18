@@ -149,9 +149,16 @@ impl<'a> ConcurrentChecker<'a> {
             for c in &sys.components {
                 writeln!(s, "(declare-fun {} () Int)", comp_state_var_at(&c.name, step)).unwrap();
             }
-            // Shared data variables
+            // Shared data variables — sort depends on var type
+            // (Float → Real, Map/Set → Z3 Array sort, default Int)
             for v in &sys.vars {
-                writeln!(s, "(declare-fun {}_{step} () Int)", v.name).unwrap();
+                let sort = match &v.ty {
+                    crate::ir::Ty::Float => "Real".to_string(),
+                    crate::ir::Ty::MapT { .. } | crate::ir::Ty::SetT { .. } =>
+                        crate::smt::z3_sort(&v.ty).unwrap_or_else(|_| "Int".to_string()),
+                    _ => "Int".to_string(),
+                };
+                writeln!(s, "(declare-fun {}_{step} () {sort})", v.name).unwrap();
             }
         }
         // Selector variable: at each step which component fired (0..n)
@@ -166,7 +173,11 @@ impl<'a> ConcurrentChecker<'a> {
             writeln!(s, "(assert (= {} {idx}))", comp_state_var_at(&c.name, 0)).unwrap();
         }
         for v in &sys.vars {
-            writeln!(s, "(assert (= {}_0 0))", v.name).unwrap();
+            match &v.ty {
+                // Array-sorted vars: no initial value constraint (Z3 chooses freely)
+                crate::ir::Ty::MapT { .. } | crate::ir::Ty::SetT { .. } => {}
+                _ => writeln!(s, "(assert (= {}_0 0))", v.name).unwrap(),
+            }
         }
     }
 
@@ -307,6 +318,18 @@ fn enc_pred_concurrent(
             enc_pred_concurrent(a, step, sys, res)?,
             enc_pred_concurrent(b, step, sys, res)?,
         )),
+        Pred::MapHasKey { map, key, sentinel } => Ok(format!(
+            "(distinct (select {} {}) {})",
+            enc_expr_concurrent(map, step, sys, res)?,
+            enc_expr_concurrent(key, step, sys, res)?,
+            enc_expr_concurrent(sentinel, step, sys, res)?
+        )),
+        Pred::SetContains { set, elem } => Ok(format!(
+            "(select {} {})",
+            enc_expr_concurrent(set, step, sys, res)?,
+            enc_expr_concurrent(elem, step, sys, res)?
+        )),
+        Pred::SetSubset { .. } => Err(anyhow!("SetSubset not yet supported")),
         _ => Err(anyhow!("string/seq/quantifier predicates not supported in concurrent guards")),
     }
 }
@@ -335,6 +358,24 @@ fn enc_pred_concurrent_update(
                 .collect();
             Ok(format!("(and {})", v?.join(" ")))
         }
+        Pred::Or(ps) => {
+            let v: Result<Vec<_>> = ps.iter()
+                .map(|p| enc_pred_concurrent_update(p, step, sys, res))
+                .collect();
+            Ok(format!("(or {})", v?.join(" ")))
+        }
+        Pred::MapHasKey { map, key, sentinel } => Ok(format!(
+            "(distinct (select {} {}) {})",
+            enc_expr_concurrent_update(map, step)?,
+            enc_expr_concurrent_update(key, step)?,
+            enc_expr_concurrent_update(sentinel, step)?
+        )),
+        Pred::SetContains { set, elem } => Ok(format!(
+            "(select {} {})",
+            enc_expr_concurrent_update(set, step)?,
+            enc_expr_concurrent_update(elem, step)?
+        )),
+        Pred::SetSubset { .. } => Err(anyhow!("SetSubset not yet supported")),
         _ => enc_pred_concurrent(p, step, sys, res),
     }
 }
@@ -349,6 +390,7 @@ fn enc_expr_concurrent(
         Expr::Var(n)       => Ok(format!("{n}_{step}")),
         Expr::PrimedVar(n) => Ok(format!("{n}_{}", step + 1)),
         Expr::IntLit(v)    => Ok(v.to_string()),
+        Expr::FloatLit(v)  => Ok(if v.fract() == 0.0 { format!("{:.1}", v) } else { format!("{v}") }),
         Expr::Add(a, b)    => Ok(format!("(+ {} {})",
             enc_expr_concurrent(a, step, sys, res)?,
             enc_expr_concurrent(b, step, sys, res)?)),
@@ -358,11 +400,23 @@ fn enc_expr_concurrent(
         Expr::Mul(a, b)    => Ok(format!("(* {} {})",
             enc_expr_concurrent(a, step, sys, res)?,
             enc_expr_concurrent(b, step, sys, res)?)),
-        Expr::Div(a, b)    => Ok(format!("(div {} {})",
+        Expr::Div(a, b)    => Ok(format!("(/ {} {})",
             enc_expr_concurrent(a, step, sys, res)?,
             enc_expr_concurrent(b, step, sys, res)?)),
         Expr::Neg(a)       => Ok(format!("(- {})",
             enc_expr_concurrent(a, step, sys, res)?)),
+        Expr::Abs(a) => {
+            let inner = enc_expr_concurrent(a, step, sys, res)?;
+            Ok(format!("(ite (>= {inner} 0.0) {inner} (- 0.0 {inner}))"))
+        }
+        Expr::Floor(a) => {
+            let inner = enc_expr_concurrent(a, step, sys, res)?;
+            Ok(format!("(to_real (to_int {inner}))"))
+        }
+        Expr::Ceil(a) => {
+            let inner = enc_expr_concurrent(a, step, sys, res)?;
+            Ok(format!("(- 0.0 (to_real (to_int (- 0.0 {inner}))))"))
+        }
         Expr::BitAnd(a, b) => int_bv2("bvand",
             enc_expr_concurrent(a, step, sys, res)?,
             enc_expr_concurrent(b, step, sys, res)?),
@@ -388,6 +442,22 @@ fn enc_expr_concurrent(
                 .ok_or_else(|| anyhow!("state '{}' not found in '{}'", state, machine))?;
             Ok(idx.to_string())
         }
+        Expr::MapGet { map: m, key: k } => Ok(format!(
+            "(select {} {})",
+            enc_expr_concurrent(m, step, sys, res)?,
+            enc_expr_concurrent(k, step, sys, res)?
+        )),
+        Expr::MapSet { map: m, key: k, val: v } => Ok(format!(
+            "(store {} {} {})",
+            enc_expr_concurrent(m, step, sys, res)?,
+            enc_expr_concurrent(k, step, sys, res)?,
+            enc_expr_concurrent(v, step, sys, res)?
+        )),
+        Expr::SetAdd { set: st, elem: el } => Ok(format!(
+            "(store {} {} true)",
+            enc_expr_concurrent(st, step, sys, res)?,
+            enc_expr_concurrent(el, step, sys, res)?
+        )),
         _ => Err(anyhow!("unsupported expr in concurrent encoding")),
     }
 }
@@ -397,12 +467,33 @@ fn enc_expr_concurrent_update(e: &Expr, step: usize) -> Result<String> {
         Expr::Var(n)       => Ok(format!("{n}_{step}")),
         Expr::PrimedVar(n) => Ok(format!("{n}_{}", step + 1)),
         Expr::IntLit(v)    => Ok(v.to_string()),
+        Expr::FloatLit(v)  => Ok(if v.fract() == 0.0 { format!("{:.1}", v) } else { format!("{v}") }),
         Expr::Add(a, b)    => Ok(format!("(+ {} {})",
             enc_expr_concurrent_update(a, step)?,
             enc_expr_concurrent_update(b, step)?)),
         Expr::Sub(a, b)    => Ok(format!("(- {} {})",
             enc_expr_concurrent_update(a, step)?,
             enc_expr_concurrent_update(b, step)?)),
+        Expr::Mul(a, b)    => Ok(format!("(* {} {})",
+            enc_expr_concurrent_update(a, step)?,
+            enc_expr_concurrent_update(b, step)?)),
+        Expr::Div(a, b)    => Ok(format!("(/ {} {})",
+            enc_expr_concurrent_update(a, step)?,
+            enc_expr_concurrent_update(b, step)?)),
+        Expr::Neg(a)       => Ok(format!("(- {})",
+            enc_expr_concurrent_update(a, step)?)),
+        Expr::Abs(a) => {
+            let inner = enc_expr_concurrent_update(a, step)?;
+            Ok(format!("(ite (>= {inner} 0.0) {inner} (- 0.0 {inner}))"))
+        }
+        Expr::Floor(a) => {
+            let inner = enc_expr_concurrent_update(a, step)?;
+            Ok(format!("(to_real (to_int {inner}))"))
+        }
+        Expr::Ceil(a) => {
+            let inner = enc_expr_concurrent_update(a, step)?;
+            Ok(format!("(- 0.0 (to_real (to_int (- 0.0 {inner}))))"))
+        }
         Expr::BitAnd(a, b) => int_bv2("bvand",
             enc_expr_concurrent_update(a, step)?,
             enc_expr_concurrent_update(b, step)?),
@@ -419,6 +510,22 @@ fn enc_expr_concurrent_update(e: &Expr, step: usize) -> Result<String> {
             enc_expr_concurrent_update(a, step)?,
             enc_expr_concurrent_update(b, step)?),
         Expr::MachineRef(comp) => Ok(comp_state_var_at(comp, step + 1)),
+        Expr::MapGet { map: m, key: k } => Ok(format!(
+            "(select {} {})",
+            enc_expr_concurrent_update(m, step)?,
+            enc_expr_concurrent_update(k, step)?
+        )),
+        Expr::MapSet { map: m, key: k, val: v } => Ok(format!(
+            "(store {} {} {})",
+            enc_expr_concurrent_update(m, step)?,
+            enc_expr_concurrent_update(k, step)?,
+            enc_expr_concurrent_update(v, step)?
+        )),
+        Expr::SetAdd { set: st, elem: el } => Ok(format!(
+            "(store {} {} true)",
+            enc_expr_concurrent_update(st, step)?,
+            enc_expr_concurrent_update(el, step)?
+        )),
         _ => Err(anyhow!("unsupported expr in update encoding")),
     }
 }

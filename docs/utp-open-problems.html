@@ -391,7 +391,7 @@ code {
         </div>
         <div class="lean-block">
           <div class="lean-label">Lean 4 方向</div>
-          <p><code>lean4-smt</code> 项目（Abdalrhman Mohamed 等）正在构建 SMT → Lean 证明重建管道。<strong>阶段一已于 2026-12-18 落地</strong>：工具的 <code>check</code> / <code>refine</code> 子命令支持 <code>--lean-out</code>，把每条验证义务独立翻译成无 Mathlib 依赖的 Lean 4 定理文件（<code>theorem … : False := by omega</code>），由核心 tactic <code>omega</code> 重新证明。Z3 与 Lean 两套独立编码交叉验证同一命题，bank transfer 的 check 与 refine 证书均以退出码 0 通过核查（见 <code>docs/proof-certificates.md</code>）。阶段二剩余工作：解析 Z3 <code>-proof</code> 输出的 Farkas 系数，在 <code>lean/UtpCert.lean</code> 中重建完整证明项。</p>
+          <p><code>lean4-smt</code> 项目（Abdalrhman Mohamed 等）正在构建 SMT → Lean 证明重建管道。<strong>阶段一于 2026-12-18 落地</strong>：<code>check</code> / <code>refine</code> 支持 <code>--lean-out</code>，每条义务独立翻译成无 Mathlib 依赖的 Lean 4 定理（<code>omega</code> 重证明），Z3 与 Lean 双编码交叉验证，transfer 的 check 与 refine 证书均以退出码 0 核查通过。<strong>阶段二同日落地</strong>：<code>--proof-out</code> 捕获每条义务的 Z3 原始证明项并输出规则计数摘要；refine 义务的证明中实测出现 <code>th-lemma arith farkas 1 1 1</code>，提取器抓到系数 [1,1,1]；<code>lean/UtpCert.lean</code> 给出证书语义（Lin3 行、Cert3.check 良构条件、捕获证书的 <code>decide</code> 核验、健全性实例的 <code>omega</code> 证明）。阶段三待办：从捕获文件自动生成健全性实例定理、流水线串联 Lean 核查、接入 CI。全过程见 <code>docs/proof-certificates.md</code>。</p>
         </div>
       </div>
     </article>
@@ -443,9 +443,9 @@ code {
         </tr>
         <tr>
           <td>SMT 证明证书</td>
-          <td><span class="dot dot-partial"></span>阶段一已落地（omega 双轨）</td>
+          <td><span class="dot dot-partial"></span>阶段一、二均已落地</td>
           <td>有 -proof 模式</td>
-          <td><code>--lean-out</code> 已可用；阶段二做 Farkas 重建</td>
+          <td><code>--lean-out</code> + <code>--proof-out</code> + UtpCert 均可用；阶段三做自动实例化</td>
         </tr>
       </tbody>
     </table>

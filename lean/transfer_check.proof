@@ -1,0 +1,72 @@
+-- utp-verify proof capture (Phase 2)
+-- Subject : check transfer
+-- Captured: 1797623582
+-- Solver  : Z3 produce-proofs mode, raw SMT-LIB proof term
+--
+-- Each section below is one obligation. The `summary` line counts
+-- proof-rule occurrences; farkas coefficient runs appear when Z3
+-- used a linear-arithmetic lemma (see module docs in smt/proof.rs).
+
+=== transfer — invariant preservation (pre ∧ post ∧ ¬inv unsat) ===
+status: unsat
+summary: 3115 chars, rules: asserted×3, and-elim×4, rewrite×18, monotonicity×18, trans×5, mp×14, unit-resolution×1
+farkas: none in this proof (pure logical rules closed the goal)
+proof term:
+(proof
+(let ((?x51 (+ to_balance amount)))
+(let (($x154 (>= ?x51 0)))
+(let (($x52 (= new_to_post ?x51)))
+(let ((?x56 (+ from_balance to_balance)))
+(let ((?x55 (+ new_from_post new_to_post)))
+(let (($x57 (= ?x55 ?x56)))
+(let (($x54 (>= new_to_post 0)))
+(let (($x53 (>= new_from_post 0)))
+(let ((?x48 (- from_balance amount)))
+(let (($x49 (= new_from_post ?x48)))
+(let (($x58 (and $x49 $x52 $x53 $x54 $x57)))
+(let ((@x59 (asserted $x58)))
+(let ((@x126 (mp (mp (and-elim @x59 $x52) (rewrite (= $x52 $x52)) $x52) (monotonicity (rewrite (= ?x51 ?x51)) (= $x52 $x52)) $x52)))
+(let ((@x156 (monotonicity @x126 (= $x54 $x154))))
+(let ((@x157 (mp (mp (and-elim @x59 $x54) (rewrite (= $x54 $x54)) $x54) @x156 $x154)))
+(let ((?x37 (+ from_balance (* (- 1) amount))))
+(let (($x34 (>= ?x37 0)))
+(let ((?x87 (* (- 1) from_balance)))
+(let ((?x146 (+ ?x87 amount)))
+(let (($x149 (<= ?x146 0)))
+(let ((?x114 (+ amount ?x87)))
+(let (($x115 (<= ?x114 0)))
+(let ((@x141 (trans (monotonicity (rewrite (= ?x114 ?x146)) (= $x115 $x149)) (rewrite (= $x149 $x34)) (= $x115 $x34))))
+(let (($x30 (<= amount from_balance)))
+(let (($x29 (>= amount 0)))
+(let (($x27 (>= to_balance 0)))
+(let (($x25 (>= from_balance 0)))
+(let (($x31 (and $x25 $x27 $x29 $x30)))
+(let ((@x32 (asserted $x31)))
+(let ((@x172 (mp (mp (and-elim @x32 $x30) (rewrite (= $x30 $x30)) $x30) (rewrite (= $x30 $x115)) $x115)))
+(let (($x177 (not $x154)))
+(let (($x174 (not $x34)))
+(let (($x196 (or $x174 $x177)))
+(let (($x193 (or $x174 $x177 false)))
+(let ((?x158 (+ ?x37 ?x51)))
+(let (($x161 (= ?x158 ?x56)))
+(let (($x180 (not $x161)))
+(let (($x183 (or $x174 $x177 $x180)))
+(let ((@x170 (trans (monotonicity (rewrite $x161) (= $x161 (= ?x56 ?x56))) (rewrite (= (= ?x56 ?x56) true)) (= $x161 true))))
+(let ((@x192 (trans (monotonicity @x170 (= $x180 (not true))) (rewrite (= (not true) false)) (= $x180 false))))
+(let ((@x200 (trans (monotonicity @x192 (= $x183 $x193)) (rewrite (= $x193 $x196)) (= $x183 $x196))))
+(let (($x62 (= new_from_post ?x37)))
+(let ((@x64 (monotonicity (rewrite (= ?x48 ?x37)) (= $x49 $x62))))
+(let ((@x103 (mp (mp (and-elim @x59 $x49) @x64 $x62) (rewrite (= $x62 $x62)) $x62)))
+(let ((@x122 (mp @x103 (monotonicity (rewrite (= ?x37 ?x37)) (= $x62 $x62)) $x62)))
+(let ((@x182 (monotonicity (monotonicity (monotonicity @x122 @x126 (= ?x55 ?x158)) (= $x57 $x161)) (= (not $x57) $x180))))
+(let ((@x185 (monotonicity (monotonicity (monotonicity @x122 (= $x53 $x34)) (= (not $x53) $x174)) (monotonicity @x156 (= (not $x54) $x177)) @x182 (= (or (not $x53) (not $x54) (not $x57)) $x183))))
+(let (($x76 (not $x57)))
+(let (($x75 (not $x54)))
+(let (($x74 (not $x53)))
+(let (($x77 (or $x74 $x75 $x76)))
+(let (($x116 (= $x77 $x77)))
+(let ((@x131 (monotonicity (rewrite (= ?x55 ?x55)) (rewrite (= ?x56 ?x56)) (= $x57 $x57))))
+(let ((@x136 (mp (mp (asserted $x77) (rewrite $x116) $x77) (monotonicity (monotonicity @x131 (= $x76 $x76)) $x116) $x77)))
+(let ((@x145 (mp (mp @x136 (trans @x185 @x200 (= $x77 $x196)) $x196) (rewrite (= $x196 $x196)) $x196)))
+(unit-resolution @x145 (mp @x172 @x141 $x34) @x157 false
+

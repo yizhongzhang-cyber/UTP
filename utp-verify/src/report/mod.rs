@@ -159,5 +159,10 @@ fn describe_pred(pred: &crate::ir::Pred) -> String {
         Pred::Exists { var, bound, .. } => format!("∃{}∈[0..{:?})", var, bound),
         Pred::IsSome { opt } => format!("isSome({:?})", opt),
         Pred::IsNone { opt } => format!("isNone({:?})", opt),
+        Pred::IsOk  { res }  => format!("isOk({:?})", res),
+        Pred::IsErr { res }  => format!("isErr({:?})", res),
+        Pred::MapHasKey { .. } => "map.hasKey".into(),
+        Pred::SetContains { .. } => "set.contains".into(),
+        Pred::SetSubset { .. } => "set.subset(unimplemented)".into(),
     }
 }

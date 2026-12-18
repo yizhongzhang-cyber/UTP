@@ -11,6 +11,7 @@ use smt::machine::SmMachineChecker;
 use smt::concurrent::ConcurrentChecker;
 use report::Report;
 
+
 #[derive(Parser)]
 #[command(name = "utp-verify")]
 #[command(about = "UTP-based refinement verifier for AI-generated code")]
@@ -30,6 +31,9 @@ enum Commands {
         /// Write a Lean 4 proof-obligation file (optional)
         #[arg(long)]
         lean_out: Option<String>,
+        /// Write a Z3 proof-capture file: raw proof terms per obligation
+        #[arg(long)]
+        proof_out: Option<String>,
     },
     /// Verify a concurrent system (interleaving state machines)
     Concurrent {
@@ -55,6 +59,9 @@ enum Commands {
         /// Write a Lean 4 proof-obligation file (optional)
         #[arg(long)]
         lean_out: Option<String>,
+        /// Write a Z3 proof-capture file: raw proof terms per obligation
+        #[arg(long)]
+        proof_out: Option<String>,
     },
     /// Run built-in demo: transfer function verification
     Demo,
@@ -63,17 +70,22 @@ enum Commands {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
-        Commands::Check { spec, output, lean_out } => {
+        Commands::Check { spec, output, lean_out, proof_out } => {
             let json = std::fs::read_to_string(&spec)?;
             let design: Design = serde_json::from_str(&json)?;
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs().to_string()).unwrap_or_else(|_| "0".into());
             if let Some(path) = &lean_out {
-                let ts = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs()).unwrap_or(0);
-                std::fs::write(path, lean_emit::emit_check(&design, &ts.to_string()))?;
+                std::fs::write(path, lean_emit::emit_check(&design, &ts))?;
                 println!("Lean 4 obligation written to {}", path);
             }
             let checker = SmtChecker::new();
+            if let Some(path) = &proof_out {
+                let captured = smt::proof::capture_check(&checker.z3, &design, &ts)?;
+                std::fs::write(path, captured)?;
+                println!("Z3 proof capture written to {}", path);
+            }
             let result = checker.check_design(&design)?;
             let report = Report::from_check(&design, &result);
             if output == "json" {
@@ -112,19 +124,24 @@ fn main() -> Result<()> {
             report.print();
             if !report.passed { std::process::exit(1); }
         }
-        Commands::Refine { spec, imp, lean_out } => {
+        Commands::Refine { spec, imp, lean_out, proof_out } => {
             let spec_json = std::fs::read_to_string(&spec)?;
             let imp_json = std::fs::read_to_string(&imp)?;
             let spec_design: Design = serde_json::from_str(&spec_json)?;
             let imp_design: Design = serde_json::from_str(&imp_json)?;
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs().to_string()).unwrap_or_else(|_| "0".into());
             if let Some(path) = &lean_out {
-                let ts = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs()).unwrap_or(0);
-                std::fs::write(path, lean_emit::emit_refinement(&spec_design, &imp_design, &ts.to_string()))?;
+                std::fs::write(path, lean_emit::emit_refinement(&spec_design, &imp_design, &ts))?;
                 println!("Lean 4 obligation written to {}", path);
             }
             let checker = SmtChecker::new();
+            if let Some(path) = &proof_out {
+                let captured = smt::proof::capture_refinement(&checker.z3, &spec_design, &imp_design, &ts)?;
+                std::fs::write(path, captured)?;
+                println!("Z3 proof capture written to {}", path);
+            }
             let result = checker.check_refinement(&spec_design, &imp_design)?;
             let report = Report::from_refinement(&result);
             report.print();

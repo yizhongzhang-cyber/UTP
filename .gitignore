@@ -18,6 +18,8 @@ spec.json
 # Lean build artifacts
 lean/.lake/
 lean/probe_noimport.lean
+lean/probe_proof.smt2
+lean/probe_proof.out
 
 # Scratch / temp
 scratch/

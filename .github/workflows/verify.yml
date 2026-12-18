@@ -71,6 +71,10 @@ jobs:
             @{ spec = "examples\order_flow_correct.json";   cmd = "machine" },
             @{ spec = "examples\counter_inductive.json";    cmd = "machine" },
             @{ spec = "examples\mutex_correct.json";        cmd = "concurrent" },
+            @{ spec = "examples\float_test.json";       cmd = "check" },
+            @{ spec = "examples\float_floor_test.json"; cmd = "check" },
+            @{ spec = "examples\tuple_test.json";       cmd = "check" },
+            @{ spec = "examples\result_test.json";      cmd = "check" },
             @{ spec = "examples\protocol_compatible.json";  cmd = "protocol" }
           )
           foreach ($case in $passSpecs) {
