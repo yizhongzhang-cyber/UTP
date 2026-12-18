@@ -1,0 +1,62 @@
+{
+  "name": "mutex_correct",
+  "components": [
+    {
+      "name": "thread_A",
+      "machine": {
+        "name": "thread_A",
+        "states": ["idle", "waiting", "critical"],
+        "initial": "idle",
+        "transitions": [
+          { "label": "request", "from": "idle",    "to": "waiting" },
+          { "label": "acquire", "from": "waiting", "to": "critical",
+            "guard": { "Cmp": { "lhs": { "Var": "lock" }, "op": "Eq", "rhs": { "IntLit": 0 } } },
+            "update": [
+              { "Cmp": { "lhs": { "PrimedVar": "lock" }, "op": "Eq", "rhs": { "IntLit": 1 } } }
+            ] },
+          { "label": "release", "from": "critical","to": "idle",
+            "update": [
+              { "Cmp": { "lhs": { "PrimedVar": "lock" }, "op": "Eq", "rhs": { "IntLit": 0 } } }
+            ] }
+        ],
+        "forbidden": [], "reachable": [], "vars": [], "invariants": []
+      }
+    },
+    {
+      "name": "thread_B",
+      "machine": {
+        "name": "thread_B",
+        "states": ["idle", "waiting", "critical"],
+        "initial": "idle",
+        "transitions": [
+          { "label": "request", "from": "idle",    "to": "waiting" },
+          { "label": "acquire", "from": "waiting", "to": "critical",
+            "guard": { "Cmp": { "lhs": { "Var": "lock" }, "op": "Eq", "rhs": { "IntLit": 0 } } },
+            "update": [
+              { "Cmp": { "lhs": { "PrimedVar": "lock" }, "op": "Eq", "rhs": { "IntLit": 1 } } }
+            ] },
+          { "label": "release", "from": "critical","to": "idle",
+            "update": [
+              { "Cmp": { "lhs": { "PrimedVar": "lock" }, "op": "Eq", "rhs": { "IntLit": 0 } } }
+            ] }
+        ],
+        "forbidden": [], "reachable": [], "vars": [], "invariants": []
+      }
+    }
+  ],
+  "vars": [
+    { "name": "lock", "ty": "Int" }
+  ],
+  "joint_invariants": [
+    {
+      "Not": {
+        "And": [
+          { "Cmp": { "lhs": { "MachineRef": "thread_A" }, "op": "Eq",
+                     "rhs": { "StateRef": { "machine": "thread_A", "state": "critical" } } } },
+          { "Cmp": { "lhs": { "MachineRef": "thread_B" }, "op": "Eq",
+                     "rhs": { "StateRef": { "machine": "thread_B", "state": "critical" } } } }
+        ]
+      }
+    }
+  ]
+}

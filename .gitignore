@@ -1,0 +1,16 @@
+# API key file (secret — never commit)
+.anthropic-key
+
+# Rust
+utp-verify/target/
+utp-verify/Cargo.lock
+
+# Python
+__pycache__/
+*.pyc
+
+# Z3 download
+tools/z3.zip
+
+# Specs produced by synth runs
+spec.json

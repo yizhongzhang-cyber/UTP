@@ -1,0 +1,211 @@
+{
+  "name": "transfer",
+  "params": [
+    {
+      "name": "from_balance",
+      "ty": "Int"
+    },
+    {
+      "name": "to_balance",
+      "ty": "Int"
+    },
+    {
+      "name": "amount",
+      "ty": "Int"
+    }
+  ],
+  "returns": [
+    {
+      "name": "new_from",
+      "ty": "Int"
+    },
+    {
+      "name": "new_to",
+      "ty": "Int"
+    }
+  ],
+  "pre": {
+    "And": [
+      {
+        "Cmp": {
+          "lhs": {
+            "Var": "from_balance"
+          },
+          "op": "Ge",
+          "rhs": {
+            "IntLit": 0
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "Var": "to_balance"
+          },
+          "op": "Ge",
+          "rhs": {
+            "IntLit": 0
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "Var": "amount"
+          },
+          "op": "Ge",
+          "rhs": {
+            "IntLit": 0
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "Var": "amount"
+          },
+          "op": "Le",
+          "rhs": {
+            "Var": "from_balance"
+          }
+        }
+      }
+    ]
+  },
+  "post": {
+    "And": [
+      {
+        "Cmp": {
+          "lhs": {
+            "PrimedVar": "new_from"
+          },
+          "op": "Eq",
+          "rhs": {
+            "Sub": [
+              {
+                "Var": "from_balance"
+              },
+              {
+                "Var": "amount"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "PrimedVar": "new_to"
+          },
+          "op": "Eq",
+          "rhs": {
+            "Add": [
+              {
+                "Var": "to_balance"
+              },
+              {
+                "Var": "amount"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "PrimedVar": "new_from"
+          },
+          "op": "Ge",
+          "rhs": {
+            "IntLit": 0
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "PrimedVar": "new_to"
+          },
+          "op": "Ge",
+          "rhs": {
+            "IntLit": 0
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "Add": [
+              {
+                "PrimedVar": "new_from"
+              },
+              {
+                "PrimedVar": "new_to"
+              }
+            ]
+          },
+          "op": "Eq",
+          "rhs": {
+            "Add": [
+              {
+                "Var": "from_balance"
+              },
+              {
+                "Var": "to_balance"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "invariants": [
+    {
+      "Cmp": {
+        "lhs": {
+          "PrimedVar": "new_from"
+        },
+        "op": "Ge",
+        "rhs": {
+          "IntLit": 0
+        }
+      }
+    },
+    {
+      "Cmp": {
+        "lhs": {
+          "PrimedVar": "new_to"
+        },
+        "op": "Ge",
+        "rhs": {
+          "IntLit": 0
+        }
+      }
+    },
+    {
+      "Cmp": {
+        "lhs": {
+          "Add": [
+            {
+              "PrimedVar": "new_from"
+            },
+            {
+              "PrimedVar": "new_to"
+            }
+          ]
+        },
+        "op": "Eq",
+        "rhs": {
+          "Add": [
+            {
+              "Var": "from_balance"
+            },
+            {
+              "Var": "to_balance"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "name": "traffic_light",
+  "states": [
+    "green",
+    "red"
+  ],
+  "initial": "green",
+  "transitions": [
+    {
+      "label": "walk_request",
+      "from": "green",
+      "to": "red",
+      "guard": {
+        "Cmp": {
+          "lhs": {
+            "Var": "req_walk"
+          },
+          "op": "Eq",
+          "rhs": {
+            "IntLit": 1
+          }
+        }
+      },
+      "update": [
+        {
+          "Cmp": {
+            "lhs": {
+              "PrimedVar": "light_green"
+            },
+            "op": "Eq",
+            "rhs": {
+              "IntLit": 0
+            }
+          }
+        },
+        {
+          "Cmp": {
+            "lhs": {
+              "PrimedVar": "light_red"
+            },
+            "op": "Eq",
+            "rhs": {
+              "IntLit": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "label": "resume_green",
+      "from": "red",
+      "to": "green",
+      "guard": {
+        "Cmp": {
+          "lhs": {
+            "Var": "req_walk"
+          },
+          "op": "Eq",
+          "rhs": {
+            "IntLit": 0
+          }
+        }
+      },
+      "update": [
+        {
+          "Cmp": {
+            "lhs": {
+              "PrimedVar": "light_red"
+            },
+            "op": "Eq",
+            "rhs": {
+              "IntLit": 0
+            }
+          }
+        },
+        {
+          "Cmp": {
+            "lhs": {
+              "PrimedVar": "light_green"
+            },
+            "op": "Eq",
+            "rhs": {
+              "IntLit": 1
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "forbidden": [],
+  "reachable": [
+    "red"
+  ],
+  "vars": [
+    {
+      "name": "req_walk",
+      "ty": "Int"
+    },
+    {
+      "name": "light_green",
+      "ty": "Int"
+    },
+    {
+      "name": "light_red",
+      "ty": "Int"
+    }
+  ],
+  "invariants": [
+    {
+      "Not": {
+        "And": [
+          {
+            "Cmp": {
+              "lhs": {
+                "PrimedVar": "light_green"
+              },
+              "op": "Eq",
+              "rhs": {
+                "IntLit": 1
+              }
+            }
+          },
+          {
+            "Cmp": {
+              "lhs": {
+                "PrimedVar": "light_red"
+              },
+              "op": "Eq",
+              "rhs": {
+                "IntLit": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "Implies": [
+        {
+          "Cmp": {
+            "lhs": {
+              "PrimedVar": "light_green"
+            },
+            "op": "Eq",
+            "rhs": {
+              "IntLit": 1
+            }
+          }
+        },
+        {
+          "Cmp": {
+            "lhs": {
+              "PrimedVar": "light_red"
+            },
+            "op": "Eq",
+            "rhs": {
+              "IntLit": 0
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

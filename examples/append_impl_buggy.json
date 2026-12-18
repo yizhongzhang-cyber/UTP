@@ -1,0 +1,15 @@
+{
+  "name": "append_buggy_impl",
+  "params": [
+    {"name": "xs",   "ty": {"List": "Int"}},
+    {"name": "x",    "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "ys",   "ty": {"List": "Int"}}
+  ],
+  "pre": "True",
+  "post": {
+    "Cmp": {"lhs": {"PrimedVar": "ys"}, "op": "Eq", "rhs": {"Var": "xs"}}
+  },
+  "invariants": []
+}

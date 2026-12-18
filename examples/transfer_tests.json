@@ -1,0 +1,14 @@
+[
+  {
+    "inputs":  {"from_balance": 100, "to_balance": 50, "amount": 30},
+    "outputs": {"new_from": 70, "new_to": 80}
+  },
+  {
+    "inputs":  {"from_balance": 10, "to_balance": 20, "amount": 5},
+    "outputs": {"new_from": 5, "new_to": 25}
+  },
+  {
+    "inputs":  {"from_balance": 0, "to_balance": 0, "amount": 0},
+    "outputs": {"new_from": 0, "new_to": 0}
+  }
+]

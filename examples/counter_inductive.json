@@ -1,0 +1,31 @@
+{
+  "name": "counter_inductive",
+  "states": ["ready", "counting", "done"],
+  "initial": "ready",
+  "transitions": [
+    { "label": "inc", "from": "ready",     "to": "counting",
+      "guard": {"Cmp": {"lhs": {"Var": "counter"}, "op": "Lt", "rhs": {"IntLit": 100}}},
+      "update": [{"Cmp": {"lhs": {"PrimedVar": "counter"}, "op": "Eq", "rhs": {"Add": [{"Var": "counter"}, {"IntLit": 1}]}}}] },
+    { "label": "inc", "from": "counting", "to": "counting",
+      "guard": {"And": [
+        {"Cmp": {"lhs": {"Var": "counter"}, "op": "Lt", "rhs": {"IntLit": 100}}},
+        {"Cmp": {"lhs": {"Var": "counter"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+      ]},
+      "update": [{"Cmp": {"lhs": {"PrimedVar": "counter"}, "op": "Eq", "rhs": {"Add": [{"Var": "counter"}, {"IntLit": 1}]}}}] },
+    { "label": "reset", "from": "counting", "to": "ready",
+      "guard": {"Cmp": {"lhs": {"Var": "counter"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+      "update": [{"Cmp": {"lhs": {"PrimedVar": "counter"}, "op": "Eq", "rhs": {"IntLit": 0}}}] },
+    { "label": "finish", "from": "counting", "to": "done",
+      "guard": {"Cmp": {"lhs": {"Var": "counter"}, "op": "Ge", "rhs": {"IntLit": 1}}},
+      "update": [] }
+  ],
+  "forbidden": [],
+  "reachable": ["counting", "done"],
+  "vars": [{"name": "counter", "ty": "Int"}],
+  "invariants": [
+    {"And": [
+      {"Cmp": {"lhs": {"Var": "counter"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "counter"}, "op": "Le", "rhs": {"IntLit": 100}}}
+    ]}
+  ]
+}

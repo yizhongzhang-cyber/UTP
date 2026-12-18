@@ -1,0 +1,260 @@
+/// UTP Predicate IR
+/// Programs and specifications are uniformly represented as predicates
+/// over observation variables (pre-state x, post-state x')
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Ty {
+    Int,
+    Bool,
+    Float,
+    Str,
+    List(Box<Ty>),
+    Option(Box<Ty>),
+    /// Fixed-width wrapping integer (two's complement), width in bits.
+    /// Encoded as a bitvector of the given width; arithmetic wraps.
+    WInt { width: u8 },
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Var {
+    pub name: String,
+    pub ty: Ty,
+}
+
+/// A single refinement predicate in the UTP sense:
+/// relates pre-state variables to post-state (primed) variables.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum Pred {
+    /// Atomic comparison: expr op expr
+    Cmp { lhs: Expr, op: CmpOp, rhs: Expr },
+    /// Logical connectives
+    And(Vec<Pred>),
+    Or(Vec<Pred>),
+    Not(Box<Pred>),
+    Implies(Box<Pred>, Box<Pred>),
+    /// Always true / false
+    True,
+    False,
+    /// str.contains haystack needle
+    StrContains { haystack: Box<Expr>, needle: Box<Expr> },
+    /// str.prefixof prefix s  (prefix is a prefix of s)
+    StrPrefix { prefix: Box<Expr>, s: Box<Expr> },
+    /// str.suffixof suffix s  (suffix is a suffix of s)
+    StrSuffix { suffix: Box<Expr>, s: Box<Expr> },
+    /// seq.contains seq (seq.unit elem) — elem appears in List
+    SeqContains { seq: Box<Expr>, elem: Box<Expr> },
+    /// ∀ var ∈ [0..bound): body  (bounded universal quantifier, expanded at encode time)
+    ForAll { var: String, bound: Box<Expr>, body: Box<Pred> },
+    /// ∃ var ∈ [0..bound): body  (bounded existential quantifier, expanded at encode time)
+    Exists { var: String, bound: Box<Expr>, body: Box<Pred> },
+    /// Option presence: variable holds a Some value
+    IsSome { opt: Box<Expr> },
+    /// Option absence: variable holds None
+    IsNone { opt: Box<Expr> },
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum CmpOp {
+    Eq, Ne, Lt, Le, Gt, Ge,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum Expr {
+    Var(String),       // pre-state variable
+    PrimedVar(String), // post-state variable (x')
+    IntLit(i64),
+    FloatLit(f64),
+    BoolLit(bool),
+    /// String literal: "hello"
+    StrLit(String),
+    Add(Box<Expr>, Box<Expr>),
+    Sub(Box<Expr>, Box<Expr>),
+    Mul(Box<Expr>, Box<Expr>),
+    Div(Box<Expr>, Box<Expr>),
+    Mod(Box<Expr>, Box<Expr>),
+    Neg(Box<Expr>),
+    /// str.len s  — length of a String variable
+    StrLen(Box<Expr>),
+    /// seq.len xs — length of a List variable
+    SeqLen(Box<Expr>),
+    /// seq.nth xs i — element at index i (List)
+    SeqNth(Box<Expr>, Box<Expr>),
+    /// seq.++ xs ys — concatenate two Lists
+    SeqConcat(Box<Expr>, Box<Expr>),
+    /// str.++ a b — concatenate two Strings
+    StrConcat(Box<Expr>, Box<Expr>),
+    /// str.indexof s substr 0 — first occurrence index, -1 if absent
+    StrIndexOf(Box<Expr>, Box<Expr>),
+    /// str.substr s start len
+    StrSubstr(Box<Expr>, Box<Expr>, Box<Expr>),
+    /// str.replace s from to — replace first occurrence
+    StrReplace(Box<Expr>, Box<Expr>, Box<Expr>),
+    /// Bitwise AND on two's-complement integers (64-bit BV semantics via Z3 int2bv)
+    BitAnd(Box<Expr>, Box<Expr>),
+    /// Bitwise OR
+    BitOr(Box<Expr>, Box<Expr>),
+    /// Bitwise XOR
+    BitXor(Box<Expr>, Box<Expr>),
+    /// Logical left shift (unsigned semantics)
+    Shl(Box<Expr>, Box<Expr>),
+    /// Logical right shift (unsigned semantics)
+    Shr(Box<Expr>, Box<Expr>),
+    /// Concurrent systems: term for component `machine`'s current state slot
+    MachineRef(String),
+    /// Concurrent systems: constant index of `state` within `machine`'s states
+    StateRef { machine: String, state: String },
+}
+
+/// A UTP Design: (pre, post) pair representing a refinement unit.
+/// Semantics: assumes pre holds on entry, guarantees post on exit.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Design {
+    pub name: String,
+    pub params: Vec<Var>,
+    pub returns: Vec<Var>,
+    /// Precondition: what must hold before the function runs
+    pub pre: Pred,
+    /// Postcondition: what must hold after, may reference primed vars
+    pub post: Pred,
+    /// Data invariants: must hold before AND after every call
+    pub invariants: Vec<Pred>,
+}
+
+impl Design {
+    /// Refinement check obligation:
+    /// impl refines spec iff for all states:
+    ///   spec.pre => impl.pre   (impl accepts at least as much)
+    ///   impl.post => spec.post (impl guarantees at least as much)
+    pub fn refines(&self, spec: &Design) -> RefinementObligation {
+        RefinementObligation {
+            impl_name: self.name.clone(),
+            spec_name: spec.name.clone(),
+            pre_obligation: Pred::Implies(
+                Box::new(spec.pre.clone()),
+                Box::new(self.pre.clone()),
+            ),
+            post_obligation: Pred::Implies(
+                Box::new(self.post.clone()),
+                Box::new(spec.post.clone()),
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RefinementObligation {
+    pub impl_name: String,
+    pub spec_name: String,
+    pub pre_obligation: Pred,
+    pub post_obligation: Pred,
+}
+
+// ---------------------------------------------------------------------------
+// State machine IR
+// ---------------------------------------------------------------------------
+
+/// A single labelled transition: guard (pre-state pred) + action (post-state pred).
+/// In UTP reactive theory, this is a design (guard ⊢ action).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Transition {
+    /// Human-readable label, e.g. "submit_order"
+    pub label: String,
+    /// Source state name (matches a value in StateMachine::states)
+    pub from: String,
+    /// Target state name
+    pub to: String,
+    /// Guard: additional condition on data variables for this transition to fire
+    #[serde(default = "Pred::tru")]
+    pub guard: Pred,
+    /// Data update: post-state assignments for auxiliary variables
+    #[serde(default)]
+    pub update: Vec<Pred>,
+}
+
+/// A state machine specification in the UTP reactive/stateful theory.
+///
+/// State is modelled as a distinguished Int variable `__state` whose
+/// value corresponds to the index of the current state in `states`.
+/// The SMT encoding therefore needs no algebraic datatype — states are
+/// integers, and Z3's linear arithmetic discharges all obligations.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct StateMachine {
+    pub name: String,
+    /// Ordered list of state names; index == SMT integer value
+    pub states: Vec<String>,
+    /// Name of the initial state (must be in `states`)
+    pub initial: String,
+    /// Transition relation
+    pub transitions: Vec<Transition>,
+    /// Safety properties: states that must NEVER be reached
+    #[serde(default)]
+    pub forbidden: Vec<String>,
+    /// Liveness properties: states that must EVENTUALLY be reachable
+    /// (checked via reachability BFS, not temporal logic)
+    #[serde(default)]
+    pub reachable: Vec<String>,
+    /// Data variables carried alongside the state
+    #[serde(default)]
+    pub vars: Vec<Var>,
+    /// Invariants that must hold in every reachable state
+    #[serde(default)]
+    pub invariants: Vec<Pred>,
+}
+
+impl StateMachine {
+    pub fn state_index(&self, name: &str) -> Option<usize> {
+        self.states.iter().position(|s| s == name)
+    }
+}
+
+impl Pred {
+    /// Used as serde default for Pred fields
+    pub fn tru() -> Self { Pred::True }
+}
+
+// ---------------------------------------------------------------------------
+// Concurrent systems IR
+// ---------------------------------------------------------------------------
+
+/// One named component of a concurrent system.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct MachineComponent {
+    pub name: String,
+    pub machine: StateMachine,
+}
+
+/// A concurrent system: several state machines running in interleaving,
+/// sharing a flat pool of integer data variables.
+///
+/// Step semantics: at each step exactly one component fires one of its
+/// transitions (guard permitting); all other components stutter; shared
+/// variables not assigned by the fired transition keep their values.
+/// Joint invariants are predicates over all components' current states
+/// and the shared variables, and must hold at every reachable step.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ConcurrentSystem {
+    pub name: String,
+    pub components: Vec<MachineComponent>,
+    #[serde(default)]
+    pub vars: Vec<Var>,
+    #[serde(default)]
+    pub joint_invariants: Vec<Pred>,
+}
+
+// ---------------------------------------------------------------------------
+// Protocol compatibility IR
+// ---------------------------------------------------------------------------
+
+/// Two-service protocol compatibility:
+/// producer's postcondition must imply consumer's precondition on the
+/// shared interface variables. This is UTP sequential composition
+/// (P ; Q is feasible iff P's after-state satisfies Q's before-state).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Protocol {
+    pub name: String,
+    pub producer: Design,
+    pub consumer: Design,
+    /// Shared interface variable names: each must appear both as a
+    /// producer return and a consumer param.
+    pub interface_vars: Vec<String>,
+}

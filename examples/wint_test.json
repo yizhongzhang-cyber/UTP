@@ -1,0 +1,23 @@
+{
+  "name": "wint_counter",
+  "params": [
+    { "name": "counter", "ty": { "WInt": { "width": 8 } } }
+  ],
+  "returns": [
+    { "name": "next", "ty": { "WInt": { "width": 8 } } }
+  ],
+  "pre": {
+    "Cmp": { "lhs": { "Var": "counter" }, "op": "Le", "rhs": { "IntLit": 100 } }
+  },
+  "post": {
+    "And": [
+      { "Cmp": { "lhs": { "PrimedVar": "next" }, "op": "Eq", "rhs": { "Add": [ { "Var": "counter" }, { "IntLit": 1 } ] } } },
+      { "Cmp": { "lhs": { "PrimedVar": "next" }, "op": "Ge", "rhs": { "IntLit": -128 } } },
+      { "Cmp": { "lhs": { "PrimedVar": "next" }, "op": "Le", "rhs": { "IntLit": 127 } } }
+    ]
+  },
+  "invariants": [
+    { "Cmp": { "lhs": { "Var": "counter" }, "op": "Ge", "rhs": { "IntLit": -128 } } },
+    { "Cmp": { "lhs": { "Var": "counter" }, "op": "Le", "rhs": { "IntLit": 127 } } }
+  ]
+}
