@@ -15,3 +15,4 @@ lean_lib «UtpFarkas»
 lean_lib «pgcl_cert»
 lean_lib «termination_cert»
 lean_lib «csp_r1_r3»
+lean_lib «higher_order_cert»
