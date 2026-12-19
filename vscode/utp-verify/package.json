@@ -1,7 +1,7 @@
-﻿{
+{
   "name": "utp-verify",
   "displayName": "UTP Verify",
-  "description": "Formal verification for JSON specs and source files using UTP Verify 鈥?inline diagnostics, SARIF output, source-file watch.",
+  "description": "Formal verification for JSON specs and source files using UTP Verify — inline diagnostics, SARIF output, source-file watch.",
   "version": "0.3.0",
   "publisher": "utp-local",
   "engines": {

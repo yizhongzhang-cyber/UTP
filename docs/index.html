@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -81,7 +81,7 @@ body{
   padding-block:0;
 }
 
-/* 鈹€鈹€ NAV 鈹€鈹€ */
+/* ── NAV ── */
 nav{
   position:sticky;top:env(safe-area-inset-top,0px);z-index:100;
   background:color-mix(in srgb,var(--bg) 85%,transparent);
@@ -137,7 +137,7 @@ body::before{
 }
 .theme-toggle:hover{border-color:var(--accent)}
 
-/* 鈹€鈹€ HERO 鈹€鈹€ */
+/* ── HERO ── */
 .hero{
   max-width:1100px;margin:0 auto;
   padding-block:5rem 4rem;
@@ -191,7 +191,7 @@ body::before{
 .ok{color:var(--accent2);font-weight:600}
 .fail{color:#f87171;font-weight:600}
 
-/* 鈹€鈹€ STATS BAR 鈹€鈹€ */
+/* ── STATS BAR ── */
 .stats-bar{
   border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);
   background:var(--bg2);
@@ -207,7 +207,7 @@ body::before{
 }
 .stat-label{font-size:.78rem;color:var(--fg2);margin-top:.3rem;letter-spacing:.03em}
 
-/* 鈹€鈹€ SECTIONS 鈹€鈹€ */
+/* ── SECTIONS ── */
 section{max-width:1100px;margin:0 auto;padding-block:4rem}
 section+section{border-top:1px solid var(--rule)}
 .section-eyebrow{
@@ -221,7 +221,7 @@ section+section{border-top:1px solid var(--rule)}
 }
 .section-sub{color:var(--fg2);max-width:58ch;margin-bottom:2.5rem;font-size:.97rem}
 
-/* 鈹€鈹€ FEATURE GRID 鈹€鈹€ */
+/* ── FEATURE GRID ── */
 .feat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:1.2rem}
 .feat-card{
   background:var(--bg2);border:1px solid var(--rule);border-radius:8px;
@@ -237,7 +237,7 @@ section+section{border-top:1px solid var(--rule)}
 .feat-name{font-weight:600;font-size:.95rem;margin-bottom:.35rem}
 .feat-desc{font-size:.85rem;color:var(--fg2);line-height:1.6}
 
-/* 鈹€鈹€ QUICKSTART TABS 鈹€鈹€ */
+/* ── QUICKSTART TABS ── */
 .qs-tabs{display:flex;gap:0;border-bottom:1px solid var(--rule);margin-bottom:0;overflow-x:auto}
 .qs-tab{
   font-family:'Inter',sans-serif;font-size:.82rem;font-weight:600;
@@ -262,7 +262,7 @@ section+section{border-top:1px solid var(--rule)}
   border-left:3px solid var(--accent);padding-left:.9rem;line-height:1.65;
 }
 
-/* 鈹€鈹€ VERIFY TYPES TABLE 鈹€鈹€ */
+/* ── VERIFY TYPES TABLE ── */
 .vtype-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:1rem}
 .vtype-card{
   background:var(--bg2);border:1px solid var(--rule);border-radius:8px;
@@ -275,7 +275,7 @@ section+section{border-top:1px solid var(--rule)}
 .vtype-name{font-weight:600;font-size:.93rem;margin-bottom:.3rem}
 .vtype-desc{font-size:.83rem;color:var(--fg2);line-height:1.55}
 
-/* 鈹€鈹€ BENCHMARK 鈹€鈹€ */
+/* ── BENCHMARK ── */
 .bench-grid{
   display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:.9rem;
   margin-bottom:1.5rem;
@@ -291,11 +291,11 @@ section+section{border-top:1px solid var(--rule)}
 .bench-label{font-size:.78rem;color:var(--fg2);letter-spacing:.02em}
 .bench-note{font-size:.83rem;color:var(--fg2);line-height:1.6}
 
-/* 鈹€鈹€ ARCH 鈹€鈹€ */
+/* ── ARCH ── */
 .arch-wrap{overflow-x:auto}
 .arch-wrap svg{min-width:560px;width:100%;max-width:800px}
 
-/* 鈹€鈹€ FOOTER 鈹€鈹€ */
+/* ── FOOTER ── */
 footer{
   border-top:1px solid var(--rule);padding-block:2rem;
   font-size:.82rem;color:var(--fg2);
@@ -309,7 +309,7 @@ footer{
 .footer-links a{color:var(--fg2);text-decoration:none;transition:color .15s}
 .footer-links a:hover{color:var(--accent)}
 
-/* 鈹€鈹€ LANG SWITCH 鈹€鈹€ */
+/* ── LANG SWITCH ── */
 [data-zh]{display:none}
 [data-en]{display:initial}
 body.lang-zh [data-en]{display:none}
@@ -329,15 +329,15 @@ body.lang-zh .flex-zh{display:flex}
   <div class="nav-inner">
     <a class="nav-logo" href="#"><img src="assets/logo-rounded.png" alt="">UTP Verify <span style="font-weight:500;color:var(--fg2);font-size:.8rem">0.3.0</span></a>
     <div class="nav-links">
-      <a href="#install"><span data-en>Install</span><span data-zh>瀹夎</span></a>
-      <a href="#features"><span data-en>Features</span><span data-zh>鍔熻兘</span></a>
-      <a href="#quickstart"><span data-en>Quick Start</span><span data-zh>蹇€熶笂鎵?/span></a>
-      <a href="#verify-types"><span data-en>Commands</span><span data-zh>鍛戒护</span></a>
-      <a href="#benchmark"><span data-en>Benchmark</span><span data-zh>娴嬭瘯</span></a>
-      <a href="#integrations"><span data-en>Integrations</span><span data-zh>闆嗘垚閰嶇疆</span></a>
-      <a href="#theory"><span data-en>Theory</span><span data-zh>鐞嗚</span></a>
-      <button class="lang-toggle" id="langBtn">涓枃</button>
-      <button class="theme-toggle" id="themeBtn" aria-label="Toggle theme">鈽€</button>
+      <a href="#install"><span data-en>Install</span><span data-zh>安装</span></a>
+      <a href="#features"><span data-en>Features</span><span data-zh>功能</span></a>
+      <a href="#quickstart"><span data-en>Quick Start</span><span data-zh>快速上手</span></a>
+      <a href="#verify-types"><span data-en>Commands</span><span data-zh>命令</span></a>
+      <a href="#benchmark"><span data-en>Benchmark</span><span data-zh>测试</span></a>
+      <a href="#integrations"><span data-en>Integrations</span><span data-zh>集成配置</span></a>
+      <a href="#theory"><span data-en>Theory</span><span data-zh>理论</span></a>
+      <button class="lang-toggle" id="langBtn">中文</button>
+      <button class="theme-toggle" id="themeBtn" aria-label="Toggle theme">☀</button>
       <a class="nav-btn" href="https://github.com/yizhongzhang-cyber/UTP" title="https://github.com/yizhongzhang-cyber/UTP">GitHub</a>
     </div>
   </div>
@@ -348,24 +348,24 @@ body.lang-zh .flex-zh{display:flex}
 <div class="hero">
   <div>
     <div class="hero-eyebrow">
-      <span data-en>Formal Verification 路 UTP 路 Z3 + Lean 4</span>
-      <span data-zh>褰㈠紡鍖栭獙璇?路 UTP 路 Z3 + Lean 4</span>
+      <span data-en>Formal Verification · UTP · Z3 + Lean 4</span>
+      <span data-zh>形式化验证 · UTP · Z3 + Lean 4</span>
     </div>
     <h1 class="hero-title">
-      <span data-en><em>Prove</em> your AI鈥慻enerated code correct</span>
-      <span data-zh><em>鏈哄櫒鏍告煡</em> AI 鐢熸垚浠ｇ爜鐨勬纭€?/span>
+      <span data-en><em>Prove</em> your AI‑generated code correct</span>
+      <span data-zh><em>机器核查</em> AI 生成代码的正确性</span>
     </h1>
     <p class="hero-sub">
-      <span data-en>UTP Verify is a formal verification tool for AI-generated code. You vibe-code in seconds 鈥?but how do you know it actually does what you said? UTP Verify turns your plain-English requirement into a UTP Design spec, discharges every refinement obligation with Z3, and cross-checks with Lean 4. <strong>Tests sample 鈥?this tool proves.</strong></span>
-      <span data-zh>UTP Verify 鏄竴涓潰鍚?AI 鐢熸垚浠ｇ爜鐨勮嚜鍔ㄥ寲褰㈠紡鍖栭獙璇佸伐鍏枫€備綘鐢?Vibe-Coding 鍑犵閽熺敓鎴愪簡浠ｇ爜鈥斺€斾絾浣犳€庝箞鐭ラ亾瀹冪湡鐨勫仛浜嗕綘璇寸殑浜嬶紵UTP Verify 灏嗚嚜鐒惰瑷€闇€姹傝浆鍖栦负 UTP Design 瑙勬牸锛岀敱 Z3 鑷姩鏀剧數绮惧寲涔夊姟锛屽啀鐢?Lean 4 浜ゅ弶鏍告煡銆?strong>娴嬭瘯鏄娊鏍封€斺€旇繖涓伐鍏锋槸璇佹槑銆?/strong></span>
+      <span data-en>UTP Verify is a formal verification tool for AI-generated code. You vibe-code in seconds — but how do you know it actually does what you said? UTP Verify turns your plain-English requirement into a UTP Design spec, discharges every refinement obligation with Z3, and cross-checks with Lean 4. <strong>Tests sample — this tool proves.</strong></span>
+      <span data-zh>UTP Verify 是一个面向 AI 生成代码的自动化形式化验证工具。你用 Vibe-Coding 几秒钟生成了代码——但你怎么知道它真的做了你说的事？UTP Verify 将自然语言需求转化为 UTP Design 规格，由 Z3 自动放电精化义务，再由 Lean 4 交叉核查。<strong>测试是抽样——这个工具是证明。</strong></span>
     </p>
     <div class="hero-actions flex-en">
       <a class="btn-primary" href="#quickstart">Get started</a>
-      <a class="btn-secondary" href="#benchmark">37 / 37 benchmarks pass 鈫?/a>
+      <a class="btn-secondary" href="#benchmark">37 / 37 benchmarks pass →</a>
     </div>
     <div class="hero-actions flex-zh">
-      <a class="btn-primary" href="#quickstart">蹇€熶笂鎵?/a>
-      <a class="btn-secondary" href="#benchmark">37 / 37 鍩哄噯娴嬭瘯閫氳繃 鈫?/a>
+      <a class="btn-primary" href="#quickstart">快速上手</a>
+      <a class="btn-secondary" href="#benchmark">37 / 37 基准测试通过 →</a>
     </div>
   </div>
   <div class="hero-code">
@@ -373,7 +373,7 @@ body.lang-zh .flex-zh{display:flex}
       <span class="hero-code-dot" style="background:#f87171"></span>
       <span class="hero-code-dot" style="background:#fbbf24"></span>
       <span class="hero-code-dot" style="background:#34d399"></span>
-      <span class="hero-code-label">transfer.py 鈫?Z3 鈫?Lean 4</span>
+      <span class="hero-code-label">transfer.py → Z3 → Lean 4</span>
     </div>
     <pre><span class="cm2"># 1. Synthesise + verify</span>
 python run.py <span class="str">--file</span> payments.py \
@@ -381,14 +381,14 @@ python run.py <span class="str">--file</span> payments.py \
   <span class="str">--req</span> <span class="str">"balances stay non-negative"</span>
 
 <span class="cm2"># 2. Dual-track output</span>
-<span class="ok">鉁?/span> precondition weakening  <span class="cm2">[Z3 unsat]</span>
-<span class="ok">鉁?/span> postcondition strength  <span class="cm2">[Z3 unsat]</span>
-<span class="ok">鉁?/span> Lean 4 certificate       <span class="cm2">[EXIT 0]</span>
+<span class="ok">✓</span> precondition weakening  <span class="cm2">[Z3 unsat]</span>
+<span class="ok">✓</span> postcondition strength  <span class="cm2">[Z3 unsat]</span>
+<span class="ok">✓</span> Lean 4 certificate       <span class="cm2">[EXIT 0]</span>
 
 <span class="cm2"># 3. Counterexample repair</span>
 python synth.py repair <span class="str">--file</span> bad.py \
   <span class="str">--func</span> transfer <span class="str">--req</span> <span class="str">"..."</span>
-<span class="ok">鉁?/span> repaired in 2 rounds</pre>
+<span class="ok">✓</span> repaired in 2 rounds</pre>
   </div>
 </div>
 </div>
@@ -396,11 +396,11 @@ python synth.py repair <span class="str">--file</span> bad.py \
 <!-- STATS -->
 <div class="stats-bar">
   <div class="stats-inner">
-    <div class="stat"><div class="stat-num">8</div><div class="stat-label"><span data-en>Verification commands</span><span data-zh>楠岃瘉鍛戒护</span></div></div>
-    <div class="stat"><div class="stat-num">37</div><div class="stat-label"><span data-en>Benchmark specs</span><span data-zh>鍩哄噯瑙勬牸</span></div></div>
-    <div class="stat"><div class="stat-num">10+</div><div class="stat-label"><span data-en>Languages supported</span><span data-zh>鏀寔璇█</span></div></div>
-    <div class="stat"><div class="stat-num">30+</div><div class="stat-label"><span data-en>Lean 4 theorems</span><span data-zh>Lean 4 瀹氱悊</span></div></div>
-    <div class="stat"><div class="stat-num">0</div><div class="stat-label"><span data-en>sorry in proofs</span><span data-zh>璇佹槑涓?sorry</span></div></div>
+    <div class="stat"><div class="stat-num">8</div><div class="stat-label"><span data-en>Verification commands</span><span data-zh>验证命令</span></div></div>
+    <div class="stat"><div class="stat-num">37</div><div class="stat-label"><span data-en>Benchmark specs</span><span data-zh>基准规格</span></div></div>
+    <div class="stat"><div class="stat-num">10+</div><div class="stat-label"><span data-en>Languages supported</span><span data-zh>支持语言</span></div></div>
+    <div class="stat"><div class="stat-num">30+</div><div class="stat-label"><span data-en>Lean 4 theorems</span><span data-zh>Lean 4 定理</span></div></div>
+    <div class="stat"><div class="stat-num">0</div><div class="stat-label"><span data-en>sorry in proofs</span><span data-zh>证明中 sorry</span></div></div>
   </div>
 </div>
 
@@ -411,8 +411,8 @@ python synth.py repair <span class="str">--file</span> bad.py \
 <section id="install" style="background:var(--bg2);max-width:100%;padding-block:4rem">
 <div style="max-width:1100px;margin:0 auto">
   <div class="section-eyebrow">Install</div>
-  <h2 class="section-title"><span data-en>Get started in one command</span><span data-zh>涓€鏉″懡浠ゅ畬鎴愬畨瑁?/span></h2>
-  <p class="section-sub"><span data-en>Prerequisites: Git, Python 3.10+. Everything else (Rust, Z3) is downloaded automatically by the setup script.</span><span data-zh>鍓嶇疆鏉′欢锛欸it銆丳ython 3.10+銆傚叾浣欎緷璧栵紙Rust銆乑3锛夌敱瀹夎鑴氭湰鑷姩涓嬭浇銆?/span></p>
+  <h2 class="section-title"><span data-en>Get started in one command</span><span data-zh>一条命令完成安装</span></h2>
+  <p class="section-sub"><span data-en>Prerequisites: Git, Python 3.10+. Everything else (Rust, Z3) is downloaded automatically by the setup script.</span><span data-zh>前置条件：Git、Python 3.10+。其余依赖（Rust、Z3）由安装脚本自动下载。</span></p>
 
   <div style="border:1px solid var(--rule);border-radius:8px;overflow:hidden;margin-bottom:2rem">
     <div class="qs-tabs" id="installTabs">
@@ -422,14 +422,14 @@ python synth.py repair <span class="str">--file</span> bad.py \
 
     <div class="qs-pane active" id="instab-windows">
       <div class="qs-block">
-        <pre><span class="cm2"># Step 1 鈥?Clone</span>
+        <pre><span class="cm2"># Step 1 — Clone</span>
 git clone https://github.com/yizhongzhang-cyber/UTP
 cd UTP
 
-<span class="cm2"># Step 2 鈥?One-click setup (Rust + Z3 + build + smoke test)</span>
+<span class="cm2"># Step 2 — One-click setup (Rust + Z3 + build + smoke test)</span>
 .\setup.ps1
 
-<span class="cm2"># Step 3 鈥?Configure your LLM</span>
+<span class="cm2"># Step 3 — Configure your LLM</span>
 <span class="cm2"># Edit .utp-config.json (created automatically by setup.ps1)</span>
 {
   <span class="str">"llm"</span>: {
@@ -439,24 +439,24 @@ cd UTP
   }
 }
 
-<span class="cm2"># Step 4 鈥?Verify your first function</span>
+<span class="cm2"># Step 4 — Verify your first function</span>
 python run.py --file examples\banking.py <span class="str">\</span>
   --func transfer --req <span class="str">"balances stay non-negative"</span></pre>
-        <div class="qs-desc"><span data-en><code>setup.ps1</code> installs Rust (via rustup), downloads Z3 5.5.0, builds the Rust binary with <code>cargo build --release</code>, installs <code>requests</code>, creates <code>.utp-config.json</code> from the example template, and runs a smoke test.</span><span data-zh><code>setup.ps1</code> 瀹夎 Rust锛坴ia rustup锛夈€佷笅杞?Z3 5.5.0銆佹墽琛?<code>cargo build --release</code>銆佸畨瑁?<code>requests</code>銆佷粠妯℃澘鍒涘缓 <code>.utp-config.json</code>锛屽苟杩愯 smoke test銆?/span></div>
+        <div class="qs-desc"><span data-en><code>setup.ps1</code> installs Rust (via rustup), downloads Z3 5.5.0, builds the Rust binary with <code>cargo build --release</code>, installs <code>requests</code>, creates <code>.utp-config.json</code> from the example template, and runs a smoke test.</span><span data-zh><code>setup.ps1</code> 安装 Rust（via rustup）、下载 Z3 5.5.0、执行 <code>cargo build --release</code>、安装 <code>requests</code>、从模板创建 <code>.utp-config.json</code>，并运行 smoke test。</span></div>
       </div>
     </div>
 
     <div class="qs-pane" id="instab-unix">
       <div class="qs-block">
-        <pre><span class="cm2"># Step 1 鈥?Clone</span>
+        <pre><span class="cm2"># Step 1 — Clone</span>
 git clone https://github.com/yizhongzhang-cyber/UTP
 cd UTP
 
-<span class="cm2"># Step 2 鈥?One-click setup</span>
+<span class="cm2"># Step 2 — One-click setup</span>
 bash setup.sh
 
-<span class="cm2"># Step 3 鈥?Configure your LLM</span>
-<span class="cm2"># .utp-config.json is created automatically 鈥?edit it:</span>
+<span class="cm2"># Step 3 — Configure your LLM</span>
+<span class="cm2"># .utp-config.json is created automatically — edit it:</span>
 {
   <span class="str">"llm"</span>: {
     <span class="str">"api_base"</span>: <span class="str">"https://api.openai.com/v1/chat/completions"</span>,
@@ -465,17 +465,17 @@ bash setup.sh
   }
 }
 
-<span class="cm2"># Step 4 鈥?Verify your first function</span>
+<span class="cm2"># Step 4 — Verify your first function</span>
 python run.py --file examples/banking.py \
   --func transfer --req <span class="str">"balances stay non-negative"</span></pre>
-        <div class="qs-desc"><span data-en><code>setup.sh</code> supports Linux x86_64, macOS x64 and macOS arm64 (Apple Silicon). Z3 is downloaded for your platform automatically.</span><span data-zh><code>setup.sh</code> 鏀寔 Linux x86_64銆乵acOS x64 鍜?macOS arm64锛圓pple Silicon锛夛紝Z3 鎸夊钩鍙拌嚜鍔ㄤ笅杞姐€?/span></div>
+        <div class="qs-desc"><span data-en><code>setup.sh</code> supports Linux x86_64, macOS x64 and macOS arm64 (Apple Silicon). Z3 is downloaded for your platform automatically.</span><span data-zh><code>setup.sh</code> 支持 Linux x86_64、macOS x64 和 macOS arm64（Apple Silicon），Z3 按平台自动下载。</span></div>
       </div>
     </div>
   </div>
 
   <!-- LLM compat table -->
   <h3 style="font-family:'Inter',sans-serif;font-size:.87rem;font-weight:700;color:var(--accent);letter-spacing:.07em;text-transform:uppercase;margin-bottom:.8rem">
-    <span data-en>Compatible LLM providers</span><span data-zh>鍏煎鐨?LLM 鏈嶅姟鍟?/span>
+    <span data-en>Compatible LLM providers</span><span data-zh>兼容的 LLM 服务商</span>
   </h3>
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.7rem">
     <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
@@ -491,7 +491,7 @@ python run.py --file examples/banking.py \
       <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">api.deepseek.com</div>
     </div>
     <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
-      <div style="font-weight:600;margin-bottom:.2rem">Qwen / 閫氫箟</div>
+      <div style="font-weight:600;margin-bottom:.2rem">Qwen / 通义</div>
       <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">dashscope.aliyuncs.com</div>
     </div>
     <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
@@ -499,7 +499,7 @@ python run.py --file examples/banking.py \
       <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">localhost:11434</div>
     </div>
     <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
-      <div style="font-weight:600;margin-bottom:.2rem"><span data-en>Any OpenAI-compatible</span><span data-zh>浠绘剰 OpenAI 鍏煎鎺ュ彛</span></div>
+      <div style="font-weight:600;margin-bottom:.2rem"><span data-en>Any OpenAI-compatible</span><span data-zh>任意 OpenAI 兼容接口</span></div>
       <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">set api_base</div>
     </div>
   </div>
@@ -510,7 +510,7 @@ python run.py --file examples/banking.py \
 <section id="languages" style="padding-block:2.5rem 2rem;border-bottom:1px solid var(--rule)">
 <div style="max-width:1100px;margin:0 auto">
   <p style="font-family:'Inter',sans-serif;font-size:.78rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--fg2);margin-bottom:1.2rem;text-align:center">
-    <span data-en>Supports 10+ languages</span><span data-zh>鏀寔 10+ 绉嶈瑷€</span>
+    <span data-en>Supports 10+ languages</span><span data-zh>支持 10+ 种语言</span>
   </p>
   <div style="display:flex;flex-wrap:wrap;gap:1rem;justify-content:center;align-items:center">
 
@@ -580,41 +580,41 @@ python run.py --file examples/banking.py \
 
 <!-- HOW IT WORKS -->
 <section id="how-it-works">
-  <div class="section-eyebrow"><span data-en>How it works</span><span data-zh>宸ヤ綔鍘熺悊</span></div>
-  <h2 class="section-title"><span data-en>From vibe-code to machine-checked proof in 4 steps</span><span data-zh>鍥涙浠?AI 鐢熸垚浠ｇ爜鍒版満鍣ㄦ牳鏌ヨ瘉鏄?/span></h2>
+  <div class="section-eyebrow"><span data-en>How it works</span><span data-zh>工作原理</span></div>
+  <h2 class="section-title"><span data-en>From vibe-code to machine-checked proof in 4 steps</span><span data-zh>四步从 AI 生成代码到机器核查证明</span></h2>
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1.2rem;margin-bottom:2.5rem">
     <div class="feat-card" style="border-top:3px solid var(--accent)">
       <div style="font-family:'Space Grotesk',sans-serif;font-size:1.6rem;font-weight:700;color:var(--accent);line-height:1;margin-bottom:.6rem">01</div>
-      <div class="feat-name"><span data-en>You describe the requirement</span><span data-zh>浣犳弿杩伴渶姹?/span></div>
-      <div class="feat-desc"><span data-en>Plain English. No math. <em>"transfer moves amount between accounts, balances stay non-negative"</em></span><span data-zh>鑷劧璇█锛屼笉闇€瑕佹暟瀛﹀叕寮忋€傛瘮濡?杞处浠嶢璐︽埛鎵ｆ鍒癇璐︽埛锛屼綑棰濅繚鎸侀潪璐?銆?/span></div>
+      <div class="feat-name"><span data-en>You describe the requirement</span><span data-zh>你描述需求</span></div>
+      <div class="feat-desc"><span data-en>Plain English. No math. <em>"transfer moves amount between accounts, balances stay non-negative"</em></span><span data-zh>自然语言，不需要数学公式。比如"转账从A账户扣款到B账户，余额保持非负"。</span></div>
     </div>
     <div class="feat-card" style="border-top:3px solid var(--accent)">
       <div style="font-family:'Space Grotesk',sans-serif;font-size:1.6rem;font-weight:700;color:var(--accent);line-height:1;margin-bottom:.6rem">02</div>
-      <div class="feat-name"><span data-en>LLM synthesises a formal spec</span><span data-zh>LLM 鍚堟垚褰㈠紡鍖栬鏍?/span></div>
-      <div class="feat-desc"><span data-en>Your words become a UTP Design: a precise pre/postcondition pair that captures exactly what "correct" means.</span><span data-zh>鑷劧璇█杞寲涓?UTP Design锛氱簿纭殑鍓嶅悗缃潯浠跺锛屾槑纭畾涔?姝ｇ‘"鐨勫惈涔夈€?/span></div>
+      <div class="feat-name"><span data-en>LLM synthesises a formal spec</span><span data-zh>LLM 合成形式化规格</span></div>
+      <div class="feat-desc"><span data-en>Your words become a UTP Design: a precise pre/postcondition pair that captures exactly what "correct" means.</span><span data-zh>自然语言转化为 UTP Design：精确的前后置条件对，明确定义"正确"的含义。</span></div>
     </div>
     <div class="feat-card" style="border-top:3px solid var(--accent2)">
       <div style="font-family:'Space Grotesk',sans-serif;font-size:1.6rem;font-weight:700;color:var(--accent2);line-height:1;margin-bottom:.6rem">03</div>
-      <div class="feat-name"><span data-en>Z3 + Lean 4 discharge the proof</span><span data-zh>Z3 + Lean 4 鏀剧數璇佹槑</span></div>
-      <div class="feat-desc"><span data-en>Two independent engines check the same obligations. Z3 finds counterexamples; Lean 4 issues a certificate you can cite.</span><span data-zh>涓ゅ鐙珛寮曟搸妫€鏌ュ悓涓€涔夊姟銆俍3 瀵绘壘鍙嶄緥锛汱ean 4 鍑哄叿鍙紩鐢ㄧ殑璇佹槑璇佷功銆?/span></div>
+      <div class="feat-name"><span data-en>Z3 + Lean 4 discharge the proof</span><span data-zh>Z3 + Lean 4 放电证明</span></div>
+      <div class="feat-desc"><span data-en>Two independent engines check the same obligations. Z3 finds counterexamples; Lean 4 issues a certificate you can cite.</span><span data-zh>两套独立引擎检查同一义务。Z3 寻找反例；Lean 4 出具可引用的证明证书。</span></div>
     </div>
     <div class="feat-card" style="border-top:3px solid var(--accent2)">
       <div style="font-family:'Space Grotesk',sans-serif;font-size:1.6rem;font-weight:700;color:var(--accent2);line-height:1;margin-bottom:.6rem">04</div>
-      <div class="feat-name"><span data-en>Counterexample 鈫?auto-repair</span><span data-zh>鍙嶄緥 鈫?鑷姩淇</span></div>
-      <div class="feat-desc"><span data-en>If the code fails, the counterexample feeds back to the LLM to fix the function. Repeat until the proof closes.</span><span data-zh>浠ｇ爜涓嶈繃鍏虫椂锛屽弽渚嬪弽棣堢粰 LLM 淇鍑芥暟锛屽惊鐜洿鍒拌瘉鏄庡叧闂€?/span></div>
+      <div class="feat-name"><span data-en>Counterexample → auto-repair</span><span data-zh>反例 → 自动修复</span></div>
+      <div class="feat-desc"><span data-en>If the code fails, the counterexample feeds back to the LLM to fix the function. Repeat until the proof closes.</span><span data-zh>代码不过关时，反例反馈给 LLM 修复函数，循环直到证明关闭。</span></div>
     </div>
   </div>
   <!-- Acknowledgement -->
   <div style="background:var(--bg2);border:1px solid var(--rule);border-radius:8px;padding:1.4rem 1.6rem;display:flex;gap:1.2rem;align-items:flex-start;flex-wrap:wrap">
-    <div style="font-size:1.8rem;line-height:1;padding-top:.1rem">馃搻</div>
+    <div style="font-size:1.8rem;line-height:1;padding-top:.1rem">📐</div>
     <div style="min-width:0">
       <div style="font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:.95rem;margin-bottom:.45rem">
         <span data-en>Built on the work of Hoare &amp; He Jifeng</span>
-        <span data-zh>鑷存暚 Hoare 涓庝綍绉赴闄㈠＋鐨勫鍩哄伐浣?/span>
+        <span data-zh>致敬 Hoare 与何积丰院士的奠基工作</span>
       </div>
       <p style="font-size:.87rem;color:var(--fg2);line-height:1.7;margin:0">
-        <span data-en>UTP Verify is grounded in <strong>Unifying Theories of Programming</strong> (Prentice Hall, 1998) by Sir C.A.R. Hoare and Professor He Jifeng. Their framework 鈥?Design predicates, refinement calculus, CSP healthiness conditions, and the unification of sequential, concurrent, and probabilistic programs 鈥?provides the semantic backbone of every verification this tool performs. We are grateful for their foundational contributions to the science of programming.</span>
-        <span data-zh>UTP Verify 寤虹珛鍦?C.A.R. Hoare 鐖靛＋涓庝綍绉赴闄㈠＋鍚堣憲鐨勩€婄粺涓€绋嬪簭鐞嗚銆嬶紙Prentice Hall, 1998锛夊熀纭€涔嬩笂銆備粬浠彁鍑虹殑 Design 璋撹瘝銆佺簿鍖栨紨绠椼€丆SP 鍋ュ悍鎬ф潯浠讹紝浠ュ強瀵归『搴忋€佸苟鍙戙€佹鐜囩▼搴忕殑缁熶竴璇箟锛屾瀯鎴愪簡鏈伐鍏锋瘡涓€娆￠獙璇佺殑鐞嗚楠ㄦ灦銆傝皑鍚戜袱浣嶅鑰呯殑濂犲熀鎬ц础鐚嚧浠ヨ瘹鎸氱殑鏁剰銆?/span>
+        <span data-en>UTP Verify is grounded in <strong>Unifying Theories of Programming</strong> (Prentice Hall, 1998) by Sir C.A.R. Hoare and Professor He Jifeng. Their framework — Design predicates, refinement calculus, CSP healthiness conditions, and the unification of sequential, concurrent, and probabilistic programs — provides the semantic backbone of every verification this tool performs. We are grateful for their foundational contributions to the science of programming.</span>
+        <span data-zh>UTP Verify 建立在 C.A.R. Hoare 爵士与何积丰院士合著的《统一程序理论》（Prentice Hall, 1998）基础之上。他们提出的 Design 谓词、精化演算、CSP 健康性条件，以及对顺序、并发、概率程序的统一语义，构成了本工具每一次验证的理论骨架。谨向两位学者的奠基性贡献致以诚挚的敬意。</span>
       </p>
     </div>
   </div>
@@ -623,15 +623,15 @@ python run.py --file examples/banking.py \
 <!-- FEATURES -->
 <section id="features">
   <div class="section-eyebrow">Features</div>
-  <h2 class="section-title"><span data-en>Everything you need to trust AI-written code</span><span data-zh>璁?AI 鐢熸垚浠ｇ爜鍊煎緱淇′换鐨勫叏濂楀伐鍏?/span></h2>
-  <p class="section-sub"><span data-en>From spec synthesis to Lean proof certificates 鈥?the full verification pipeline in one tool.</span><span data-zh>浠庤鏍煎悎鎴愬埌 Lean 璇佹槑璇佷功鈥斺€斿畬鏁撮獙璇佹祦姘寸嚎锛屼竴涓伐鍏锋悶瀹氥€?/span></p>
+  <h2 class="section-title"><span data-en>Everything you need to trust AI-written code</span><span data-zh>让 AI 生成代码值得信任的全套工具</span></h2>
+  <p class="section-sub"><span data-en>From spec synthesis to Lean proof certificates — the full verification pipeline in one tool.</span><span data-zh>从规格合成到 Lean 证明证书——完整验证流水线，一个工具搞定。</span></p>
   <div class="feat-grid">
-    <div class="feat-card"><div class="feat-icon">鈿?/div><div class="feat-name"><span data-en>Automatic spec synthesis</span><span data-zh>鑷姩瑙勬牸鍚堟垚</span></div><div class="feat-desc"><span data-en>LLM turns natural-language requirements into UTP Design JSON specs. Multi-model voting for higher accuracy.</span><span data-zh>LLM 灏嗚嚜鐒惰瑷€闇€姹傝浆鍖栦负 UTP Design JSON 瑙勬牸锛屾敮鎸佸妯″瀷鎶曠エ鎻愬崌鍑嗙‘鐜囥€?/span></div></div>
-    <div class="feat-card"><div class="feat-icon">馃攳</div><div class="feat-name"><span data-en>Z3 SMT verification</span><span data-zh>Z3 SMT 楠岃瘉</span></div><div class="feat-desc"><span data-en>Pre/post conditions, invariants, frame conditions, and vacuity checks discharged automatically via Z3.</span><span data-zh>鍓嶅悗缃潯浠躲€佷笉鍙橀噺銆佹鏋舵潯浠跺拰绌轰箟鍔℃鏌ュ叏閮ㄧ敱 Z3 鑷姩鏀剧數銆?/span></div></div>
-    <div class="feat-card"><div class="feat-icon">鉁?/div><div class="feat-name"><span data-en>Lean 4 dual-track</span><span data-zh>Lean 4 鍙岃建鏍告煡</span></div><div class="feat-desc"><span data-en>Every obligation is independently re-proved in Lean 4 with omega/decide. Farkas certificates extracted from Z3 and machine-checked.</span><span data-zh>姣忔潯涔夊姟鐢?Lean 4 鐙珛閲嶈瘉锛孎arkas 绯绘暟浠?Z3 鎻愬彇鍚庢満鍣ㄦ牳鏌ャ€?/span></div></div>
-    <div class="feat-card"><div class="feat-icon">馃攧</div><div class="feat-name"><span data-en>Counterexample repair</span><span data-zh>鍙嶄緥椹卞姩淇</span></div><div class="feat-desc"><span data-en>Verification failure feeds back to the LLM to auto-repair source code, then re-verifies 鈥?up to N rounds.</span><span data-zh>楠岃瘉澶辫触鑷姩灏嗗弽渚嬪杺鍥?LLM 淇浠ｇ爜锛屽啀娆￠獙璇侊紝寰幆鏈€澶?N 杞€?/span></div></div>
-    <div class="feat-card"><div class="feat-icon">馃幉</div><div class="feat-name"><span data-en>Probabilistic verification</span><span data-zh>姒傜巼涔夊姟楠岃瘉</span></div><div class="feat-desc"><span data-en>pGCL-style specs: post_certain must hold always, post_probable must hold for 鈮?threshold of outcomes.</span><span data-zh>pGCL 椋庢牸瑙勬牸锛歱ost_certain 蹇呴』鎭掓垚绔嬶紝post_probable 闇€婊¤冻 鈮?闃堝€兼瘮渚嬬殑缁撴灉銆?/span></div></div>
-    <div class="feat-card"><div class="feat-icon">馃З</div><div class="feat-name"><span data-en>VS Code integration</span><span data-zh>VS Code 闆嗘垚</span></div><div class="feat-desc"><span data-en>Auto-verify on save via .utp-watch.json. Results in Problems panel. Repair from the editor.</span><span data-zh>淇濆瓨鏃堕€氳繃 .utp-watch.json 鑷姩瑙﹀彂楠岃瘉锛岀粨鏋滄樉绀哄湪 Problems 闈㈡澘銆?/span></div></div>
+    <div class="feat-card"><div class="feat-icon">⚡</div><div class="feat-name"><span data-en>Automatic spec synthesis</span><span data-zh>自动规格合成</span></div><div class="feat-desc"><span data-en>LLM turns natural-language requirements into UTP Design JSON specs. Multi-model voting for higher accuracy.</span><span data-zh>LLM 将自然语言需求转化为 UTP Design JSON 规格，支持多模型投票提升准确率。</span></div></div>
+    <div class="feat-card"><div class="feat-icon">🔍</div><div class="feat-name"><span data-en>Z3 SMT verification</span><span data-zh>Z3 SMT 验证</span></div><div class="feat-desc"><span data-en>Pre/post conditions, invariants, frame conditions, and vacuity checks discharged automatically via Z3.</span><span data-zh>前后置条件、不变量、框架条件和空义务检查全部由 Z3 自动放电。</span></div></div>
+    <div class="feat-card"><div class="feat-icon">✅</div><div class="feat-name"><span data-en>Lean 4 dual-track</span><span data-zh>Lean 4 双轨核查</span></div><div class="feat-desc"><span data-en>Every obligation is independently re-proved in Lean 4 with omega/decide. Farkas certificates extracted from Z3 and machine-checked.</span><span data-zh>每条义务由 Lean 4 独立重证，Farkas 系数从 Z3 提取后机器核查。</span></div></div>
+    <div class="feat-card"><div class="feat-icon">🔄</div><div class="feat-name"><span data-en>Counterexample repair</span><span data-zh>反例驱动修复</span></div><div class="feat-desc"><span data-en>Verification failure feeds back to the LLM to auto-repair source code, then re-verifies — up to N rounds.</span><span data-zh>验证失败自动将反例喂回 LLM 修复代码，再次验证，循环最多 N 轮。</span></div></div>
+    <div class="feat-card"><div class="feat-icon">🎲</div><div class="feat-name"><span data-en>Probabilistic verification</span><span data-zh>概率义务验证</span></div><div class="feat-desc"><span data-en>pGCL-style specs: post_certain must hold always, post_probable must hold for ≥ threshold of outcomes.</span><span data-zh>pGCL 风格规格：post_certain 必须恒成立，post_probable 需满足 ≥ 阈值比例的结果。</span></div></div>
+    <div class="feat-card"><div class="feat-icon">🧩</div><div class="feat-name"><span data-en>VS Code integration</span><span data-zh>VS Code 集成</span></div><div class="feat-desc"><span data-en>Auto-verify on save via .utp-watch.json. Results in Problems panel. Repair from the editor.</span><span data-zh>保存时通过 .utp-watch.json 自动触发验证，结果显示在 Problems 面板。</span></div></div>
   </div>
 </section>
 
@@ -639,16 +639,16 @@ python run.py --file examples/banking.py \
 <section id="quickstart" style="background:var(--bg2);max-width:100%;padding-block:4rem">
 <div style="max-width:1100px;margin:0 auto">
   <div class="section-eyebrow">Quick Start</div>
-  <h2 class="section-title"><span data-en>Up and running in 3 minutes</span><span data-zh>3 鍒嗛挓涓婃墜</span></h2>
-  <p class="section-sub"><span data-en>Prerequisites: Rust, Python 3.10+, Z3 5.5.0, an OpenAI-compatible API key.</span><span data-zh>鍓嶇疆鏉′欢锛歊ust銆丳ython 3.10+銆乑3 5.5.0銆丱penAI 鍏煎 API key銆?/span></p>
+  <h2 class="section-title"><span data-en>Up and running in 3 minutes</span><span data-zh>3 分钟上手</span></h2>
+  <p class="section-sub"><span data-en>Prerequisites: Rust, Python 3.10+, Z3 5.5.0, an OpenAI-compatible API key.</span><span data-zh>前置条件：Rust、Python 3.10+、Z3 5.5.0、OpenAI 兼容 API key。</span></p>
 
   <div style="border:1px solid var(--rule);border-radius:8px;overflow:hidden">
     <div class="qs-tabs" id="qsTabs">
-      <button class="qs-tab active" data-tab="install"><span data-en>1. Install</span><span data-zh>1. 瀹夎</span></button>
-      <button class="qs-tab" data-tab="verify"><span data-en>2. Verify a function</span><span data-zh>2. 楠岃瘉鍑芥暟</span></button>
-      <button class="qs-tab" data-tab="machine"><span data-en>3. State machine</span><span data-zh>3. 鐘舵€佹満</span></button>
-      <button class="qs-tab" data-tab="repair"><span data-en>4. Auto-repair</span><span data-zh>4. 鑷姩淇</span></button>
-      <button class="qs-tab" data-tab="prob"><span data-en>5. Probabilistic</span><span data-zh>5. 姒傜巼涔夊姟</span></button>
+      <button class="qs-tab active" data-tab="install"><span data-en>1. Install</span><span data-zh>1. 安装</span></button>
+      <button class="qs-tab" data-tab="verify"><span data-en>2. Verify a function</span><span data-zh>2. 验证函数</span></button>
+      <button class="qs-tab" data-tab="machine"><span data-en>3. State machine</span><span data-zh>3. 状态机</span></button>
+      <button class="qs-tab" data-tab="repair"><span data-en>4. Auto-repair</span><span data-zh>4. 自动修复</span></button>
+      <button class="qs-tab" data-tab="prob"><span data-en>5. Probabilistic</span><span data-zh>5. 概率义务</span></button>
     </div>
 
     <div class="qs-pane active" id="tab-install">
@@ -664,7 +664,7 @@ echo "sk-..." > .anthropic-key
 <span class="cm2"># Smoke test</span>
 <span class="kw">$env:UTP_Z3</span> = <span class="str">"tools\z3-5.5.0-x64-win\bin\z3.exe"</span>
 .\utp-verify\target\release\utp-verify.exe demo</pre>
-        <div class="qs-desc"><span data-en>The <code>demo</code> command verifies a built-in bank transfer function and prints pass/fail for each obligation. Expect all green on a clean install.</span><span data-zh><code>demo</code> 鍛戒护楠岃瘉鍐呯疆閾惰杞处鍑芥暟锛屾瘡鏉′箟鍔℃墦鍗伴€氳繃/澶辫触銆傚叏缁夸唬琛ㄥ畨瑁呮垚鍔熴€?/span></div>
+        <div class="qs-desc"><span data-en>The <code>demo</code> command verifies a built-in bank transfer function and prints pass/fail for each obligation. Expect all green on a clean install.</span><span data-zh><code>demo</code> 命令验证内置银行转账函数，每条义务打印通过/失败。全绿代表安装成功。</span></div>
       </div>
     </div>
 
@@ -676,15 +676,15 @@ python run.py <span class="str">--file</span> src/payments.py \
               <span class="str">--req</span>  <span class="str">"moves amount from sender to receiver,
                      neither balance goes negative"</span>
 
-<span class="ok">鉁?/span> spec synthesised
-<span class="ok">鉁?/span> precondition weakening   [Z3 unsat, 12 ms]
-<span class="ok">鉁?/span> postcondition strength   [Z3 unsat, 8 ms]
-<span class="ok">鉁?/span> balance invariant        [Z3 unsat, 9 ms]
-<span class="ok">鉁?/span> Lean 4 certificate       [EXIT 0]
+<span class="ok">✓</span> spec synthesised
+<span class="ok">✓</span> precondition weakening   [Z3 unsat, 12 ms]
+<span class="ok">✓</span> postcondition strength   [Z3 unsat, 8 ms]
+<span class="ok">✓</span> balance invariant        [Z3 unsat, 9 ms]
+<span class="ok">✓</span> Lean 4 certificate       [EXIT 0]
 
 <span class="cm2"># Or verify a hand-written spec directly</span>
 utp-verify check --spec examples/transfer_req_spec.json</pre>
-        <div class="qs-desc"><span data-en>Supports Python, TypeScript, Go, Java, C#, C/C++, Verilog, VHDL, Solidity 鈥?language is auto-detected from the file extension.</span><span data-zh>鏀寔 Python銆乀ypeScript銆丟o銆丣ava銆丆#銆丆/C++銆乂erilog銆乂HDL銆丼olidity锛岃瑷€浠庢枃浠舵墿灞曞悕鑷姩妫€娴嬨€?/span></div>
+        <div class="qs-desc"><span data-en>Supports Python, TypeScript, Go, Java, C#, C/C++, Verilog, VHDL, Solidity — language is auto-detected from the file extension.</span><span data-zh>支持 Python、TypeScript、Go、Java、C#、C/C++、Verilog、VHDL、Solidity，语言从文件扩展名自动检测。</span></div>
       </div>
     </div>
 
@@ -693,20 +693,20 @@ utp-verify check --spec examples/transfer_req_spec.json</pre>
         <pre><span class="cm2"># Verify a state machine spec</span>
 utp-verify machine --spec examples/order_flow_correct.json
 
-<span class="ok">鉁?/span> safety: no forbidden states reachable (depth 10)
-<span class="ok">鉁?/span> liveness: delivered reachable from pending
-<span class="ok">鉁?/span> LTL 鈻?paid 鈫?鈼噑hipped)   [bounded, depth 10]
+<span class="ok">✓</span> safety: no forbidden states reachable (depth 10)
+<span class="ok">✓</span> liveness: delivered reachable from pending
+<span class="ok">✓</span> LTL □(paid → ◇shipped)   [bounded, depth 10]
 
 <span class="cm2"># Catch a livelock</span>
 utp-verify machine --spec examples/livelock_buggy.json
-<span class="fail">鉁?/span> livelock detected: cycle [A鈫払鈫扐] never reaches Done</pre>
-        <div class="qs-desc"><span data-en>State machines support safety (forbidden states), liveness (required states), LTL formulas (鈻? 鈼? U), and livelock detection 鈥?all via bounded reachability up to configurable depth.</span><span data-zh>鐘舵€佹満鏀寔 safety锛堢姝㈢姸鎬侊級銆乴iveness锛堝繀杈剧姸鎬侊級銆丩TL 鍏紡锛堚枴, 鈼? U锛夊拰娲婚攣妫€娴嬶紝鍧囬€氳繃鏈夌晫鍙揪鎬у疄鐜般€?/span></div>
+<span class="fail">✗</span> livelock detected: cycle [A→B→A] never reaches Done</pre>
+        <div class="qs-desc"><span data-en>State machines support safety (forbidden states), liveness (required states), LTL formulas (□, ◇, U), and livelock detection — all via bounded reachability up to configurable depth.</span><span data-zh>状态机支持 safety（禁止状态）、liveness（必达状态）、LTL 公式（□, ◇, U）和活锁检测，均通过有界可达性实现。</span></div>
       </div>
     </div>
 
     <div class="qs-pane" id="tab-repair">
       <div class="qs-block">
-        <pre><span class="cm2"># Code has a bug 鈥?repair it automatically</span>
+        <pre><span class="cm2"># Code has a bug — repair it automatically</span>
 python synth.py repair \
   --file   src/buggy_transfer.py \
   --func   transfer \
@@ -714,22 +714,22 @@ python synth.py repair \
   --max-rounds 3
 
 <span class="cm2">--- Round 1 ---</span>
-<span class="fail">鉁?/span> postcondition strength: from_balance can go negative
-<span class="cm2">  鈫?LLM repair attempt 1 ...</span>
+<span class="fail">✗</span> postcondition strength: from_balance can go negative
+<span class="cm2">  → LLM repair attempt 1 ...</span>
 <span class="cm2">--- Round 2 ---</span>
-<span class="ok">鉁?/span> all obligations pass
-<span class="ok">鉁?/span> repaired in 2 rounds 鈫?src/buggy_transfer.py updated</pre>
-        <div class="qs-desc"><span data-en>The repair loop synthesises a spec, verifies, feeds the counterexample to the LLM to fix the code, then re-verifies. Use <code>--out</code> to write to a new file instead of overwriting.</span><span data-zh>淇寰幆鍚堟垚瑙勬牸銆侀獙璇併€佸皢鍙嶄緥鍠傜粰 LLM 淇浠ｇ爜锛屽啀娆￠獙璇併€備娇鐢?<code>--out</code> 鍐欏叆鏂版枃浠惰€屼笉鏄鐩栧師鏂囦欢銆?/span></div>
+<span class="ok">✓</span> all obligations pass
+<span class="ok">✓</span> repaired in 2 rounds → src/buggy_transfer.py updated</pre>
+        <div class="qs-desc"><span data-en>The repair loop synthesises a spec, verifies, feeds the counterexample to the LLM to fix the code, then re-verifies. Use <code>--out</code> to write to a new file instead of overwriting.</span><span data-zh>修复循环合成规格、验证、将反例喂给 LLM 修复代码，再次验证。使用 <code>--out</code> 写入新文件而不是覆盖原文件。</span></div>
       </div>
     </div>
 
     <div class="qs-pane" id="tab-prob">
       <div class="qs-block">
-        <pre><span class="cm2"># Probabilistic spec: post_probable must hold 鈮?80% of outcomes</span>
+        <pre><span class="cm2"># Probabilistic spec: post_probable must hold ≥ 80% of outcomes</span>
 utp-verify probabilistic --spec examples/prob_test.json
 
-<span class="ok">鉁?/span> post_certain: always holds
-<span class="ok">鉁?/span> post_probable: satisfied by 鈮?80% of 10 outcomes [Z3 sat]
+<span class="ok">✓</span> post_certain: always holds
+<span class="ok">✓</span> post_probable: satisfied by ≥ 80% of 10 outcomes [Z3 sat]
 
 <span class="cm2"># Spec format</span>
 {
@@ -739,7 +739,7 @@ utp-verify probabilistic --spec examples/prob_test.json
   <span class="str">"threshold"</span>:     0.8,
   <span class="str">"outcomes"</span>:      10
 }</pre>
-        <div class="qs-desc"><span data-en>Uses bounded outcome expansion: Z3 checks whether there exists an assignment where 鈮?鈱坱hreshold 脳 outcomes鈱?symbolic results satisfy <code>post_probable</code>. Grounded in machine-checked pGCL embedding theorems.</span><span data-zh>閲囩敤鏈夌晫缁撴灉灞曞紑锛歓3 妫€楠屾槸鍚﹀瓨鍦ㄦ弧瓒?鈮?鈱堥槇鍊?脳 缁撴灉鏁扳寜 涓粨鏋滅殑璧嬪€笺€傚熀浜庢満鍣ㄦ牳鏌ョ殑 pGCL 宓屽叆瀹氱悊銆?/span></div>
+        <div class="qs-desc"><span data-en>Uses bounded outcome expansion: Z3 checks whether there exists an assignment where ≥ ⌈threshold × outcomes⌉ symbolic results satisfy <code>post_probable</code>. Grounded in machine-checked pGCL embedding theorems.</span><span data-zh>采用有界结果展开：Z3 检验是否存在满足 ≥ ⌈阈值 × 结果数⌉ 个结果的赋值。基于机器核查的 pGCL 嵌入定理。</span></div>
       </div>
     </div>
   </div>
@@ -749,17 +749,17 @@ utp-verify probabilistic --spec examples/prob_test.json
 <!-- VERIFY TYPES -->
 <section id="verify-types">
   <div class="section-eyebrow">Commands</div>
-  <h2 class="section-title"><span data-en>8 verification commands</span><span data-zh>8 鏉￠獙璇佸懡浠?/span></h2>
-  <p class="section-sub"><span data-en>Each command maps to a UTP theory layer 鈥?from function design to concurrent systems to proof certificates.</span><span data-zh>姣忔潯鍛戒护瀵瑰簲涓€涓?UTP 鐞嗚灞傗€斺€斾粠鍑芥暟璁捐鍒板苟鍙戠郴缁熷埌璇佹槑璇佷功銆?/span></p>
+  <h2 class="section-title"><span data-en>8 verification commands</span><span data-zh>8 条验证命令</span></h2>
+  <p class="section-sub"><span data-en>Each command maps to a UTP theory layer — from function design to concurrent systems to proof certificates.</span><span data-zh>每条命令对应一个 UTP 理论层——从函数设计到并发系统到证明证书。</span></p>
   <div class="vtype-grid">
-    <div class="vtype-card"><div class="vtype-cmd">check</div><div class="vtype-name"><span data-en>Function design</span><span data-zh>鍑芥暟璁捐</span></div><div class="vtype-desc"><span data-en>Pre/post conditions, invariants, frame conditions, vacuity detection.</span><span data-zh>鍓嶅悗缃潯浠躲€佷笉鍙橀噺銆佹鏋舵潯浠躲€佺┖涔夊姟妫€娴嬨€?/span></div></div>
-    <div class="vtype-card"><div class="vtype-cmd">refine</div><div class="vtype-name"><span data-en>Refinement</span><span data-zh>绮惧寲楠岃瘉</span></div><div class="vtype-desc"><span data-en>Verify that an implementation refines a specification: pre weakening + post strengthening.</span><span data-zh>楠岃瘉瀹炵幇绮惧寲瑙勬牸锛氬墠缃急鍖?+ 鍚庣疆寮哄寲銆?/span></div></div>
-    <div class="vtype-card"><div class="vtype-cmd">machine</div><div class="vtype-name"><span data-en>State machine</span><span data-zh>鐘舵€佹満</span></div><div class="vtype-desc"><span data-en>Safety, liveness, LTL (鈻?鈼?U), livelock detection via bounded reachability.</span><span data-zh>Safety銆丩iveness銆丩TL锛堚枴 鈼?U锛夈€佹椿閿佹娴嬶紝鏈夌晫鍙揪鎬у疄鐜般€?/span></div></div>
-    <div class="vtype-card"><div class="vtype-cmd">concurrent</div><div class="vtype-name"><span data-en>Concurrent system</span><span data-zh>骞跺彂绯荤粺</span></div><div class="vtype-desc"><span data-en>Joint invariants across interleaving components, deadlock and livelock detection.</span><span data-zh>浜ら敊缁勪欢涓婄殑鑱斿悎涓嶅彉閲忥紝姝婚攣鍜屾椿閿佹娴嬨€?/span></div></div>
-    <div class="vtype-card"><div class="vtype-cmd">protocol</div><div class="vtype-name"><span data-en>Protocol compatibility</span><span data-zh>鍗忚鍏煎</span></div><div class="vtype-desc"><span data-en>Service A's output satisfies service B's precondition 鈥?API contract checking.</span><span data-zh>鏈嶅姟 A 鐨勮緭鍑烘弧瓒虫湇鍔?B 鐨勫墠缃潯浠垛€斺€擜PI 鍚堢害妫€鏌ャ€?/span></div></div>
-    <div class="vtype-card"><div class="vtype-cmd">complete</div><div class="vtype-name"><span data-en>Completeness</span><span data-zh>瀹屽鎬ф鏌?/span></div><div class="vtype-desc"><span data-en>Detect over-constrained pre (removable clause) or under-constrained post (trivially true).</span><span data-zh>妫€娴?pre 杩囧己锛堝彲绉婚櫎瀛愬彞锛夋垨 post 杩囧急锛堝钩鍑℃垚绔嬶級銆?/span></div></div>
-    <div class="vtype-card"><div class="vtype-cmd">probabilistic</div><div class="vtype-name"><span data-en>Probabilistic</span><span data-zh>姒傜巼涔夊姟</span></div><div class="vtype-desc"><span data-en>pGCL-style: post_certain always, post_probable 鈮?threshold. Bounded outcome expansion.</span><span data-zh>pGCL 椋庢牸锛歱ost_certain 鎭掓垚绔嬶紝post_probable 鈮?闃堝€硷紝鏈夌晫缁撴灉灞曞紑銆?/span></div></div>
-    <div class="vtype-card"><div class="vtype-cmd">batch</div><div class="vtype-name"><span data-en>Batch</span><span data-zh>鎵归噺楠岃瘉</span></div><div class="vtype-desc"><span data-en>Verify every JSON spec in a directory, auto-detect type, produce aggregated SARIF output.</span><span data-zh>楠岃瘉鐩綍涓嬫墍鏈?JSON 瑙勬牸锛岃嚜鍔ㄦ娴嬬被鍨嬶紝鐢熸垚鑱氬悎 SARIF 杈撳嚭銆?/span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">check</div><div class="vtype-name"><span data-en>Function design</span><span data-zh>函数设计</span></div><div class="vtype-desc"><span data-en>Pre/post conditions, invariants, frame conditions, vacuity detection.</span><span data-zh>前后置条件、不变量、框架条件、空义务检测。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">refine</div><div class="vtype-name"><span data-en>Refinement</span><span data-zh>精化验证</span></div><div class="vtype-desc"><span data-en>Verify that an implementation refines a specification: pre weakening + post strengthening.</span><span data-zh>验证实现精化规格：前置弱化 + 后置强化。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">machine</div><div class="vtype-name"><span data-en>State machine</span><span data-zh>状态机</span></div><div class="vtype-desc"><span data-en>Safety, liveness, LTL (□ ◇ U), livelock detection via bounded reachability.</span><span data-zh>Safety、Liveness、LTL（□ ◇ U）、活锁检测，有界可达性实现。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">concurrent</div><div class="vtype-name"><span data-en>Concurrent system</span><span data-zh>并发系统</span></div><div class="vtype-desc"><span data-en>Joint invariants across interleaving components, deadlock and livelock detection.</span><span data-zh>交错组件上的联合不变量，死锁和活锁检测。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">protocol</div><div class="vtype-name"><span data-en>Protocol compatibility</span><span data-zh>协议兼容</span></div><div class="vtype-desc"><span data-en>Service A's output satisfies service B's precondition — API contract checking.</span><span data-zh>服务 A 的输出满足服务 B 的前置条件——API 合约检查。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">complete</div><div class="vtype-name"><span data-en>Completeness</span><span data-zh>完备性检查</span></div><div class="vtype-desc"><span data-en>Detect over-constrained pre (removable clause) or under-constrained post (trivially true).</span><span data-zh>检测 pre 过强（可移除子句）或 post 过弱（平凡成立）。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">probabilistic</div><div class="vtype-name"><span data-en>Probabilistic</span><span data-zh>概率义务</span></div><div class="vtype-desc"><span data-en>pGCL-style: post_certain always, post_probable ≥ threshold. Bounded outcome expansion.</span><span data-zh>pGCL 风格：post_certain 恒成立，post_probable ≥ 阈值，有界结果展开。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">batch</div><div class="vtype-name"><span data-en>Batch</span><span data-zh>批量验证</span></div><div class="vtype-desc"><span data-en>Verify every JSON spec in a directory, auto-detect type, produce aggregated SARIF output.</span><span data-zh>验证目录下所有 JSON 规格，自动检测类型，生成聚合 SARIF 输出。</span></div></div>
   </div>
 </section>
 
@@ -767,17 +767,17 @@ utp-verify probabilistic --spec examples/prob_test.json
 <section id="benchmark" style="background:var(--bg2);max-width:100%;padding-block:4rem">
 <div style="max-width:1100px;margin:0 auto">
   <div class="section-eyebrow">Benchmark</div>
-  <h2 class="section-title"><span data-en>37 / 37 benchmark specs pass</span><span data-zh>37 / 37 鍩哄噯瑙勬牸鍏ㄩ儴閫氳繃</span></h2>
-  <p class="section-sub"><span data-en>A reproducible benchmark suite covering all 8 verification types. Run <code>bench/run_all.ps1</code> to reproduce.</span><span data-zh>瑕嗙洊鍏ㄩ儴 8 绉嶉獙璇佺被鍨嬬殑鍙鐜板熀鍑嗗浠躲€傝繍琛?<code>bench/run_all.ps1</code> 澶嶇幇銆?/span></p>
+  <h2 class="section-title"><span data-en>37 / 37 benchmark specs pass</span><span data-zh>37 / 37 基准规格全部通过</span></h2>
+  <p class="section-sub"><span data-en>A reproducible benchmark suite covering all 8 verification types. Run <code>bench/run_all.ps1</code> to reproduce.</span><span data-zh>覆盖全部 8 种验证类型的可复现基准套件。运行 <code>bench/run_all.ps1</code> 复现。</span></p>
   <div class="bench-grid">
-    <div class="bench-card"><div class="bench-frac">15/15</div><div class="bench-label"><span data-en>Function Design</span><span data-zh>鍑芥暟璁捐</span></div></div>
-    <div class="bench-card"><div class="bench-frac">8/8</div><div class="bench-label"><span data-en>State Machines</span><span data-zh>鐘舵€佹満</span></div></div>
-    <div class="bench-card"><div class="bench-frac">6/6</div><div class="bench-label"><span data-en>Concurrent</span><span data-zh>骞跺彂绯荤粺</span></div></div>
-    <div class="bench-card"><div class="bench-frac">4/4</div><div class="bench-label"><span data-en>Protocol</span><span data-zh>鍗忚鍏煎</span></div></div>
-    <div class="bench-card"><div class="bench-frac">1/1</div><div class="bench-label"><span data-en>Completeness</span><span data-zh>瀹屽鎬?/span></div></div>
-    <div class="bench-card"><div class="bench-frac">3/3</div><div class="bench-label"><span data-en>Probabilistic</span><span data-zh>姒傜巼涔夊姟</span></div></div>
+    <div class="bench-card"><div class="bench-frac">15/15</div><div class="bench-label"><span data-en>Function Design</span><span data-zh>函数设计</span></div></div>
+    <div class="bench-card"><div class="bench-frac">8/8</div><div class="bench-label"><span data-en>State Machines</span><span data-zh>状态机</span></div></div>
+    <div class="bench-card"><div class="bench-frac">6/6</div><div class="bench-label"><span data-en>Concurrent</span><span data-zh>并发系统</span></div></div>
+    <div class="bench-card"><div class="bench-frac">4/4</div><div class="bench-label"><span data-en>Protocol</span><span data-zh>协议兼容</span></div></div>
+    <div class="bench-card"><div class="bench-frac">1/1</div><div class="bench-label"><span data-en>Completeness</span><span data-zh>完备性</span></div></div>
+    <div class="bench-card"><div class="bench-frac">3/3</div><div class="bench-label"><span data-en>Probabilistic</span><span data-zh>概率义务</span></div></div>
   </div>
-  <p class="bench-note"><span data-en>Each spec is a JSON file in <code>bench/specs/</code>. The benchmark exercises finance, arrays, state operations, traffic light, ATM, TCP, order flow, readers-writers, dining philosophers, REST APIs, payment gateways, and more.</span><span data-zh>姣忎釜瑙勬牸鏄?<code>bench/specs/</code> 涓殑 JSON 鏂囦欢銆傚熀鍑嗚鐩栭噾铻嶃€佹暟缁勩€佺姸鎬佹搷浣溿€佷氦閫氱伅銆丄TM銆乀CP銆佽鍗曟祦绋嬨€佽鍐欒€呫€佸摬瀛﹀銆丷EST API銆佹敮浠樼綉鍏崇瓑鍦烘櫙銆?/span></p>
+  <p class="bench-note"><span data-en>Each spec is a JSON file in <code>bench/specs/</code>. The benchmark exercises finance, arrays, state operations, traffic light, ATM, TCP, order flow, readers-writers, dining philosophers, REST APIs, payment gateways, and more.</span><span data-zh>每个规格是 <code>bench/specs/</code> 中的 JSON 文件。基准覆盖金融、数组、状态操作、交通灯、ATM、TCP、订单流程、读写者、哲学家、REST API、支付网关等场景。</span></p>
 </div>
 </section>
 
@@ -786,8 +786,8 @@ utp-verify probabilistic --spec examples/prob_test.json
 <section id="integrations" style="background:var(--bg2);max-width:100%;padding-block:4rem">
 <div style="max-width:1100px;margin:0 auto">
   <div class="section-eyebrow">Integrations</div>
-  <h2 class="section-title"><span data-en>Use UTP Verify in your editor or AI agent</span><span data-zh>鍦ㄧ紪杈戝櫒鎴?AI 缂栫▼鍔╂墜涓娇鐢?UTP Verify</span></h2>
-  <p class="section-sub"><span data-en>Four integration paths 鈥?VS Code, MCP server, Cursor, and Codex CLI 鈥?so verification fits into your existing workflow.</span><span data-zh>鍥涚闆嗘垚鏂瑰紡鈥斺€擵S Code 鎻掍欢銆丮CP 鏈嶅姟鍣ㄣ€丆ursor銆丆odex CLI鈥斺€旇楠岃瘉铻嶅叆鐜版湁宸ヤ綔娴併€?/span></p>
+  <h2 class="section-title"><span data-en>Use UTP Verify in your editor or AI agent</span><span data-zh>在编辑器或 AI 编程助手中使用 UTP Verify</span></h2>
+  <p class="section-sub"><span data-en>Four integration paths — VS Code, MCP server, Cursor, and Codex CLI — so verification fits into your existing workflow.</span><span data-zh>四种集成方式——VS Code 插件、MCP 服务器、Cursor、Codex CLI——让验证融入现有工作流。</span></p>
 
   <div style="border:1px solid var(--rule);border-radius:8px;overflow:hidden">
     <div class="qs-tabs" id="ideTabs">
@@ -819,13 +819,13 @@ code --extensionDevelopmentPath=.
       <span class="str">"req"</span>: <span class="str">"balances stay non-negative"</span> }
   ]
 }</pre>
-        <div class="qs-desc"><span data-en>Commands available: <strong>UTP: Verify current JSON spec</strong>, <strong>UTP: Repair current file</strong>, <strong>UTP: Batch verify a spec directory</strong>, <strong>UTP: Open watch config</strong>. Results appear in the Problems panel with inline counterexample annotations.</span><span data-zh>鍙敤鍛戒护锛?strong>UTP: Verify current JSON spec</strong>锛堥獙璇佽鏍硷級銆?strong>UTP: Repair current file</strong>锛堜慨澶嶅綋鍓嶆枃浠讹級銆?strong>UTP: Batch verify</strong>锛堟壒閲忛獙璇侊級銆?strong>UTP: Open watch config</strong>锛堟墦寮€鐩戝惉閰嶇疆锛夈€傜粨鏋滄樉绀哄湪 Problems 闈㈡澘锛屽惈鍐呰仈鍙嶄緥鏍囨敞銆?/span></div>
+        <div class="qs-desc"><span data-en>Commands available: <strong>UTP: Verify current JSON spec</strong>, <strong>UTP: Repair current file</strong>, <strong>UTP: Batch verify a spec directory</strong>, <strong>UTP: Open watch config</strong>. Results appear in the Problems panel with inline counterexample annotations.</span><span data-zh>可用命令：<strong>UTP: Verify current JSON spec</strong>（验证规格）、<strong>UTP: Repair current file</strong>（修复当前文件）、<strong>UTP: Batch verify</strong>（批量验证）、<strong>UTP: Open watch config</strong>（打开监听配置）。结果显示在 Problems 面板，含内联反例标注。</span></div>
       </div>
     </div>
 
     <div class="qs-pane" id="itetab-mcp">
       <div class="qs-block">
-        <pre><span class="cm2"># mcp-config.json 鈥?place at project root or in Claude Desktop config</span>
+        <pre><span class="cm2"># mcp-config.json — place at project root or in Claude Desktop config</span>
 {
   <span class="str">"mcpServers"</span>: {
     <span class="str">"utp-verify"</span>: {
@@ -838,18 +838,18 @@ code --extensionDevelopmentPath=.
   }
 }
 
-<span class="cm2"># Claude Desktop: Settings 鈫?Developer 鈫?Edit Config</span>
+<span class="cm2"># Claude Desktop: Settings → Developer → Edit Config</span>
 <span class="cm2"># Paste the mcpServers block above, then restart Claude Desktop</span>
 
 <span class="cm2"># Now ask Claude:</span>
 <span class="ok">"Verify that my transfer function satisfies: balances stay non-negative"</span></pre>
-        <div class="qs-desc"><span data-en>The MCP server exposes <code>check</code>, <code>refine</code>, <code>machine</code>, <code>concurrent</code>, <code>protocol</code>, and <code>batch</code> as tools. Claude Desktop and any MCP-compatible host (Zed, Continue.dev) can call them directly in conversation.</span><span data-zh>MCP 鏈嶅姟鍣ㄥ皢 check銆乺efine銆乵achine銆乧oncurrent銆乸rotocol銆乥atch 浣滀负宸ュ叿鏆撮湶銆侰laude Desktop 鍙婁换浣曞吋瀹?MCP 鐨勫涓伙紙Zed銆丆ontinue.dev锛夊潎鍙湪瀵硅瘽涓洿鎺ヨ皟鐢ㄣ€?/span></div>
+        <div class="qs-desc"><span data-en>The MCP server exposes <code>check</code>, <code>refine</code>, <code>machine</code>, <code>concurrent</code>, <code>protocol</code>, and <code>batch</code> as tools. Claude Desktop and any MCP-compatible host (Zed, Continue.dev) can call them directly in conversation.</span><span data-zh>MCP 服务器将 check、refine、machine、concurrent、protocol、batch 作为工具暴露。Claude Desktop 及任何兼容 MCP 的宿主（Zed、Continue.dev）均可在对话中直接调用。</span></div>
       </div>
     </div>
 
     <div class="qs-pane" id="itetab-cursor">
       <div class="qs-block">
-        <pre><span class="cm2"># .cursor/mcp.json 鈥?Cursor reads this automatically</span>
+        <pre><span class="cm2"># .cursor/mcp.json — Cursor reads this automatically</span>
 {
   <span class="str">"mcpServers"</span>: {
     <span class="str">"utp-verify"</span>: {
@@ -862,20 +862,20 @@ code --extensionDevelopmentPath=.
   }
 }
 
-<span class="cm2"># Cursor Settings 鈫?Features 鈫?MCP 鈫?Enable</span>
+<span class="cm2"># Cursor Settings → Features → MCP → Enable</span>
 <span class="cm2"># Restart Cursor, then in Agent mode ask:</span>
 <span class="ok">"Use utp-verify to check that transfer() satisfies my spec"</span>
 
 <span class="cm2"># Or add a custom rule in .cursorrules:</span>
 <span class="str">"When I write a function with a # @verify comment,</span>
 <span class="str"> call utp-verify check with the requirement from the comment."</span></pre>
-        <div class="qs-desc"><span data-en>Cursor Agent picks up the MCP tools from <code>.cursor/mcp.json</code>. Add a <code>.cursorrules</code> file to trigger auto-verification whenever you annotate a function with <code># @verify: "requirement"</code>.</span><span data-zh>Cursor Agent 浠?<code>.cursor/mcp.json</code> 鍔犺浇 MCP 宸ュ叿銆傚湪 <code>.cursorrules</code> 涓坊鍔犺鍒欙紝鍦ㄥ嚱鏁颁笂鏍囨敞 <code># @verify: "闇€姹?</code> 鏃惰嚜鍔ㄨЕ鍙戦獙璇併€?/span></div>
+        <div class="qs-desc"><span data-en>Cursor Agent picks up the MCP tools from <code>.cursor/mcp.json</code>. Add a <code>.cursorrules</code> file to trigger auto-verification whenever you annotate a function with <code># @verify: "requirement"</code>.</span><span data-zh>Cursor Agent 从 <code>.cursor/mcp.json</code> 加载 MCP 工具。在 <code>.cursorrules</code> 中添加规则，在函数上标注 <code># @verify: "需求"</code> 时自动触发验证。</span></div>
       </div>
     </div>
 
     <div class="qs-pane" id="itetab-codex">
       <div class="qs-block">
-        <pre><span class="cm2"># codex-tools.json 鈥?register UTP Verify as a Codex CLI tool</span>
+        <pre><span class="cm2"># codex-tools.json — register UTP Verify as a Codex CLI tool</span>
 {
   <span class="str">"tools"</span>: [{
     <span class="str">"name"</span>: <span class="str">"utp_verify"</span>,
@@ -892,7 +892,7 @@ code --extensionDevelopmentPath=.
 <span class="cm2"># Run Codex CLI with the tool config</span>
 codex --tools codex-tools.json \
   <span class="str">"Write a transfer function and verify it satisfies balance non-negativity"</span></pre>
-        <div class="qs-desc"><span data-en>Codex CLI (OpenAI) supports custom tools via a JSON config. UTP Verify becomes a tool Codex can call mid-generation to check each function it writes 鈥?closing the write-verify-repair loop automatically.</span><span data-zh>Codex CLI锛圤penAI锛夐€氳繃 JSON 閰嶇疆鏀寔鑷畾涔夊伐鍏枫€俇TP Verify 鎴愪负 Codex 鍦ㄧ敓鎴愯繃绋嬩腑鍙皟鐢ㄧ殑宸ュ叿锛屽姣忎釜鐢熸垚鐨勫嚱鏁拌繘琛岄獙璇佲€斺€旇嚜鍔ㄥ舰鎴愬啓浠ｇ爜鈫掗獙璇佲啋淇鐨勯棴鐜€?/span></div>
+        <div class="qs-desc"><span data-en>Codex CLI (OpenAI) supports custom tools via a JSON config. UTP Verify becomes a tool Codex can call mid-generation to check each function it writes — closing the write-verify-repair loop automatically.</span><span data-zh>Codex CLI（OpenAI）通过 JSON 配置支持自定义工具。UTP Verify 成为 Codex 在生成过程中可调用的工具，对每个生成的函数进行验证——自动形成写代码→验证→修复的闭环。</span></div>
       </div>
     </div>
   </div>
@@ -903,15 +903,15 @@ codex --tools codex-tools.json \
 <!-- THEORY -->
 <section id="theory">
   <div class="section-eyebrow">Theory</div>
-  <h2 class="section-title"><span data-en>Machine-checked theoretical foundations</span><span data-zh>鏈哄櫒鏍告煡鐨勭悊璁哄熀纭€</span></h2>
-  <p class="section-sub"><span data-en>Six open problems in UTP theory are proved in Lean 4 鈥?zero sorry, EXIT 0 鈥?precisely marking what the tool can and cannot verify.</span><span data-zh>UTP 鐞嗚涓叚涓紑鏀鹃棶棰樺湪 Lean 4 涓満鍣ㄦ牳鏌モ€斺€旈浂 sorry锛孍XIT 0鈥斺€旂簿纭爣瀹氬伐鍏风殑閫傜敤鑼冨洿銆?/span></p>
+  <h2 class="section-title"><span data-en>Machine-checked theoretical foundations</span><span data-zh>机器核查的理论基础</span></h2>
+  <p class="section-sub"><span data-en>Six open problems in UTP theory are proved in Lean 4 — zero sorry, EXIT 0 — precisely marking what the tool can and cannot verify.</span><span data-zh>UTP 理论中六个开放问题在 Lean 4 中机器核查——零 sorry，EXIT 0——精确标定工具的适用范围。</span></p>
   <div class="feat-grid">
-    <div class="feat-card"><div class="feat-name"><span data-en>01 Termination boundary</span><span data-zh>01 缁堟鎬ц竟鐣?/span></div><div class="feat-desc"><span data-en>Machine-checked divergence countermodel; refinement obligations do not imply total correctness without a termination witness.</span><span data-zh>鏈哄櫒鏍告煡鍙戞暎鍙嶄緥锛涙棤缁堟瑙佽瘉鏃剁簿鍖栦箟鍔′笉钑村惈鍏ㄦ纭€с€?/span></div></div>
-    <div class="feat-card"><div class="feat-name"><span data-en>02 Higher-order boundary</span><span data-zh>02 楂橀樁绋嬪簭杈圭晫</span></div><div class="feat-desc"><span data-en>No uniform bound exists: finite first-order SMT queries cannot cover higher-order halting postconditions.</span><span data-zh>鏃犵粺涓€鐣岋細鏈夐檺涓€闃?SMT 鏌ヨ鏃犳硶瑕嗙洊楂橀樁鏅亶缁堟鍚庣疆鏉′欢銆?/span></div></div>
-    <div class="feat-card"><div class="feat-name"><span data-en>03 pGCL embedding</span><span data-zh>03 pGCL 宓屽叆</span></div><div class="feat-desc"><span data-en>Deterministic and non-deterministic Designs embedded in pGCL via Dirac / counting measure; degeneration theorem machine-checked.</span><span data-zh>纭畾鎬т笌闈炵‘瀹氭€?Design 閫氳繃 Dirac / 璁℃暟娴嬪害宓屽叆 pGCL锛岄€€鍖栧畾鐞嗘満鍣ㄦ牳鏌ャ€?/span></div></div>
-    <div class="feat-card"><div class="feat-name"><span data-en>04 HCSP discrete embedding</span><span data-zh>04 HCSP 绂绘暎宓屽叆</span></div><div class="feat-desc"><span data-en>Discrete state machines embed into HCSP as the zero-dwell-time sub-theory; zero ODE solution uniqueness proved.</span><span data-zh>绂绘暎鐘舵€佹満浣滀负闆堕┗鐣欐椂闂村瓙鐞嗚宓屽叆 HCSP锛岄浂 ODE 瑙ｅ敮涓€鎬ф満鍣ㄦ牳鏌ャ€?/span></div></div>
-    <div class="feat-card"><div class="feat-name"><span data-en>05 CSP healthiness R1鈥揜3</span><span data-zh>05 CSP 鍋ュ悍鎬?R1鈥揜3</span></div><div class="feat-desc"><span data-en>AFP-faithful Lean 4 port; R2 closure under shuffle (previously open) proved; two-layer bridge theorem liftTrace.</span><span data-zh>AFP 蹇犲疄 Lean 4 绉绘锛泂huffle 涓?R2 灏侀棴鎬э紙鍘熷紑鏀鹃棶棰橈級璇佹槑锛沴iftTrace 鍙屽眰妗ュ畾鐞嗐€?/span></div></div>
-    <div class="feat-card"><div class="feat-name"><span data-en>06 Proof certificates</span><span data-zh>06 璇佹槑璇佷功</span></div><div class="feat-desc"><span data-en>Five-stage trust chain: Z3 Farkas coefficients extracted, instantiated as Lean soundness theorems, closed by omega/decide.</span><span data-zh>浜旈樁娈典俊浠婚摼锛歓3 Farkas 绯绘暟鎻愬彇鍚庡疄渚嬪寲涓?Lean 鍋ュ叏鎬у畾鐞嗭紝鐢?omega/decide 鍏抽棴銆?/span></div></div>
+    <div class="feat-card"><div class="feat-name"><span data-en>01 Termination boundary</span><span data-zh>01 终止性边界</span></div><div class="feat-desc"><span data-en>Machine-checked divergence countermodel; refinement obligations do not imply total correctness without a termination witness.</span><span data-zh>机器核查发散反例；无终止见证时精化义务不蕴含全正确性。</span></div></div>
+    <div class="feat-card"><div class="feat-name"><span data-en>02 Higher-order boundary</span><span data-zh>02 高阶程序边界</span></div><div class="feat-desc"><span data-en>No uniform bound exists: finite first-order SMT queries cannot cover higher-order halting postconditions.</span><span data-zh>无统一界：有限一阶 SMT 查询无法覆盖高阶普遍终止后置条件。</span></div></div>
+    <div class="feat-card"><div class="feat-name"><span data-en>03 pGCL embedding</span><span data-zh>03 pGCL 嵌入</span></div><div class="feat-desc"><span data-en>Deterministic and non-deterministic Designs embedded in pGCL via Dirac / counting measure; degeneration theorem machine-checked.</span><span data-zh>确定性与非确定性 Design 通过 Dirac / 计数测度嵌入 pGCL，退化定理机器核查。</span></div></div>
+    <div class="feat-card"><div class="feat-name"><span data-en>04 HCSP discrete embedding</span><span data-zh>04 HCSP 离散嵌入</span></div><div class="feat-desc"><span data-en>Discrete state machines embed into HCSP as the zero-dwell-time sub-theory; zero ODE solution uniqueness proved.</span><span data-zh>离散状态机作为零驻留时间子理论嵌入 HCSP，零 ODE 解唯一性机器核查。</span></div></div>
+    <div class="feat-card"><div class="feat-name"><span data-en>05 CSP healthiness R1–R3</span><span data-zh>05 CSP 健康性 R1–R3</span></div><div class="feat-desc"><span data-en>AFP-faithful Lean 4 port; R2 closure under shuffle (previously open) proved; two-layer bridge theorem liftTrace.</span><span data-zh>AFP 忠实 Lean 4 移植；shuffle 下 R2 封闭性（原开放问题）证明；liftTrace 双层桥定理。</span></div></div>
+    <div class="feat-card"><div class="feat-name"><span data-en>06 Proof certificates</span><span data-zh>06 证明证书</span></div><div class="feat-desc"><span data-en>Five-stage trust chain: Z3 Farkas coefficients extracted, instantiated as Lean soundness theorems, closed by omega/decide.</span><span data-zh>五阶段信任链：Z3 Farkas 系数提取后实例化为 Lean 健全性定理，由 omega/decide 关闭。</span></div></div>
   </div>
 
 </section>
@@ -923,19 +923,19 @@ codex --tools codex-tools.json \
       <span style="font-weight:600;color:var(--fg)">UTP Verify 0.3.0</span>
       <div class="footer-links">
         <a href="https://github.com/yizhongzhang-cyber/UTP" title="https://github.com/yizhongzhang-cyber/UTP">GitHub</a>
-        <a href="#theory"><span data-en>Theory</span><span data-zh>鐞嗚</span></a>
-        <a href="#benchmark"><span data-en>Benchmark</span><span data-zh>鍩哄噯</span></a>
-        <a href="#integrations"><span data-en>Integrations</span><span data-zh>闆嗘垚</span></a>
+        <a href="#theory"><span data-en>Theory</span><span data-zh>理论</span></a>
+        <a href="#benchmark"><span data-en>Benchmark</span><span data-zh>基准</span></a>
+        <a href="#integrations"><span data-en>Integrations</span><span data-zh>集成</span></a>
       </div>
     </div>
     <div style="border-top:1px solid var(--rule);padding-top:.9rem;width:100%">
       <p style="margin-bottom:.4rem;font-size:.8rem;color:var(--fg2)">
         <span data-en><strong>License:</strong> Dual-licensed under <a href="https://www.gnu.org/licenses/agpl-3.0.html" style="color:inherit">AGPL-3.0</a> (OSI-approved free software) + commercial license. Free for all use under AGPL-3.0; if AGPL copyleft does not fit your product, a commercial license is available from the author.</span>
-        <span data-zh><strong>璁稿彲璇侊細</strong>鍙屽崗璁?鈥?<a href="https://www.gnu.org/licenses/agpl-3.0.html" style="color:inherit">AGPL-3.0</a>锛圤SI 璁よ瘉鑷敱杞欢鍗忚锛? 鍟嗕笟鎺堟潈銆傞粯璁?AGPL-3.0 鍏嶈垂浣跨敤锛涘闇€闂簮鍟嗙敤锛屽彲鍚戜綔鑰呯敵璇峰晢涓氭巿鏉冦€?/span>
+        <span data-zh><strong>许可证：</strong>双协议 — <a href="https://www.gnu.org/licenses/agpl-3.0.html" style="color:inherit">AGPL-3.0</a>（OSI 认证自由软件协议）+ 商业授权。默认 AGPL-3.0 免费使用；如需闭源商用，可向作者申请商业授权。</span>
       </p>
       <p style="font-size:.78rem;color:var(--cm)">
-        <span data-en>Created by <strong>Dr. Yizhong Zhang (寮犻€镐腑)</strong> 路 Built on <em>Unifying Theories of Programming</em> by C.A.R. Hoare &amp; He Jifeng (1998).</span>
-        <span data-zh>浣滆€咃細<strong>寮犻€镐腑鍗氬＋ (Dr. Yizhong Zhang)</strong> 路 鍩轰簬 C.A.R. Hoare 涓庝綍绉赴闄㈠＋銆婄粺涓€绋嬪簭鐞嗚銆嬶紙1998锛夈€?/span>
+        <span data-en>Created by <strong>Dr. Yizhong Zhang (张逸中)</strong> · Built on <em>Unifying Theories of Programming</em> by C.A.R. Hoare &amp; He Jifeng (1998).</span>
+        <span data-zh>作者：<strong>张逸中博士 (Dr. Yizhong Zhang)</strong> · 基于 C.A.R. Hoare 与何积丰院士《统一程序理论》（1998）。</span>
       </p>
     </div>
   </div>
@@ -949,7 +949,7 @@ document.getElementById('langBtn').addEventListener('click', () => {
   lang = lang === 'en' ? 'zh' : 'en';
   document.body.classList.toggle('lang-en', lang === 'en');
   document.body.classList.toggle('lang-zh', lang === 'zh');
-  document.getElementById('langBtn').textContent = lang === 'en' ? '涓枃' : 'EN';
+  document.getElementById('langBtn').textContent = lang === 'en' ? '中文' : 'EN';
 });
 
 // Theme toggle
@@ -958,7 +958,7 @@ const themeBtn = document.getElementById('themeBtn');
 themeBtn.addEventListener('click', () => {
   dark = !dark;
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-  themeBtn.textContent = dark ? '鈽€' : '鈽?;
+  themeBtn.textContent = dark ? '☀' : '☾';
 });
 
 // Quick-start tabs
@@ -998,4 +998,3 @@ document.documentElement.setAttribute('data-theme', 'dark');
 </script>
 </body>
 </html>
-
