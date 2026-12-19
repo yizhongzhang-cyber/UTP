@@ -312,7 +312,7 @@ code {
         </div>
         <div class="lean-block">
           <div class="lean-label">Lean 4 方向</div>
-          <p>Lean 本身是依赖类型系统，可以把<strong>高阶函数空间</strong>直接建模为 <code>Pred</code> 的值域扩展。核心问题是：两个高阶 Design 的精化关系能否被还原为一族一阶 SMT 查询？目前猜测是否定的，但证明这个不可归约性本身就是一个有价值的 Lean 定理。</p>
+          <p>Lean 本身是依赖类型系统，可以把<strong>高阶函数空间</strong>直接建模为 <code>Pred</code> 的值域扩展。核心问题是：两个高阶 Design 的精化关系能否被还原为一族一阶 SMT 查询？目前猜测是否定的，但证明这个不可归约性本身就是一个有价值的 Lean 定理。<strong>2026-12-19 落地：</strong><code>lean/higher_order_cert.lean</code> 给出了此方向的机器核查——定义了含回调参数的 <code>DHO</code> 结构与 <code>HORefines</code>，以 <code>fBad B</code>（对界内收敛、界外发散的分离函数）为见证，证明 <code>ho_irreducible_to_finite_fo</code>：对每个有限界 B 均存在通过 B-界以内所有检查但在 B+1 处发散的回调，因而高阶精化义务不可归约为任何有限一阶 SMT 查询族。<code>ho_boundary</code> 汇总定理统一了这些结论。EXIT 0。</p>
         </div>
       </div>
     </article>

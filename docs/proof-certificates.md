@@ -210,3 +210,5 @@ Rust→Lean）各自证明同一命题，双向不一致时结果即为可疑—
 | 2026-12-19 | **阶段三 d：终止性 / 全正确性 Lean 移植（开放问题 01）** | |
 | 2026-12-19 | `lean/termination_cert.lean` 生成：`Reach0` 归纳见证 + `measure_terminates`（强归纳，度量严格递减 ⇒ 到达 0）；`refine_total_sound`（部分精化义务 + 实现存在性证据 ⇒ 规格全正确结论）；`obligations_do_not_imply_total`（无终止证据时义务可被发散反模型满足——工具健全性缺口机器核查）；`termination_by`/结构递归机制演示；`termination_boundary` 汇总定理 | ✅ EXIT 0（Lean 4.36.0 核心，无 Mathlib） |
 | 2026-12-19 | Mathlib4 依赖安装启动（lakefile 增依赖 + `lake update` + `lake exe cache get`，后台执行） | ⏳ 进行中 |
+| 2026-12-19 | **阶段三 e：高阶程序不可归约性 Lean 移植（开放问题 02）** | |
+| 2026-12-19 | `lean/higher_order_cert.lean`：`DHO`（高阶 Design 含回调参数）+ `HORefines`；`Halts` 归纳谓词；`fBad B`（对界 B 内收敛、B+1 发散的分离函数）；`fBad_halts_small`/`fBad_does_not_halt_succ`；`ho_irreducible_to_finite_fo`（对每个有限界 B 均有分离回调 ⇒ 高阶精化不可归约为有限一阶 SMT 族）；`ho_boundary` 汇总定理 | ✅ EXIT 0（Lean 4.36.0 核心，无 Mathlib） |
