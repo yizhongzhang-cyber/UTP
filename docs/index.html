@@ -113,6 +113,8 @@ body::before{
   background:var(--accent);color:#fff;transition:opacity .15s;
   letter-spacing:.01em;
 }
+.nav-links a.nav-btn,
+.nav-links a.nav-btn:hover{color:#fff}
 .nav-btn:hover{opacity:.85}
 .lang-toggle{
   font-size:.82rem;font-weight:600;cursor:pointer;
@@ -330,7 +332,7 @@ body.lang-zh .flex-zh{display:flex}
       <a href="#theory"><span data-en>Theory</span><span data-zh>理论</span></a>
       <button class="lang-toggle" id="langBtn">中文</button>
       <button class="theme-toggle" id="themeBtn" aria-label="Toggle theme">☀</button>
-      <a class="nav-btn" href="https://github.com/yizhongzhang-cyber/UTP" target="_blank">GitHub</a>
+      <a class="nav-btn" href="https://github.com/yizhongzhang-cyber/UTP" title="https://github.com/yizhongzhang-cyber/UTP">GitHub</a>
     </div>
   </div>
 </nav>
@@ -914,7 +916,7 @@ codex --tools codex-tools.json \
     <div style="display:flex;justify-content:space-between;width:100%;flex-wrap:wrap;gap:.8rem;align-items:center">
       <span style="font-weight:600;color:var(--fg)">UTP Verify 0.2.0</span>
       <div class="footer-links">
-        <a href="https://github.com/yizhongzhang-cyber/UTP" target="_blank">GitHub</a>
+        <a href="https://github.com/yizhongzhang-cyber/UTP" title="https://github.com/yizhongzhang-cyber/UTP">GitHub</a>
         <a href="#theory"><span data-en>Theory</span><span data-zh>理论</span></a>
         <a href="#benchmark"><span data-en>Benchmark</span><span data-zh>基准</span></a>
         <a href="#integrations"><span data-en>Integrations</span><span data-zh>集成</span></a>
