@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "utp-verify": {
+      "command": "/path/to/utp-verify/target/release/utp-mcp",
+      "env": {
+        "UTP_Z3": "/path/to/z3"
+      }
+    }
+  }
+}

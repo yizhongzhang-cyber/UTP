@@ -1,6 +1,6 @@
 # UTP Verify Benchmark Suite
 # Run all benchmark specs and report pass/fail results.
-# Usage: Set-Location E:\Project\UTP; .\bench\run_all.ps1
+# Usage: from the repository root, run .\bench\run_all.ps1
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent $root   # up one from bench/ to project root

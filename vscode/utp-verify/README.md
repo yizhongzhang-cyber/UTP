@@ -26,8 +26,8 @@ Set these in your VS Code `settings.json` (or via **File → Preferences → Set
 
 | Setting | Description |
 |---|---|
-| `utp-verify.exePath` | Absolute path to `utp-verify.exe`, e.g. `E:\Project\UTP\utp-verify\target\release\utp-verify.exe` |
-| `utp-verify.z3Path` | Absolute path to `z3.exe` (becomes `UTP_Z3`), e.g. `E:\Project\UTP\tools\z3-5.5.0-x64-win\bin\z3.exe` |
+| `utp-verify.exePath` | Absolute path to `utp-verify.exe`, e.g. `<repo>\utp-verify\target\release\utp-verify.exe` |
+| `utp-verify.z3Path` | Absolute path to `z3.exe` (becomes `UTP_Z3`), e.g. `<repo>\tools\z3-5.5.0-x64-win\bin\z3.exe` |
 
 Both paths must be set before running any command.
 

@@ -241,7 +241,7 @@ command = "/path/to/utp-verify/target/release/utp-mcp"
 env = { UTP_Z3 = "/path/to/z3" }
 ```
 
-Replace `/path/to/utp-verify` with your install directory and `/path/to/z3` with the Z3 binary path set by `setup.sh` / `setup.ps1`.
+Replace `/path/to/utp-verify` with your install directory and `/path/to/z3` with the Z3 binary path set by `setup.sh` / `setup.ps1`. A local template is in `mcp-config.example.json`; copy it to `mcp-config.json` and fill in your own paths. `mcp-config.json` stays on your machine and is not committed.
 
 Tools exposed (all accept a JSON string or a path to a .json file):
 
@@ -286,6 +286,7 @@ tools/               spec_diff.py and helper scripts
 VERSION              Current software version
 lean/                Lean 4 proof certificates emitted by the verifier
 .utp-config.json     LLM + tool configuration (never committed — copy from .utp-config.example.json)
+mcp-config.json      Local MCP client config (never committed — copy from mcp-config.example.json)
 ```
 
 `download/` is a local installer cache and is not part of the public repository.

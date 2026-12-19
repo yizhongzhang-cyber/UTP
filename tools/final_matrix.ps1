@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Continue"
-$env:UTP_Z3 = "E:\Project\UTP\tools\z3-5.5.0-x64-win\bin\z3.exe"
-Set-Location "E:\Project\UTP\utp-verify"
+$root = Split-Path -Parent $PSScriptRoot
+$env:UTP_Z3 = Join-Path $root "tools\z3-5.5.0-x64-win\bin\z3.exe"
+Set-Location (Join-Path $root "utp-verify")
 $exe = ".\target\release\utp-verify.exe"
 
 $cases = @(
@@ -39,7 +40,7 @@ $cases = @(
 
 $bad = 0
 foreach ($c in $cases) {
-  $full = "E:\Project\UTP\" + $c.spec
+  $full = Join-Path $root $c.spec
   & $exe $c.cmd --spec $full --no-cache *> $null
   $code = $LASTEXITCODE
   $ok = ($code -eq $c.expect)
@@ -49,47 +50,47 @@ foreach ($c in $cases) {
 }
 
 # special-case commands
-& $exe refine --spec "E:\Project\UTP\examples\transfer_req_spec.json" --imp "E:\Project\UTP\examples\transfer_impl_buggy.json" --no-cache *> $null
+& $exe refine --spec (Join-Path $root "examples\transfer_req_spec.json") --imp (Join-Path $root "examples\transfer_impl_buggy.json") --no-cache *> $null
 $code = $LASTEXITCODE
 if ($code -ne 1) { $bad++ }
 Write-Host ("{0} expect=1 got={1}  refine transfer_impl_buggy" -f ($(if ($code -eq 1) {"OK  "} else {"BAD "}), $code))
 
-& $exe machine --spec "E:\Project\UTP\examples\order_flow_buggy.json" --no-cache *> $null
+& $exe machine --spec (Join-Path $root "examples\order_flow_buggy.json") --no-cache *> $null
 $code = $LASTEXITCODE
 if ($code -ne 1) { $bad++ }
 Write-Host ("{0} expect=1 got={1}  machine order_flow_buggy" -f ($(if ($code -eq 1) {"OK  "} else {"BAD "}), $code))
 
-& $exe machine --spec "E:\Project\UTP\examples\ltl_fail_test.json" --no-cache *> $null
+& $exe machine --spec (Join-Path $root "examples\ltl_fail_test.json") --no-cache *> $null
 $code = $LASTEXITCODE
 if ($code -ne 1) { $bad++ }
 Write-Host ("{0} expect=1 got={1}  machine ltl_fail_test" -f ($(if ($code -eq 1) {"OK  "} else {"BAD "}), $code))
 
-& $exe machine --spec "E:\Project\UTP\examples\livelock_buggy.json" --no-cache *> $null
+& $exe machine --spec (Join-Path $root "examples\livelock_buggy.json") --no-cache *> $null
 $code = $LASTEXITCODE
 if ($code -ne 1) { $bad++ }
 Write-Host ("{0} expect=1 got={1}  machine livelock_buggy" -f ($(if ($code -eq 1) {"OK  "} else {"BAD "}), $code))
 
-& $exe concurrent --spec "E:\Project\UTP\examples\train_gate_unsafe.json" --no-cache *> $null
+& $exe concurrent --spec (Join-Path $root "examples\train_gate_unsafe.json") --no-cache *> $null
 $code = $LASTEXITCODE
 if ($code -ne 1) { $bad++ }
 Write-Host ("{0} expect=1 got={1}  concurrent train_gate_unsafe" -f ($(if ($code -eq 1) {"OK  "} else {"BAD "}), $code))
 
-& $exe concurrent --spec "E:\Project\UTP\examples\mutex_buggy.json" --no-cache *> $null
+& $exe concurrent --spec (Join-Path $root "examples\mutex_buggy.json") --no-cache *> $null
 $code = $LASTEXITCODE
 if ($code -ne 1) { $bad++ }
 Write-Host ("{0} expect=1 got={1}  concurrent mutex_buggy" -f ($(if ($code -eq 1) {"OK  "} else {"BAD "}), $code))
 
-& $exe protocol --spec "E:\Project\UTP\examples\protocol_incompatible.json" --no-cache *> $null
+& $exe protocol --spec (Join-Path $root "examples\protocol_incompatible.json") --no-cache *> $null
 $code = $LASTEXITCODE
 if ($code -ne 1) { $bad++ }
 Write-Host ("{0} expect=1 got={1}  protocol protocol_incompatible" -f ($(if ($code -eq 1) {"OK  "} else {"BAD "}), $code))
 
-& $exe complete --spec "E:\Project\UTP\examples\complete_weak_post.json" --no-cache *> $null
+& $exe complete --spec (Join-Path $root "examples\complete_weak_post.json") --no-cache *> $null
 $code = $LASTEXITCODE
 if ($code -ne 1) { $bad++ }
 Write-Host ("{0} expect=1 got={1}  complete complete_weak_post" -f ($(if ($code -eq 1) {"OK  "} else {"BAD "}), $code))
 
-& $exe complete --spec "E:\Project\UTP\examples\complete_strong_pre.json" --no-cache *> $null
+& $exe complete --spec (Join-Path $root "examples\complete_strong_pre.json") --no-cache *> $null
 $code = $LASTEXITCODE
 if ($code -ne 1) { $bad++ }
 Write-Host ("{0} expect=1 got={1}  complete complete_strong_pre" -f ($(if ($code -eq 1) {"OK  "} else {"BAD "}), $code))

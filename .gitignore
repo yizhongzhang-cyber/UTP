@@ -3,6 +3,8 @@ research/
 
 # LLM + tool configuration (contains API key — never commit)
 .utp-config.json
+# Local MCP client config (machine-specific absolute paths — never commit)
+mcp-config.json
 # Legacy key file (never commit)
 .anthropic-key
 

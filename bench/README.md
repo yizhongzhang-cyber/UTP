@@ -24,8 +24,7 @@ bench/
 ## Running the benchmark
 
 ```powershell
-# From the project root:
-Set-Location E:\Project\UTP
+# From the repository root:
 .\bench\run_all.ps1
 ```
 
