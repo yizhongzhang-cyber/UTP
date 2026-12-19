@@ -815,6 +815,71 @@ def extract_any(file_path: str, func_name: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# E3a: Function body extraction (for impl-side synthesis)
+# ---------------------------------------------------------------------------
+
+def extract_function_body(file_path: str, func_name: str) -> str:
+    """Extract the full function source text (signature + body) from a file.
+
+    Python uses the AST for precise line ranges. Other languages use a
+    balanced-brace scan starting from the signature line.
+    Returns the raw source text, preserving indentation.
+    """
+    import pathlib
+    source = open(file_path, encoding="utf-8", errors="replace").read()
+    ext = pathlib.Path(file_path).suffix.lower()
+    lines = source.splitlines()
+
+    if ext == ".py":
+        try:
+            tree = ast.parse(source)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                        and node.name == func_name:
+                    start = node.lineno - 1
+                    end   = node.end_lineno
+                    return "\n".join(lines[start:end])
+        except SyntaxError:
+            pass
+        raise ValueError(f"Python function '{func_name}' not found in {file_path}")
+
+    # Non-Python: find signature line then scan balanced braces.
+    sig_pats = [
+        re.compile(r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?"
+                   r"(?:extern\s*\"[^\"]*\"\s*)?fn\s+" + re.escape(func_name) + r"\b"),
+        re.compile(r"(?:export\s+)?(?:async\s+)?function\s+" + re.escape(func_name) + r"\s*\("),
+        re.compile(r"(?:export\s+)?const\s+" + re.escape(func_name)
+                   + r"\s*=\s*(?:async\s*)?\("),
+        re.compile(r"\bfunc\s+" + re.escape(func_name) + r"\s*\("),
+        re.compile(r"\bfun\s+" + re.escape(func_name) + r"\s*\("),
+        re.compile(r"(?:(?:public|private|protected|internal|static|final|override"
+                   r"|async|virtual|synchronized)\s+)*[\w<>\[\]?]+\s+"
+                   + re.escape(func_name) + r"\s*\("),
+    ]
+    sig_idx = None
+    for idx, line in enumerate(lines):
+        for pat in sig_pats:
+            if pat.search(line):
+                sig_idx = idx
+                break
+        if sig_idx is not None:
+            break
+    if sig_idx is None:
+        raise ValueError(f"Function '{func_name}' not found in {file_path}")
+    depth, end_idx, found_open = 0, sig_idx, False
+    for i in range(sig_idx, len(lines)):
+        for ch in lines[i]:
+            if ch == '{':
+                depth += 1
+                found_open = True
+            elif ch == '}':
+                depth -= 1
+        if found_open and depth == 0:
+            end_idx = i
+            break
+    return "\n".join(lines[sig_idx:end_idx + 1])
+
+# ---------------------------------------------------------------------------
 # E3: Docstring / leading-comment extraction
 # ---------------------------------------------------------------------------
 
@@ -1172,6 +1237,36 @@ def synthesize_spec_verified(func_info: dict, requirement: str, api_key: str,
     if os.environ.get("UTP_FAKE_LLM") == "1":
         spec = copy.deepcopy(_FAKE_LLM_TRANSFER_SPEC)
         spec["_verified"] = True
+        # Run completeness check on the canned spec so _complete flag is set.
+        here_fake = Path(__file__).resolve().parent
+        vexe_fake = here_fake / "utp-verify" / "target" / "release" / "utp-verify.exe"
+        if not vexe_fake.exists():
+            vexe_fake = here_fake / "utp-verify" / "target" / "debug" / "utp-verify.exe"
+        if vexe_fake.exists():
+            eff_z3 = z3_path or os.environ.get("UTP_Z3", "z3")
+            env_fake = os.environ.copy()
+            env_fake["UTP_Z3"] = eff_z3
+            with tempfile.NamedTemporaryFile(suffix=".json", delete=False,
+                                             mode="w", encoding="utf-8") as _tf:
+                json.dump(spec, _tf)
+                _tp = _tf.name
+            try:
+                _cr = subprocess.run(
+                    [str(vexe_fake), "complete", "--spec", _tp,
+                     "--output", "json", "--no-cache"],
+                    capture_output=True, encoding="utf-8", errors="replace",
+                    env=env_fake, timeout=60,
+                )
+                spec["_complete"] = (_cr.returncode == 0)
+            except Exception:
+                spec["_complete"] = False
+            finally:
+                try:
+                    os.unlink(_tp)
+                except OSError:
+                    pass
+        else:
+            spec["_complete"] = False
         return spec
 
     here = Path(__file__).resolve().parent
@@ -1258,10 +1353,54 @@ def synthesize_spec_verified(func_info: dict, requirement: str, api_key: str,
                 pass
 
         if result.returncode == 0:
-            design["_verified"] = True
-            return design
+            # check passed — also verify completeness (pre not over-strong, post not trivial)
+            with tempfile.NamedTemporaryFile(suffix=".json", delete=False,
+                                             mode="w", encoding="utf-8") as tf2:
+                json.dump(design, tf2)
+                tmp_comp = tf2.name
+            try:
+                comp = subprocess.run(
+                    [str(verify_exe), "complete", "--spec", tmp_comp,
+                     "--output", "json", "--no-cache"],
+                    capture_output=True, encoding="utf-8", errors="replace",
+                    env=env, timeout=60,
+                )
+            finally:
+                try:
+                    os.unlink(tmp_comp)
+                except OSError:
+                    pass
 
-        # Extract details for feedback
+            if comp.returncode == 0:
+                design["_verified"] = True
+                design["_complete"] = True
+                return design
+
+            comp_details = (comp.stdout + comp.stderr).strip()
+            try:
+                cr = json.loads(comp.stdout.strip())
+                comp_details = "\n".join(cr.get("details", [comp_details]))
+            except (json.JSONDecodeError, ValueError):
+                pass
+
+            design["_verified"] = True
+            design["_complete"] = False
+            last_design = design
+            if round_num < max_rounds:
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        f"The spec passed Z3 consistency but failed completeness:\n{comp_details}\n\n"
+                        "Common causes:\n"
+                        "- A precondition clause is removable (too strong)\n"
+                        "- Postcondition is too weak or trivially True\n"
+                        "- Invariants are not implied by pre \u2227 post\n\n"
+                        "Tighten the postcondition or relax the precondition "
+                        "and return corrected JSON only."
+                    ),
+                })
+            continue
+        # check failed: extract details for feedback
         details = (result.stdout + result.stderr).strip()
         try:
             check_result = json.loads(result.stdout.strip())
@@ -1279,7 +1418,8 @@ def synthesize_spec_verified(func_info: dict, requirement: str, api_key: str,
             })
 
     if last_design is not None:
-        last_design["_verified"] = False
+        if "_verified" not in last_design:
+            last_design["_verified"] = False
         return last_design
     raise SystemExit("synthesize_spec_verified: all rounds failed to produce valid JSON")
 
@@ -1430,6 +1570,167 @@ def synthesize_spec_voted(func_info: dict, requirement: str, api_key: str,
     }
     return chosen["design"]
 
+
+# ---------------------------------------------------------------------------
+# I1: Impl-side synthesis — LLM encodes what code ACTUALLY COMPUTES
+# ---------------------------------------------------------------------------
+
+IMPL_SYSTEM_PROMPT = """You are a formal methods expert specialising in UTP (Unifying Theories of Programming).
+Given a function IMPLEMENTATION (source code), produce a UTP Design JSON that precisely encodes
+what the code ACTUALLY COMPUTES — not what it should do.
+
+This impl Design will be used in a refinement check: spec must be refined by this implementation.
+If the code has a bug (e.g. balance goes negative), encode THAT — this is the impl, not the spec.
+
+Use the same Design JSON schema as the spec: name, params, returns, pre, post, invariants.
+Ty values, Pred schema, Expr schema: same as standard UTP Design format.
+
+Impl-specific rules:
+- Pre: encode what inputs the code accepts without error or undefined behaviour.
+- Post: encode the EXACT relationship the code establishes between inputs and outputs.
+- Do NOT invent safety properties not derivable from the code.
+- Use PrimedVar for post-state values; Var for pre-state values.
+- Output ONLY valid JSON, no markdown fences, no explanation.
+"""
+
+_FAKE_LLM_TRANSFER_IMPL: dict = {
+    "name": "transfer_impl",
+    "params": [
+        {"name": "from_balance", "ty": "Int"},
+        {"name": "to_balance",   "ty": "Int"},
+        {"name": "amount",       "ty": "Int"},
+    ],
+    "returns": [
+        {"name": "new_from", "ty": "Int"},
+        {"name": "new_to",   "ty": "Int"},
+    ],
+    "pre": {"And": [
+        {"Cmp": {"lhs": {"Var": "from_balance"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "to_balance"},   "op": "Ge", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "amount"},       "op": "Ge", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "amount"},       "op": "Le", "rhs": {"Var": "from_balance"}}},
+    ]},
+    "post": {"And": [
+        {"Cmp": {"lhs": {"PrimedVar": "new_from"}, "op": "Eq",
+                 "rhs": {"Sub": [{"Var": "from_balance"}, {"Var": "amount"}]}}},
+        {"Cmp": {"lhs": {"PrimedVar": "new_to"},   "op": "Eq",
+                 "rhs": {"Add": [{"Var": "to_balance"}, {"Var": "amount"}]}}},
+    ]},
+    "invariants": [],
+}
+
+def synthesize_impl(func_info: dict, api_key: str, z3_path: str = "") -> dict:
+    """Encode the function BODY as a UTP Design (implementation side of refinement).
+
+    func_info should include a 'body' key (from extract_function_body); if absent,
+    'source' (signature only) is used as a fallback.
+    Returns the design dict with a '_verified' flag from a Z3 check pass.
+    """
+    import requests
+
+    if os.environ.get("UTP_FAKE_LLM") == "1":
+        impl = copy.deepcopy(_FAKE_LLM_TRANSFER_IMPL)
+        impl["_verified"] = True
+        return impl
+
+    user_msg = (
+        f"Implementation ({func_info.get('_lang', 'unknown')}):\n"
+        f"```{func_info.get('_lang', '')}\n"
+        f"{func_info.get('body', func_info['source'])}\n```\n\n"
+        f"Parameters: {json.dumps(func_info['params'])}\n"
+        f"Return annotation: {func_info['return_annotation']}\n\n"
+        "Encode what this implementation actually computes as a UTP Design JSON."
+    )
+    messages = [
+        {"role": "system", "content": IMPL_SYSTEM_PROMPT},
+        {"role": "user",   "content": user_msg},
+    ]
+
+    here = Path(__file__).resolve().parent
+    verify_exe = here / "utp-verify" / "target" / "release" / "utp-verify.exe"
+    if not verify_exe.exists():
+        verify_exe = here / "utp-verify" / "target" / "debug" / "utp-verify.exe"
+    effective_z3 = z3_path or os.environ.get("UTP_Z3", "z3")
+
+    last_impl = None
+    for round_num in range(1, 3):
+        try:
+            resp = requests.post(
+                API_BASE,
+                headers={"Content-Type": "application/json",
+                         "Authorization": f"Bearer {api_key}"},
+                json={"model": API_MODEL, "messages": messages},
+                timeout=API_TIMEOUT,
+            )
+            resp.raise_for_status()
+            body_resp = resp.json()
+        except Exception as e:
+            raise RuntimeError(f"impl synthesis relay error: {e}")
+        raw = (body_resp.get("choices") or [{}])[0].get("message", {}).get("content", "").strip()
+        if not raw:
+            raise RuntimeError("empty impl response from LLM")
+        if raw.startswith("```"):
+            raw = "\n".join(raw.split("\n")[1:])
+        if raw.endswith("```"):
+            raw = "\n".join(raw.split("\n")[:-1])
+
+        messages.append({"role": "assistant", "content": raw})
+        try:
+            impl = json.loads(raw)
+        except json.JSONDecodeError as e:
+            messages.append({"role": "user",
+                              "content": f"JSON parse error: {e}. Return corrected JSON only."})
+            continue
+
+        impl = normalise_design(impl)
+        last_impl = impl
+
+        if not verify_exe.exists():
+            impl["_verified"] = False
+            return impl
+
+        env = os.environ.copy()
+        env["UTP_Z3"] = effective_z3
+        with tempfile.NamedTemporaryFile(suffix=".json", delete=False,
+                                         mode="w", encoding="utf-8") as tf:
+            json.dump(impl, tf)
+            tmp_path = tf.name
+        try:
+            result = subprocess.run(
+                [str(verify_exe), "check", "--spec", tmp_path,
+                 "--output", "json", "--no-cache"],
+                capture_output=True, encoding="utf-8", errors="replace",
+                env=env, timeout=60,
+            )
+        finally:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+        if result.returncode == 0:
+            impl["_verified"] = True
+            return impl
+
+        details = (result.stdout + result.stderr).strip()
+        try:
+            cr = json.loads(result.stdout.strip())
+            details = "\n".join(cr.get("details", [details]))
+        except (json.JSONDecodeError, ValueError):
+            pass
+
+        if round_num < 2:
+            messages.append({
+                "role": "user",
+                "content": (f"The impl Design failed Z3 consistency: {details}\n\n"
+                            "Fix and return corrected JSON only."),
+            })
+
+    if last_impl is not None:
+        if "_verified" not in last_impl:
+            last_impl["_verified"] = False
+        return last_impl
+    raise RuntimeError("synthesize_impl: failed to produce valid JSON")
 
 # ---------------------------------------------------------------------------
 # 3. Convert Claude's JSON format to Rust serde format
@@ -2473,9 +2774,98 @@ def cmd_repair(args, api_key: str) -> None:
     print(f"✗ could not repair after {args.max_rounds} round(s)")
 
 
+def cmd_auto_verify(args, api_key: str) -> None:
+    """Auto-verify: spec from docstring/req + impl from code body → refine check."""
+    here = Path(__file__).resolve().parent
+    verify_exe = here / "utp-verify" / "target" / "release" / "utp-verify.exe"
+    if not verify_exe.exists():
+        verify_exe = here / "utp-verify" / "target" / "debug" / "utp-verify.exe"
+    has_verifier = verify_exe.exists()
+    effective_z3 = os.environ.get("UTP_Z3", "z3")
+
+    print(f"[auto-verify] {args.file}::{args.func}")
+
+    # Step 1: extract signature
+    print("Step 1/3  Extracting signature...")
+    func_info = extract_any(args.file, args.func)
+    print(f"    Language : {func_info.get('_lang', '?')}")
+    print(f"    Signature: {func_info['source']}")
+
+    # Step 2: synthesise spec from docstring / --req
+    req = _resolve_req(args, func_info)
+    print(f"Step 2/3  Synthesising SPEC (req: {req[:60]}{'...' if len(req)>60 else ''})...")
+    spec = synthesize_spec_verified(func_info, req, api_key, z3_path=effective_z3)
+    spec_ok  = spec.get("_verified", False)
+    comp_ok  = spec.get("_complete", False)
+    print(f"    check   : {'\u2713' if spec_ok else '\u2717'}")
+    print(f"    complete: {'\u2713' if comp_ok else '\u26a0 warnings'}")
+    if not spec_ok:
+        print("\u2717 Could not synthesise a Z3-consistent spec. Stopping.")
+        sys.exit(1)
+
+    spec_path = getattr(args, "spec_out", None) or (
+        args.file.rsplit(".", 1)[0] + f"_{args.func}_spec.json"
+    )
+    with open(spec_path, "w", encoding="utf-8") as fh:
+        json.dump(spec, fh, indent=2)
+    print(f"    written \u2192 {spec_path}")
+
+    # Step 3: extract body + synthesise impl Design
+    print("Step 3/3  Synthesising IMPL Design from code body...")
+    try:
+        body = extract_function_body(args.file, args.func)
+        func_info_body = dict(func_info)
+        func_info_body["body"] = body
+    except Exception as e:
+        print(f"    \u26a0 body extraction failed ({e}); using signature only.")
+        func_info_body = func_info
+
+    impl = synthesize_impl(func_info_body, api_key, z3_path=effective_z3)
+    impl_ok = impl.get("_verified", False)
+    print(f"    impl check: {'\u2713' if impl_ok else '\u26a0 Z3 inconsistent'}")
+    impl_path = getattr(args, "impl_out", None) or (
+        args.file.rsplit(".", 1)[0] + f"_{args.func}_impl.json"
+    )
+    with open(impl_path, "w", encoding="utf-8") as fh:
+        json.dump(impl, fh, indent=2)
+    print(f"    written \u2192 {impl_path}")
+
+    if not has_verifier:
+        print("\n\u26a0 utp-verify not found \u2014 skipping refinement check.")
+        print(f"  Run manually: utp-verify refine --spec {spec_path} --imp {impl_path}")
+        return
+
+    env = os.environ.copy()
+    env["UTP_Z3"] = effective_z3
+    print(f"\nRefine: {spec_path} \u2291 {impl_path}")
+    result = subprocess.run(
+        [str(verify_exe), "refine",
+         "--spec", spec_path, "--imp", impl_path,
+         "--output", "text", "--no-cache"],
+        env=env,
+    )
+    if result.returncode == 0:
+        print("\n\u2713 VERIFIED: implementation refines the spec.")
+    else:
+        print("\n\u2717 REFUTATION: implementation does NOT refine the spec.")
+        sys.exit(1)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Synthesise UTP specs (Design or StateMachine) via LLM")
     sub = parser.add_subparsers(dest="mode", required=True)
+
+    p_av = sub.add_parser("auto-verify",
+                          help="End-to-end: spec from docstring/req + impl from body → refine")
+    p_av.add_argument("--file",     required=True, help="Source file (any supported language)")
+    p_av.add_argument("--func",     required=True, help="Function name")
+    p_av.add_argument("--req",      default="",    help="Natural-language requirement")
+    p_av.add_argument("--req-from-doc", action="store_true",
+                      help="Use docstring/leading comment as requirement (--req overrides)")
+    p_av.add_argument("--spec-out", default=None,  dest="spec_out",
+                      help="Output path for synthesised spec JSON")
+    p_av.add_argument("--impl-out", default=None,  dest="impl_out",
+                      help="Output path for synthesised impl JSON")
 
     p_any = sub.add_parser("auto", help="Auto-detect language and synthesise spec")
     p_any.add_argument("--file", required=True, help="Source file (any supported language)")
@@ -2690,6 +3080,9 @@ def main():
 
     elif args.mode == "refine-loop":
         cmd_refine_loop(args, api_key)
+
+    elif args.mode == "auto-verify":
+        cmd_auto_verify(args, api_key)
 
     elif args.mode == "repair":
         cmd_repair(args, api_key)
