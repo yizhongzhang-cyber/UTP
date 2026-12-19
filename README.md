@@ -1,12 +1,38 @@
 # UTP Verify
 
+**Version 0.2.0**
+
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Give it a function and a plain-English requirement; it proves whether the code satisfies the requirement or hands you a concrete counterexample.
 
 **Why it exists**: vibe-coding tools generate code faster than humans can review it. Tests sample; this tool proves — for all inputs.
 
+- Repository: https://github.com/yizhongzhang-cyber/UTP
+- Documentation: [docs/README.md](docs/README.md)
+- Project page: [docs/index.html](docs/index.html)
+- License: [Business Source License 1.1](LICENSE)
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Supported languages](#supported-languages)
+- [Verification types](#verification-types)
+- [Core commands](#core-commands)
+- [Architecture](#architecture)
+- [File layout](#file-layout)
+- [Spec JSON format](#spec-json-format-quick-reference)
+- [Examples](#examples)
+- [License](#license)
+
 ---
 
 ## Quick start
+
+Clone this repository first:
+
+```powershell
+git clone https://github.com/yizhongzhang-cyber/UTP
+cd UTP
+```
 
 ### Windows
 
@@ -219,11 +245,21 @@ utp-verify/          Rust core (cargo build --release)
   src/report/        Result formatting (SARIF, JSON, text)
 synth.py             LLM spec synthesis (Python, 11 languages)
 run.py               End-to-end pipeline (--file single / --spec-dir batch)
-examples/            92 sample specs (62 pass + 21 fail + Solidity templates)
+examples/            Sample specs and source files used by the README and CI
 bench/               37 benchmark specs (functions / machines / concurrent / protocol / prob)
-tools/               spec_diff.py, z3-*/
+docs/                Markdown documentation and the project homepage
+tools/               spec_diff.py and helper scripts
+VERSION              Current software version
 research/            Formal proofs (Lean 4) and technical reports — maintained separately
 .utp-config.json     LLM + tool configuration (never committed — copy from .utp-config.example.json)
+```
+
+`download/` is a local installer cache and is not part of the public repository.
+
+Check the installed version:
+
+```powershell
+.\utp-verify\target\release\utp-verify.exe --version
 ```
 
 ---
@@ -393,6 +429,8 @@ python synth.py solidity --file contracts\Token.sol --func transfer \
 ```
 
 ---
+
+## Semantic spec diff
 
 Detect semantic breaking changes between two versions of a spec:
 
@@ -589,3 +627,34 @@ verification via the `synth.py` pipeline:
 Results appear in the **Problems** panel under source `utp-verify-src`.
 Run `UTP: Repair current file` (requires a matching watch entry) to trigger
 the LLM repair loop directly from the editor.
+
+---
+
+## Examples
+
+The `examples/` directory is included in this repository. It contains sample source files and JSON specs used by the commands above.
+
+| File | Purpose |
+|---|---|
+| `examples/banking.py` | Sample transfer / discount functions |
+| `examples/banking.sol` | Sample Solidity transfer function |
+| `examples/transfer_req_spec.json` | Requirement spec for transfer |
+| `examples/transfer_impl_correct.json` | Correct implementation spec |
+| `examples/transfer_impl_buggy.json` | Buggy implementation spec |
+| `examples/order_flow_correct.json` | State-machine example |
+| `examples/prob_test.json` | Probabilistic verification example |
+| `examples/solidity_erc20_transfer.json` | ERC-20 transfer template |
+
+Run a ready-made spec:
+
+```powershell
+utp-verify check --spec examples\transfer_req_spec.json
+utp-verify machine --spec examples\order_flow_correct.json
+```
+
+---
+
+## License
+
+This project is released under the [Business Source License 1.1](LICENSE).
+Personal, academic, and non-commercial open-source use is allowed if attribution to Dr. Yizhong Zhang is retained. Commercial use requires written permission from the author.

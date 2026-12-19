@@ -1,0 +1,11 @@
+{
+  "type": "probabilistic",
+  "name": "probabilistic_bound",
+  "params": [{"name": "x", "ty": "Int"}],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre": {"Cmp": {"lhs": {"Var": "x"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+  "post_certain": {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": -100}}},
+  "post_probable": {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+  "threshold": 0.8,
+  "outcomes": 5
+}

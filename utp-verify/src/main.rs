@@ -15,6 +15,7 @@ use report::Report;
 
 #[derive(Parser)]
 #[command(name = "utp-verify")]
+#[command(version)]
 #[command(about = "UTP-based refinement verifier for AI-generated code")]
 struct Cli {
     #[command(subcommand)]
@@ -566,8 +567,8 @@ fn run_batch(
             "version": "2.1.0",
             "runs": [{"tool": {"driver": {
                 "name": "utp-verify",
-                "informationUri": "https://github.com/",
-                "version": "0.1.0",
+                "informationUri": "https://github.com/yizhongzhang-cyber/UTP",
+                "version": env!("CARGO_PKG_VERSION"),
                 "rules": [
                     {"id": "UTP001", "shortDescription": {"text": "design property violated"}},
                     {"id": "UTP002", "shortDescription": {"text": "state machine property violated"}},

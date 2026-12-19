@@ -1,0 +1,32 @@
+{
+  "name": "buggy_payment_to_account",
+  "producer": {
+    "name": "buggy_payment_service",
+    "params": [
+      { "name": "amount",  "ty": "Int" },
+      { "name": "balance", "ty": "Int" }
+    ],
+    "returns": [
+      { "name": "new_balance", "ty": "Int" }
+    ],
+    "pre": "True",
+    "post": {
+      "Cmp": { "lhs": { "PrimedVar": "new_balance" }, "op": "Eq",
+               "rhs": { "Sub": [ { "Var": "balance" }, { "Var": "amount" } ] } }
+    },
+    "invariants": []
+  },
+  "consumer": {
+    "name": "account_service",
+    "params": [
+      { "name": "new_balance", "ty": "Int" }
+    ],
+    "returns": [],
+    "pre": {
+      "Cmp": { "lhs": { "Var": "new_balance" }, "op": "Ge", "rhs": { "IntLit": 0 } }
+    },
+    "post": "True",
+    "invariants": []
+  },
+  "interface_vars": ["new_balance"]
+}

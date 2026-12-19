@@ -1,0 +1,90 @@
+{
+  "name": "erc20_transfer",
+  "params": [
+    {"name": "balances",  "ty": {"MapT": {"key": "Int", "val": "Int"}}},
+    {"name": "from_addr", "ty": "Int"},
+    {"name": "to_addr",   "ty": "Int"},
+    {"name": "amount",    "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "balances_out", "ty": {"MapT": {"key": "Int", "val": "Int"}}},
+    {"name": "success",      "ty": "Bool"}
+  ],
+  "pre": {
+    "And": [
+      {
+        "Cmp": {
+          "lhs": {"MapGet": {"map": {"Var": "balances"}, "key": {"Var": "from_addr"}}},
+          "op": "Ge",
+          "rhs": {"Var": "amount"}
+        }
+      },
+      {"Cmp": {"lhs": {"Var": "amount"},    "op": "Gt", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "from_addr"}, "op": "Ne", "rhs": {"Var": "to_addr"}}},
+      {
+        "MapForAll": {
+          "map": {"Var": "balances"},
+          "key_var": "pre_k",
+          "sentinel": {"IntLit": 0},
+          "body": {
+            "Cmp": {
+              "lhs": {"MapGet": {"map": {"Var": "balances"}, "key": {"Var": "pre_k"}}},
+              "op": "Ge",
+              "rhs": {"IntLit": 0}
+            }
+          }
+        }
+      }
+    ]
+  },
+  "post": {
+    "And": [
+      {
+        "Cmp": {
+          "lhs": {"PrimedVar": "balances_out"},
+          "op": "Eq",
+          "rhs": {
+            "MapSet": {
+              "map": {
+                "MapSet": {
+                  "map": {"Var": "balances"},
+                  "key": {"Var": "from_addr"},
+                  "val": {
+                    "Sub": [
+                      {"MapGet": {"map": {"Var": "balances"}, "key": {"Var": "from_addr"}}},
+                      {"Var": "amount"}
+                    ]
+                  }
+                }
+              },
+              "key": {"Var": "to_addr"},
+              "val": {
+                "Add": [
+                  {"MapGet": {"map": {"Var": "balances"}, "key": {"Var": "to_addr"}}},
+                  {"Var": "amount"}
+                ]
+              }
+            }
+          }
+        }
+      },
+      {"Cmp": {"lhs": {"PrimedVar": "success"}, "op": "Eq", "rhs": {"BoolLit": true}}}
+    ]
+  },
+  "invariants": [
+    {
+      "MapForAll": {
+        "map": {"PrimedVar": "balances_out"},
+        "key_var": "out_k",
+        "sentinel": {"IntLit": 0},
+        "body": {
+          "Cmp": {
+            "lhs": {"MapGet": {"map": {"PrimedVar": "balances_out"}, "key": {"Var": "out_k"}}},
+            "op": "Ge",
+            "rhs": {"IntLit": 0}
+          }
+        }
+      }
+    }
+  ]
+}

@@ -208,8 +208,8 @@ impl Report {
             "version": "2.1.0",
             "runs": [{"tool": {"driver": {
                 "name": "utp-verify",
-                "informationUri": "https://github.com/",
-                "version": "0.1.0",
+                "informationUri": "https://github.com/yizhongzhang-cyber/UTP",
+                "version": env!("CARGO_PKG_VERSION"),
                 "rules": [{"id": rule_id, "shortDescription": {"text": rule_desc}}],
             }}, "results": results}],
         }).to_string()

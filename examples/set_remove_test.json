@@ -1,0 +1,41 @@
+{
+  "name": "set_remove_test",
+  "params": [
+    {"name": "s", "ty": {"SetT": {"elem": "Int"}}},
+    {"name": "e", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "s2", "ty": {"SetT": {"elem": "Int"}}}
+  ],
+  "pre": {
+    "SetContains": {
+      "set": {"Var": "s"},
+      "elem": {"Var": "e"}
+    }
+  },
+  "post": {
+    "And": [
+      {
+        "Cmp": {
+          "lhs": {"PrimedVar": "s2"},
+          "op": "Eq",
+          "rhs": {
+            "SetRemove": {
+              "set": {"Var": "s"},
+              "elem": {"Var": "e"}
+            }
+          }
+        }
+      },
+      {
+        "Not": {
+          "SetContains": {
+            "set": {"PrimedVar": "s2"},
+            "elem": {"Var": "e"}
+          }
+        }
+      }
+    ]
+  },
+  "invariants": []
+}

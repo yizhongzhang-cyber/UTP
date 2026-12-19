@@ -1,0 +1,34 @@
+{
+  "name": "solidity_uint32_add",
+  "params": [
+    {"name": "a", "ty": "Int"},
+    {"name": "b", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "result", "ty": "Int"}
+  ],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "a"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "b"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+      {
+        "Cmp": {
+          "lhs": {"Add": [{"Var": "a"}, {"Var": "b"}]},
+          "op": "Le",
+          "rhs": {"IntLit": 4294967295}
+        }
+      }
+    ]
+  },
+  "post": {
+    "Cmp": {
+      "lhs": {"PrimedVar": "result"},
+      "op": "Eq",
+      "rhs": {"Add": [{"Var": "a"}, {"Var": "b"}]}
+    }
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Le", "rhs": {"IntLit": 4294967295}}}
+  ]
+}

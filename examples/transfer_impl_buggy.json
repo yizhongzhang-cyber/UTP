@@ -1,0 +1,22 @@
+{
+  "name": "transfer_buggy_impl",
+  "params": [
+    { "name": "from_balance", "ty": "Int" },
+    { "name": "to_balance",   "ty": "Int" },
+    { "name": "amount",       "ty": "Int" }
+  ],
+  "returns": [
+    { "name": "new_from", "ty": "Int" },
+    { "name": "new_to",   "ty": "Int" }
+  ],
+  "pre": "True",
+  "post": {
+    "And": [
+      { "Cmp": { "lhs": { "PrimedVar": "new_from" }, "op": "Eq",
+                 "rhs": { "Sub": [ { "Var": "from_balance" }, { "Var": "amount" } ] } } },
+      { "Cmp": { "lhs": { "PrimedVar": "new_to" }, "op": "Eq",
+                 "rhs": { "Add": [ { "Var": "to_balance" }, { "Var": "amount" } ] } } }
+    ]
+  },
+  "invariants": []
+}

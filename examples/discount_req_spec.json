@@ -1,0 +1,110 @@
+{
+  "name": "apply_discount",
+  "params": [
+    {
+      "name": "price",
+      "ty": "Int"
+    },
+    {
+      "name": "discount_pct",
+      "ty": "Int"
+    }
+  ],
+  "returns": [
+    {
+      "name": "result",
+      "ty": "Int"
+    }
+  ],
+  "pre": {
+    "And": [
+      {
+        "Cmp": {
+          "lhs": {
+            "Var": "discount_pct"
+          },
+          "op": "Ge",
+          "rhs": {
+            "IntLit": 0
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "Var": "discount_pct"
+          },
+          "op": "Le",
+          "rhs": {
+            "IntLit": 100
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "Var": "price"
+          },
+          "op": "Ge",
+          "rhs": {
+            "IntLit": 0
+          }
+        }
+      }
+    ]
+  },
+  "post": {
+    "And": [
+      {
+        "Cmp": {
+          "lhs": {
+            "PrimedVar": "result"
+          },
+          "op": "Ge",
+          "rhs": {
+            "IntLit": 0
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "PrimedVar": "result"
+          },
+          "op": "Le",
+          "rhs": {
+            "Var": "price"
+          }
+        }
+      }
+    ]
+  },
+  "invariants": [
+    {
+      "And": [
+        {
+          "Cmp": {
+            "lhs": {
+              "PrimedVar": "result"
+            },
+            "op": "Ge",
+            "rhs": {
+              "IntLit": 0
+            }
+          }
+        },
+        {
+          "Cmp": {
+            "lhs": {
+              "PrimedVar": "result"
+            },
+            "op": "Le",
+            "rhs": {
+              "Var": "price"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

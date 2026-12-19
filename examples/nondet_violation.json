@@ -1,0 +1,24 @@
+{
+  "name": "scheduler_unsafe",
+  "params": [
+    {"name": "q1", "ty": "Int"},
+    {"name": "q2", "ty": "Int"}
+  ],
+  "returns": [{"name": "task", "ty": "Int"}],
+  "nondet": ["task"],
+  "pre": {
+    "Or": [
+      {"Cmp": {"lhs": {"Var": "q1"}, "op": "Gt", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "q2"}, "op": "Gt", "rhs": {"IntLit": 0}}}
+    ]
+  },
+  "post": {
+    "Or": [
+      {"Cmp": {"lhs": {"PrimedVar": "task"}, "op": "Eq", "rhs": {"Var": "q1"}}},
+      {"Cmp": {"lhs": {"PrimedVar": "task"}, "op": "Eq", "rhs": {"Var": "q2"}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "task"}, "op": "Gt", "rhs": {"IntLit": 0}}}
+  ]
+}

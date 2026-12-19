@@ -1,0 +1,20 @@
+{
+  "name": "float_floor_ops",
+  "params": [
+    {"name": "x", "ty": "Float"}
+  ],
+  "returns": [
+    {"name": "r", "ty": "Float"}
+  ],
+  "pre": {
+    "Cmp": {"lhs": {"Var": "x"}, "op": "Ge", "rhs": {"FloatLit": 0.0}}
+  },
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "r"}, "op": "Ge", "rhs": {"Floor": {"Var": "x"}}}},
+      {"Cmp": {"lhs": {"PrimedVar": "r"}, "op": "Le", "rhs": {"Ceil": {"Var": "x"}}}},
+      {"Cmp": {"lhs": {"PrimedVar": "r"}, "op": "Eq", "rhs": {"Abs": {"Var": "x"}}}}
+    ]
+  },
+  "invariants": []
+}

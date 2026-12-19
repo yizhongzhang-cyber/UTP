@@ -1,0 +1,32 @@
+{
+  "name": "transfer",
+  "params": [
+    { "name": "from_balance", "ty": "Int" },
+    { "name": "to_balance",   "ty": "Int" },
+    { "name": "amount",       "ty": "Int" }
+  ],
+  "returns": [
+    { "name": "from_balance", "ty": "Int" },
+    { "name": "to_balance",   "ty": "Int" }
+  ],
+  "pre": {
+    "And": [
+      { "Cmp": { "lhs": { "Var": "from_balance" }, "op": "Ge", "rhs": { "Var": "amount" } } },
+      { "Cmp": { "lhs": { "Var": "amount" },       "op": "Gt", "rhs": { "IntLit": 0 } } },
+      { "Cmp": { "lhs": { "Var": "to_balance" },   "op": "Ge", "rhs": { "IntLit": 0 } } },
+      { "Cmp": { "lhs": { "Var": "from_balance" }, "op": "Ge", "rhs": { "IntLit": 0 } } }
+    ]
+  },
+  "post": {
+    "And": [
+      { "Cmp": { "lhs": { "PrimedVar": "from_balance" }, "op": "Eq",
+                 "rhs": { "Sub": [ { "Var": "from_balance" }, { "Var": "amount" } ] } } },
+      { "Cmp": { "lhs": { "PrimedVar": "to_balance" }, "op": "Eq",
+                 "rhs": { "Add": [ { "Var": "to_balance" }, { "Var": "amount" } ] } } }
+    ]
+  },
+  "invariants": [
+    { "Cmp": { "lhs": { "PrimedVar": "from_balance" }, "op": "Ge", "rhs": { "IntLit": 0 } } },
+    { "Cmp": { "lhs": { "PrimedVar": "to_balance" },   "op": "Ge", "rhs": { "IntLit": 0 } } }
+  ]
+}

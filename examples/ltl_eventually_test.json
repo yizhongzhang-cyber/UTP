@@ -1,0 +1,35 @@
+{
+  "name": "ltl_eventually",
+  "states": ["running", "done"],
+  "initial": "running",
+  "transitions": [
+    { "label": "tick", "from": "running", "to": "running",
+      "guard": {"Cmp": {"lhs": {"Var": "counter"}, "op": "Lt", "rhs": {"IntLit": 5}}},
+      "update": [
+        {"Cmp": {"lhs": {"PrimedVar": "counter"}, "op": "Eq", "rhs": {"Add": [{"Var": "counter"}, {"IntLit": 1}]}}},
+        {"Cmp": {"lhs": {"PrimedVar": "flag"}, "op": "Eq", "rhs": {"IntLit": 0}}}
+      ] },
+    { "label": "finish", "from": "running", "to": "done",
+      "guard": {"Cmp": {"lhs": {"Var": "counter"}, "op": "Ge", "rhs": {"IntLit": 5}}},
+      "update": [
+        {"Cmp": {"lhs": {"PrimedVar": "flag"}, "op": "Eq", "rhs": {"IntLit": 1}}}
+      ] }
+  ],
+  "forbidden": [],
+  "reachable": [],
+  "vars": [
+    {"name": "counter", "ty": "Int"},
+    {"name": "flag", "ty": "Int"}
+  ],
+  "invariants": [],
+  "ltl": [
+    {
+      "label": "reaches_flag",
+      "formula": {
+        "Eventually": {
+          "Cmp": {"lhs": {"Var": "flag"}, "op": "Eq", "rhs": {"IntLit": 1}}
+        }
+      }
+    }
+  ]
+}

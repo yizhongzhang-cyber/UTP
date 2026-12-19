@@ -1,0 +1,24 @@
+{
+  "name": "set_exists_test",
+  "params": [
+    {"name": "active", "ty": {"SetT": {"elem": "Int"}}},
+    {"name": "uid",    "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "any_active", "ty": "Bool"}
+  ],
+  "pre": {
+    "SetContains": {
+      "set": {"Var": "active"},
+      "elem": {"Var": "uid"}
+    }
+  },
+  "post": {
+    "Cmp": {
+      "lhs": {"PrimedVar": "any_active"},
+      "op": "Eq",
+      "rhs": {"BoolLit": true}
+    }
+  },
+  "invariants": []
+}

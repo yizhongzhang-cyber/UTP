@@ -1,0 +1,30 @@
+{
+  "name": "quota_check",
+  "params": [
+    {"name": "limit_map", "ty": {"MapT": {"key": "Int", "val": "Int"}}},
+    {"name": "user_id", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "new_limit", "ty": "Int"}
+  ],
+  "pre": {
+    "Cmp": {
+      "lhs": {"MapGet": {"map": {"Var": "limit_map"}, "key": {"Var": "user_id"}}},
+      "op": "Gt",
+      "rhs": {"IntLit": 0}
+    }
+  },
+  "post": {
+    "Cmp": {
+      "lhs": {"PrimedVar": "new_limit"},
+      "op": "Eq",
+      "rhs": {
+        "Sub": [
+          {"MapGet": {"map": {"Var": "limit_map"}, "key": {"Var": "user_id"}}},
+          {"IntLit": 1}
+        ]
+      }
+    }
+  },
+  "invariants": []
+}

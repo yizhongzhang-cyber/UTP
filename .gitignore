@@ -1,9 +1,6 @@
 # Research folder — private; not part of the public release
 research/
 
-# Sample specs and sources — kept local, not uploaded
-examples/
-
 # LLM + tool configuration (contains API key — never commit)
 .utp-config.json
 # Legacy key file (never commit)

@@ -1,0 +1,26 @@
+{
+  "name": "set_exists_fail",
+  "params": [
+    {"name": "s", "ty": {"SetT": {"elem": "Int"}}}
+  ],
+  "returns": [],
+  "pre": {
+    "SetEmpty": {"set": {"Var": "s"}}
+  },
+  "post": "True",
+  "invariants": [
+    {
+      "SetExists": {
+        "set": {"Var": "s"},
+        "elem_var": "kk",
+        "body": {
+          "Cmp": {
+            "lhs": {"Var": "kk"},
+            "op": "Gt",
+            "rhs": {"IntLit": 0}
+          }
+        }
+      }
+    }
+  ]
+}

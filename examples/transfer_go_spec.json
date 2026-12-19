@@ -1,0 +1,164 @@
+{
+  "name": "Transfer",
+  "params": [
+    {
+      "name": "fromBalance",
+      "ty": "Int"
+    },
+    {
+      "name": "toBalance",
+      "ty": "Int"
+    },
+    {
+      "name": "amount",
+      "ty": "Int"
+    }
+  ],
+  "returns": [
+    {
+      "name": "fromBalance",
+      "ty": "Int"
+    },
+    {
+      "name": "toBalance",
+      "ty": "Int"
+    }
+  ],
+  "pre": {
+    "And": [
+      {
+        "Cmp": {
+          "lhs": {
+            "Var": "fromBalance"
+          },
+          "op": "Ge",
+          "rhs": {
+            "IntLit": 0
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "Var": "toBalance"
+          },
+          "op": "Ge",
+          "rhs": {
+            "IntLit": 0
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "Var": "amount"
+          },
+          "op": "Ge",
+          "rhs": {
+            "IntLit": 0
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "Var": "fromBalance"
+          },
+          "op": "Ge",
+          "rhs": {
+            "Var": "amount"
+          }
+        }
+      }
+    ]
+  },
+  "post": {
+    "And": [
+      {
+        "Cmp": {
+          "lhs": {
+            "PrimedVar": "fromBalance"
+          },
+          "op": "Eq",
+          "rhs": {
+            "Sub": [
+              {
+                "Var": "fromBalance"
+              },
+              {
+                "Var": "amount"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "PrimedVar": "toBalance"
+          },
+          "op": "Eq",
+          "rhs": {
+            "Add": [
+              {
+                "Var": "toBalance"
+              },
+              {
+                "Var": "amount"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "invariants": [
+    {
+      "Cmp": {
+        "lhs": {
+          "Add": [
+            {
+              "PrimedVar": "fromBalance"
+            },
+            {
+              "PrimedVar": "toBalance"
+            }
+          ]
+        },
+        "op": "Eq",
+        "rhs": {
+          "Add": [
+            {
+              "Var": "fromBalance"
+            },
+            {
+              "Var": "toBalance"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "Cmp": {
+        "lhs": {
+          "PrimedVar": "fromBalance"
+        },
+        "op": "Ge",
+        "rhs": {
+          "IntLit": 0
+        }
+      }
+    },
+    {
+      "Cmp": {
+        "lhs": {
+          "PrimedVar": "toBalance"
+        },
+        "op": "Ge",
+        "rhs": {
+          "IntLit": 0
+        }
+      }
+    }
+  ]
+}

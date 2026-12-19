@@ -1,0 +1,13 @@
+{
+  "name": "impossible",
+  "params": [{"name": "x", "ty": "Int"}],
+  "returns": [{"name": "r", "ty": "Int"}],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "x"}, "op": "Gt", "rhs": {"IntLit": 5}}},
+      {"Cmp": {"lhs": {"Var": "x"}, "op": "Lt", "rhs": {"IntLit": 3}}}
+    ]
+  },
+  "post": {"Cmp": {"lhs": {"PrimedVar": "r"}, "op": "Eq", "rhs": {"IntLit": 1}}},
+  "invariants": []
+}

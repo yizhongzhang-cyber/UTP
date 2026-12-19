@@ -1,0 +1,40 @@
+{
+  "name": "map_empty_test",
+  "params": [
+    {"name": "m", "ty": {"MapT": {"key": "Int", "val": "Int"}}},
+    {"name": "k", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "m2", "ty": {"MapT": {"key": "Int", "val": "Int"}}}
+  ],
+  "pre": {
+    "MapEmpty": {
+      "map": {"Var": "m"},
+      "sentinel": {"IntLit": 0}
+    }
+  },
+  "post": {
+    "And": [
+      {
+        "Cmp": {
+          "lhs": {"PrimedVar": "m2"},
+          "op": "Eq",
+          "rhs": {
+            "MapSet": {
+              "map": {"Var": "m"},
+              "key": {"Var": "k"},
+              "val": {"IntLit": 7}
+            }
+          }
+        }
+      },
+      {
+        "MapEmpty": {
+          "map": {"Var": "m"},
+          "sentinel": {"IntLit": 0}
+        }
+      }
+    ]
+  },
+  "invariants": []
+}

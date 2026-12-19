@@ -1,0 +1,32 @@
+{
+  "name": "float_discount",
+  "params": [
+    {"name": "price", "ty": "Float"},
+    {"name": "rate",  "ty": "Float"}
+  ],
+  "returns": [
+    {"name": "result", "ty": "Float"}
+  ],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "price"}, "op": "Gt",  "rhs": {"FloatLit": 0.0}}},
+      {"Cmp": {"lhs": {"Var": "rate"},  "op": "Ge",  "rhs": {"FloatLit": 0.0}}},
+      {"Cmp": {"lhs": {"Var": "rate"},  "op": "Le",  "rhs": {"FloatLit": 1.0}}}
+    ]
+  },
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"FloatLit": 0.0}}},
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Le", "rhs": {"Var": "price"}}},
+      {"Cmp": {
+        "lhs": {"PrimedVar": "result"},
+        "op": "Eq",
+        "rhs": {"Sub": [
+          {"Var": "price"},
+          {"Mul": [{"Var": "price"}, {"Var": "rate"}]}
+        ]}
+      }}
+    ]
+  },
+  "invariants": []
+}

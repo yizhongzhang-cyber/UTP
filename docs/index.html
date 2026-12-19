@@ -1,4 +1,10 @@
-<title>UTP Verify</title>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UTP Verify 0.2.0</title>
+<meta name="description" content="UTP Verify project homepage. Formal verification tool for AI-generated code using Unifying Theories of Programming.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="claude:search" content="UTP Verify project homepage. Formal verification tool for AI-generated code using Unifying Theories of Programming. Features bilingual Chinese-English toggle, interactive quick-start tutorial, benchmark results, and architecture overview. Tool by He Jifeng UTP theory.">
 
@@ -296,21 +302,24 @@ footer{
 .footer-links a:hover{color:var(--accent)}
 
 /* ── LANG SWITCH ── */
-[data-en],[data-zh]{display:none}
-body.lang-en [data-en]{display:initial}
+[data-zh]{display:none}
+[data-en]{display:initial}
+body.lang-zh [data-en]{display:none}
 body.lang-zh [data-zh]{display:initial}
-.block-en,.block-zh{display:none}
-body.lang-en .block-en{display:block}
+.block-zh,.flex-zh{display:none}
+.block-en{display:block}
+.flex-en{display:flex}
+body.lang-zh .block-en,body.lang-zh .flex-en{display:none}
 body.lang-zh .block-zh{display:block}
-.flex-en,.flex-zh{display:none}
-body.lang-en .flex-en{display:flex}
 body.lang-zh .flex-zh{display:flex}
 </style>
+</head>
+<body class="lang-en">
 
 <!-- NAV -->
 <nav>
   <div class="nav-inner">
-    <a class="nav-logo" href="#"><span class="nav-logo-dot"></span>UTP Verify</a>
+    <a class="nav-logo" href="#"><span class="nav-logo-dot"></span>UTP Verify <span style="font-weight:500;color:var(--fg2);font-size:.8rem">0.2.0</span></a>
     <div class="nav-links">
       <a href="#install"><span data-en>Install</span><span data-zh>安装</span></a>
       <a href="#features"><span data-en>Features</span><span data-zh>功能</span></a>
@@ -321,7 +330,7 @@ body.lang-zh .flex-zh{display:flex}
       <a href="#theory"><span data-en>Theory</span><span data-zh>理论</span></a>
       <button class="lang-toggle" id="langBtn">中文</button>
       <button class="theme-toggle" id="themeBtn" aria-label="Toggle theme">☀</button>
-      <a class="nav-btn" href="https://github.com/utp-verify/utp-verify" target="_blank">GitHub</a>
+      <a class="nav-btn" href="https://github.com/yizhongzhang-cyber/UTP" target="_blank">GitHub</a>
     </div>
   </div>
 </nav>
@@ -406,8 +415,8 @@ python synth.py repair <span class="str">--file</span> bad.py \
     <div class="qs-pane active" id="instab-windows">
       <div class="qs-block">
         <pre><span class="cm2"># Step 1 — Clone</span>
-git clone https://github.com/utp-verify/utp-verify
-cd utp-verify
+git clone https://github.com/yizhongzhang-cyber/UTP
+cd UTP
 
 <span class="cm2"># Step 2 — One-click setup (Rust + Z3 + build + smoke test)</span>
 .\setup.ps1
@@ -432,8 +441,8 @@ python run.py --file examples\banking.py <span class="str">\</span>
     <div class="qs-pane" id="instab-unix">
       <div class="qs-block">
         <pre><span class="cm2"># Step 1 — Clone</span>
-git clone https://github.com/utp-verify/utp-verify
-cd utp-verify
+git clone https://github.com/yizhongzhang-cyber/UTP
+cd UTP
 
 <span class="cm2"># Step 2 — One-click setup</span>
 bash setup.sh
@@ -637,8 +646,8 @@ python run.py --file examples/banking.py \
     <div class="qs-pane active" id="tab-install">
       <div class="qs-block">
         <pre><span class="cm2"># Clone and build</span>
-git clone https://github.com/utp-verify/utp-verify
-cd utp-verify
+git clone https://github.com/yizhongzhang-cyber/UTP
+cd UTP
 .\setup.ps1          <span class="cm2"># installs Rust, Z3, sets UTP_Z3</span>
 
 <span class="cm2"># Add your LLM key</span>
@@ -903,9 +912,9 @@ codex --tools codex-tools.json \
 <footer>
   <div class="footer-inner" style="flex-direction:column;align-items:flex-start;gap:1rem">
     <div style="display:flex;justify-content:space-between;width:100%;flex-wrap:wrap;gap:.8rem;align-items:center">
-      <span style="font-weight:600;color:var(--fg)">UTP Verify</span>
+      <span style="font-weight:600;color:var(--fg)">UTP Verify 0.2.0</span>
       <div class="footer-links">
-        <a href="https://github.com/utp-verify/utp-verify" target="_blank">GitHub</a>
+        <a href="https://github.com/yizhongzhang-cyber/UTP" target="_blank">GitHub</a>
         <a href="#theory"><span data-en>Theory</span><span data-zh>理论</span></a>
         <a href="#benchmark"><span data-en>Benchmark</span><span data-zh>基准</span></a>
         <a href="#integrations"><span data-en>Integrations</span><span data-zh>集成</span></a>
@@ -979,3 +988,5 @@ document.getElementById('ideTabs').addEventListener('click', e => {
 // Init: set dark theme explicitly since default is dark
 document.documentElement.setAttribute('data-theme', 'dark');
 </script>
+</body>
+</html>

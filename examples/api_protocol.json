@@ -1,0 +1,47 @@
+{
+  "name": "payment_to_fulfilment",
+  "producer": {
+    "name": "payment_service",
+    "params": [
+      {"name": "order_id",  "ty": "Int"},
+      {"name": "amount",    "ty": "Int"}
+    ],
+    "returns": [
+      {"name": "order_id",  "ty": "Int"},
+      {"name": "status",    "ty": "Int"}
+    ],
+    "pre": {
+      "And": [
+        {"Cmp": {"lhs": {"Var": "amount"},   "op": "Gt", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "order_id"}, "op": "Gt", "rhs": {"IntLit": 0}}}
+      ]
+    },
+    "post": {
+      "And": [
+        {"Cmp": {"lhs": {"PrimedVar": "order_id"}, "op": "Eq",  "rhs": {"Var": "order_id"}}},
+        {"Cmp": {"lhs": {"PrimedVar": "status"},   "op": "Ge",  "rhs": {"IntLit": 1}}},
+        {"Cmp": {"lhs": {"PrimedVar": "status"},   "op": "Le",  "rhs": {"IntLit": 3}}}
+      ]
+    },
+    "invariants": []
+  },
+  "consumer": {
+    "name": "fulfilment_service",
+    "params": [
+      {"name": "order_id",  "ty": "Int"},
+      {"name": "status",    "ty": "Int"}
+    ],
+    "returns": [
+      {"name": "shipped",   "ty": "Bool"}
+    ],
+    "pre": {
+      "And": [
+        {"Cmp": {"lhs": {"Var": "order_id"}, "op": "Gt", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "status"},   "op": "Ge", "rhs": {"IntLit": 1}}}
+      ]
+    },
+    "post": "True",
+    "invariants": []
+  },
+  "interface_vars": ["order_id", "status"]
+}
