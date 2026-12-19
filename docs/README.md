@@ -4,7 +4,7 @@
 
 UTP Verify 是面向 AI 生成代码的形式化验证工具。给定函数和自然语言需求，它会证明代码是否满足该需求；若不满足，则给出具体反例。
 
-- 项目主页（HTML）：发布后可通过 GitHub Pages 打开 `docs/index.html`
+- 项目网站：https://yizhongzhang-cyber.github.io/UTP/
 - 仓库首页说明：[README.md](../README.md)
 - 源码仓库：https://github.com/yizhongzhang-cyber/UTP
 
@@ -83,7 +83,8 @@ Python、TypeScript / JavaScript、Go、Java / Kotlin、C#、C / C++、Verilog /
 | [README.md](../README.md) | 仓库首页 Markdown 说明 |
 | [index.html](index.html) | 项目介绍网页 |
 | [../bench/README.md](../bench/README.md) | 基准测试说明 |
-| [../LICENSE](../LICENSE) | 许可证 |
+| [../LICENSE](../LICENSE) | AGPL-3.0 许可证 |
+| [../NOTICE](../NOTICE) | 版权与双协议说明 |
 
 ---
 

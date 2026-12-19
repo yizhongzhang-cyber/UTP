@@ -6,10 +6,11 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 
 **Why it exists**: vibe-coding tools generate code faster than humans can review it. Tests sample; this tool proves — for all inputs.
 
+- Website: https://yizhongzhang-cyber.github.io/UTP/
 - Repository: https://github.com/yizhongzhang-cyber/UTP
 - Documentation: [docs/README.md](docs/README.md)
 - Project page: [docs/index.html](docs/index.html)
-- License: AGPL-3.0 (dual-licensed; commercial license available) — see [LICENSE](LICENSE)
+- License: [AGPL-3.0](LICENSE) (dual-licensed; commercial license available)
 
 ## Contents
 
@@ -656,7 +657,7 @@ utp-verify machine --spec examples\order_flow_correct.json
 
 ## License
 
-UTP Verify is dual-licensed:
+UTP Verify is dual-licensed. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 - **AGPL-3.0** (default, [LICENSE](LICENSE)) — free software, OSI-approved.
   You may use, study, modify, and redistribute it freely. If you build a
