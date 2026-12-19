@@ -293,7 +293,7 @@ code {
         </div>
         <div class="lean-block">
           <div class="lean-label">Lean 4 方向</div>
-          <p>用 <code>WellFoundedRelation</code> + <code>termination_by</code> 机制，把终止度量作为 <code>Design</code> 的附加字段，然后证明<strong>"带度量的精化"蕴含"不带度量的精化"</strong>。这样可以证明：你的工具目前的精化检查在终止程序上是健全的，而对可能不终止的程序会有误报。</p>
+          <p>用 <code>WellFoundedRelation</code> + <code>termination_by</code> 机制，把终止度量作为 <code>Design</code> 的附加字段，然后证明<strong>"带度量的精化"蕴含"不带度量的精化"</strong>。<strong>2026-12-19 落地：</strong><code>lean/termination_cert.lean</code> 完成了此方向的 Lean 4 移植——定义了 <code>Reach0 f n</code>（归纳终止见证），证明了 <code>measure_terminates</code>（度量严格递减 ⇒ 对所有初始值可到达 0），给出 <code>refine_total_sound</code>（部分精化义务 + 存在性证据 ⇒ 规格全正确结论），并机器核查了 <code>obligations_do_not_imply_total</code>——用发散反模型（<code>implDiverges</code>，后置恒为 False）证明：不带终止证据时工具的两条义务可被满足而全正确性仍失败，即当前工具在不终止程序上的健全性缺口是具体且可检验的。<code>termination_boundary</code> 汇总定理统一了这三个结论。EXIT 0。</p>
         </div>
       </div>
     </article>
@@ -414,9 +414,9 @@ code {
       <tbody>
         <tr>
           <td>终止性 / 全正确性</td>
-          <td><span class="dot dot-partial"></span>部分有理论，无自动化</td>
+          <td><span class="dot dot-partial"></span>Lean 移植已落地；发散反模型机器核查</td>
           <td>有限支持（well-founded int）</td>
-          <td>当前工具有健全性缺口</td>
+          <td><code>termination_cert.lean</code>：Reach0 见证 + 健全性缺口定理</td>
         </tr>
         <tr>
           <td>高阶程序</td>

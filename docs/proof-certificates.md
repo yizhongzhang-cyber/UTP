@@ -207,3 +207,6 @@ Rust→Lean）各自证明同一命题，双向不一致时结果即为可疑—
 | 2026-12-18 | `lean bitwise_cert.lean`（含 `Int.ofNat(Nat.land …)` 编码，`simp_all;omega` 路径） | ✅ EXIT 0 |
 | 2026-12-18 | **阶段三 c：CSP R1–R3 健康性条件 Lean 移植** | |
 | 2026-12-18 | `lean/csp_r1_r3.lean` 生成：R1/R2/R3min 定义；通用进程与有界长度进程的健全性实例；`CSPHealthy` 结构体；工具可靠性边界定理 `tool_soundness_boundary`；文档化 R2 可达性缺口（开放研究项） | ✅ EXIT 0 |
+| 2026-12-19 | **阶段三 d：终止性 / 全正确性 Lean 移植（开放问题 01）** | |
+| 2026-12-19 | `lean/termination_cert.lean` 生成：`Reach0` 归纳见证 + `measure_terminates`（强归纳，度量严格递减 ⇒ 到达 0）；`refine_total_sound`（部分精化义务 + 实现存在性证据 ⇒ 规格全正确结论）；`obligations_do_not_imply_total`（无终止证据时义务可被发散反模型满足——工具健全性缺口机器核查）；`termination_by`/结构递归机制演示；`termination_boundary` 汇总定理 | ✅ EXIT 0（Lean 4.36.0 核心，无 Mathlib） |
+| 2026-12-19 | Mathlib4 依赖安装启动（lakefile 增依赖 + `lake update` + `lake exe cache get`，后台执行） | ⏳ 进行中 |
