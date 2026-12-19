@@ -1,0 +1,47 @@
+{
+  "name": "data_pipeline",
+  "producer": {
+    "name": "extractor",
+    "params": [
+      {"name": "source_id",  "ty": "Int"},
+      {"name": "batch_size", "ty": "Int"}
+    ],
+    "returns": [
+      {"name": "source_id", "ty": "Int"},
+      {"name": "records",   "ty": "Int"}
+    ],
+    "pre": {
+      "And": [
+        {"Cmp": {"lhs": {"Var": "source_id"},  "op": "Gt", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "batch_size"}, "op": "Gt", "rhs": {"IntLit": 0}}}
+      ]
+    },
+    "post": {
+      "And": [
+        {"Cmp": {"lhs": {"PrimedVar": "source_id"}, "op": "Eq",  "rhs": {"Var": "source_id"}}},
+        {"Cmp": {"lhs": {"PrimedVar": "records"},   "op": "Ge",  "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"PrimedVar": "records"},   "op": "Le",  "rhs": {"Var": "batch_size"}}}
+      ]
+    },
+    "invariants": []
+  },
+  "consumer": {
+    "name": "loader",
+    "params": [
+      {"name": "source_id", "ty": "Int"},
+      {"name": "records",   "ty": "Int"}
+    ],
+    "returns": [
+      {"name": "loaded", "ty": "Int"}
+    ],
+    "pre": {
+      "And": [
+        {"Cmp": {"lhs": {"Var": "source_id"}, "op": "Gt", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "records"},   "op": "Ge", "rhs": {"IntLit": 0}}}
+      ]
+    },
+    "post": "True",
+    "invariants": []
+  },
+  "interface_vars": ["source_id", "records"]
+}

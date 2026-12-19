@@ -1,0 +1,53 @@
+{
+  "name": "readers_writers",
+  "components": [
+    {
+      "name": "reader_A",
+      "machine": {
+        "name": "reader_A",
+        "states": ["idle", "reading"],
+        "initial": "idle",
+        "transitions": [
+          {"label": "start_read", "from": "idle",    "to": "reading",
+           "guard": {"Cmp": {"lhs": {"Var": "writers"}, "op": "Eq", "rhs": {"IntLit": 0}}},
+           "update": [{"Cmp": {"lhs": {"PrimedVar": "readers"}, "op": "Eq",
+                                "rhs": {"Add": [{"Var": "readers"}, {"IntLit": 1}]}}}]},
+          {"label": "end_read",   "from": "reading", "to": "idle",
+           "update": [{"Cmp": {"lhs": {"PrimedVar": "readers"}, "op": "Eq",
+                                "rhs": {"Sub": [{"Var": "readers"}, {"IntLit": 1}]}}}]}
+        ],
+        "forbidden": [], "reachable": [], "vars": [], "invariants": []
+      }
+    },
+    {
+      "name": "writer_A",
+      "machine": {
+        "name": "writer_A",
+        "states": ["idle", "writing"],
+        "initial": "idle",
+        "transitions": [
+          {"label": "start_write", "from": "idle",    "to": "writing",
+           "guard": {"And": [
+             {"Cmp": {"lhs": {"Var": "readers"}, "op": "Eq", "rhs": {"IntLit": 0}}},
+             {"Cmp": {"lhs": {"Var": "writers"}, "op": "Eq", "rhs": {"IntLit": 0}}}
+           ]},
+           "update": [{"Cmp": {"lhs": {"PrimedVar": "writers"}, "op": "Eq", "rhs": {"IntLit": 1}}}]},
+          {"label": "end_write",   "from": "writing", "to": "idle",
+           "update": [{"Cmp": {"lhs": {"PrimedVar": "writers"}, "op": "Eq", "rhs": {"IntLit": 0}}}]}
+        ],
+        "forbidden": [], "reachable": [], "vars": [], "invariants": []
+      }
+    }
+  ],
+  "vars": [
+    {"name": "readers", "ty": "Int"},
+    {"name": "writers", "ty": "Int"}
+  ],
+  "joint_invariants": [
+    {"Cmp": {"lhs": {"Var": "writers"}, "op": "Le", "rhs": {"IntLit": 1}}},
+    {"Not": {"And": [
+      {"Cmp": {"lhs": {"Var": "writers"}, "op": "Gt", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "readers"}, "op": "Gt", "rhs": {"IntLit": 0}}}
+    ]}}
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "name": "payment_gateway",
+  "producer": {
+    "name": "payment_service",
+    "params": [
+      {"name": "order_id", "ty": "Int"},
+      {"name": "amount",   "ty": "Int"}
+    ],
+    "returns": [
+      {"name": "order_id",    "ty": "Int"},
+      {"name": "txn_id",      "ty": "Int"},
+      {"name": "approved",    "ty": "Int"}
+    ],
+    "pre": {
+      "And": [
+        {"Cmp": {"lhs": {"Var": "amount"},   "op": "Gt", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "order_id"}, "op": "Gt", "rhs": {"IntLit": 0}}}
+      ]
+    },
+    "post": {
+      "And": [
+        {"Cmp": {"lhs": {"PrimedVar": "order_id"}, "op": "Eq", "rhs": {"Var": "order_id"}}},
+        {"Cmp": {"lhs": {"PrimedVar": "txn_id"},   "op": "Gt", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"PrimedVar": "approved"},  "op": "Ge", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"PrimedVar": "approved"},  "op": "Le", "rhs": {"IntLit": 1}}}
+      ]
+    },
+    "invariants": []
+  },
+  "consumer": {
+    "name": "fulfilment_service",
+    "params": [
+      {"name": "order_id", "ty": "Int"},
+      {"name": "txn_id",   "ty": "Int"},
+      {"name": "approved", "ty": "Int"}
+    ],
+    "returns": [
+      {"name": "shipped", "ty": "Bool"}
+    ],
+    "pre": {
+      "And": [
+        {"Cmp": {"lhs": {"Var": "order_id"}, "op": "Gt", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "txn_id"},   "op": "Gt", "rhs": {"IntLit": 0}}}
+      ]
+    },
+    "post": "True",
+    "invariants": []
+  },
+  "interface_vars": ["order_id", "txn_id", "approved"]
+}

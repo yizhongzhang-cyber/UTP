@@ -1,0 +1,24 @@
+{
+  "name": "bounded_sum",
+  "params": [
+    {"name": "n",     "ty": "Int"},
+    {"name": "bound", "ty": "Int"}
+  ],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "n"},     "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "bound"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+    ]
+  },
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Le", "rhs": {"Var": "bound"}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Le", "rhs": {"Var": "bound"}}}
+  ]
+}

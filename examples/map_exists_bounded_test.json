@@ -1,0 +1,26 @@
+{
+  "name": "map_exists_bounded_test",
+  "params": [{"name":"m","ty":{"MapT":{"key":"Int","val":"Int"}}}],
+  "returns": [],
+  "pre": {
+    "Cmp":{"lhs":{"MapGet":{"map":{"Var":"m"},"key":{"IntLit":2}}},"op":"Gt","rhs":{"IntLit":10}}
+  },
+  "post": "True",
+  "invariants": [
+    {
+      "MapExists": {
+        "map":      {"Var":"m"},
+        "key_var":  "k_",
+        "sentinel": {"IntLit":0},
+        "bound":    {"IntLit":3},
+        "body": {
+          "Cmp": {
+            "lhs": {"MapGet":{"map":{"Var":"m"},"key":{"Var":"k_"}}},
+            "op":  "Gt",
+            "rhs": {"IntLit":0}
+          }
+        }
+      }
+    }
+  ]
+}

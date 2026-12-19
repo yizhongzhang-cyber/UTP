@@ -1,0 +1,32 @@
+{
+  "name": "map_haskey_bounded_test",
+  "params": [
+    {"name": "m", "ty": {"MapT": {"key": "Int", "val": "Int"}}},
+    {"name": "k", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "v", "ty": "Int"}
+  ],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "k"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "k"}, "op": "Lt", "rhs": {"IntLit": 4}}},
+      {
+        "MapHasKey": {
+          "map": {"Var": "m"},
+          "key": {"Var": "k"},
+          "sentinel": {"IntLit": 0},
+          "bound": {"IntLit": 4}
+        }
+      }
+    ]
+  },
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "v"}, "op": "Eq",
+        "rhs": {"MapGet": {"map": {"Var": "m"}, "key": {"Var": "k"}}}}},
+      {"Cmp": {"lhs": {"PrimedVar": "v"}, "op": "Ne", "rhs": {"IntLit": 0}}}
+    ]
+  },
+  "invariants": []
+}

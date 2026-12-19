@@ -1,0 +1,47 @@
+{
+  "name": "map_delete_fail",
+  "params": [
+    {"name": "m", "ty": {"MapT": {"key": "Int", "val": "Int"}}},
+    {"name": "k", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "m2", "ty": {"MapT": {"key": "Int", "val": "Int"}}}
+  ],
+  "pre": {
+    "MapHasKey": {
+      "map": {"Var": "m"},
+      "key": {"Var": "k"},
+      "sentinel": {"IntLit": 0}
+    }
+  },
+  "post": {
+    "And": [
+      {
+        "Cmp": {
+          "lhs": {"PrimedVar": "m2"},
+          "op": "Eq",
+          "rhs": {
+            "MapDelete": {
+              "map": {"Var": "m"},
+              "key": {"Var": "k"},
+              "sentinel": {"IntLit": 0}
+            }
+          }
+        }
+      },
+      {
+        "Cmp": {
+          "lhs": {
+            "MapGet": {
+              "map": {"PrimedVar": "m2"},
+              "key": {"Var": "k"}
+            }
+          },
+          "op": "Eq",
+          "rhs": {"IntLit": 5}
+        }
+      }
+    ]
+  },
+  "invariants": []
+}

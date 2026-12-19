@@ -1,0 +1,44 @@
+{
+  "name": "producer_consumer_bench",
+  "components": [
+    {
+      "name": "producer",
+      "machine": {
+        "name": "producer",
+        "states": ["idle", "producing"],
+        "initial": "idle",
+        "transitions": [
+          {"label": "produce", "from": "idle",      "to": "producing",
+           "guard": {"Cmp": {"lhs": {"Var": "queue_size"}, "op": "Lt", "rhs": {"IntLit": 3}}},
+           "update": [{"Cmp": {"lhs": {"PrimedVar": "queue_size"}, "op": "Eq",
+                                "rhs": {"Add": [{"Var": "queue_size"}, {"IntLit": 1}]}}}]},
+          {"label": "idle_p",  "from": "producing", "to": "idle"}
+        ],
+        "forbidden": [], "reachable": [], "vars": [], "invariants": []
+      }
+    },
+    {
+      "name": "consumer",
+      "machine": {
+        "name": "consumer",
+        "states": ["idle", "consuming"],
+        "initial": "idle",
+        "transitions": [
+          {"label": "consume", "from": "idle",       "to": "consuming",
+           "guard": {"Cmp": {"lhs": {"Var": "queue_size"}, "op": "Gt", "rhs": {"IntLit": 0}}},
+           "update": [{"Cmp": {"lhs": {"PrimedVar": "queue_size"}, "op": "Eq",
+                                "rhs": {"Sub": [{"Var": "queue_size"}, {"IntLit": 1}]}}}]},
+          {"label": "idle_c",  "from": "consuming",  "to": "idle"}
+        ],
+        "forbidden": [], "reachable": [], "vars": [], "invariants": []
+      }
+    }
+  ],
+  "vars": [
+    {"name": "queue_size", "ty": "Int"}
+  ],
+  "joint_invariants": [
+    {"Cmp": {"lhs": {"Var": "queue_size"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+    {"Cmp": {"lhs": {"Var": "queue_size"}, "op": "Le", "rhs": {"IntLit": 3}}}
+  ]
+}

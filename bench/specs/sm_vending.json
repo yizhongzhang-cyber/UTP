@@ -1,0 +1,22 @@
+{
+  "name": "vending_bench",
+  "states": ["idle", "paid", "vending"],
+  "initial": "idle",
+  "transitions": [
+    {"label": "insert_coin", "from": "idle",    "to": "paid",
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "credit"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "credit"}, {"IntLit": 1}]}}}]},
+    {"label": "dispense",    "from": "paid",    "to": "vending",
+     "guard": {"Cmp": {"lhs": {"Var": "credit"}, "op": "Ge", "rhs": {"IntLit": 1}}},
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "credit"}, "op": "Eq",
+                          "rhs": {"Sub": [{"Var": "credit"}, {"IntLit": 1}]}}}]},
+    {"label": "reset",       "from": "vending", "to": "idle",
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "credit"}, "op": "Eq", "rhs": {"IntLit": 0}}}]}
+  ],
+  "forbidden": [],
+  "reachable": ["paid", "vending"],
+  "vars": [{"name": "credit", "ty": "Int"}],
+  "invariants": [
+    {"Cmp": {"lhs": {"Var": "credit"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

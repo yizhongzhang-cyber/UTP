@@ -1,0 +1,30 @@
+{
+  "name": "ltl_until",
+  "states": ["waiting", "done"],
+  "initial": "waiting",
+  "transitions": [
+    { "label": "tick", "from": "waiting", "to": "waiting",
+      "guard": {"Cmp": {"lhs": {"Var": "counter"}, "op": "Lt", "rhs": {"IntLit": 3}}},
+      "update": [
+        {"Cmp": {"lhs": {"PrimedVar": "counter"}, "op": "Eq", "rhs": {"Add": [{"Var": "counter"}, {"IntLit": 1}]}}}
+      ] },
+    { "label": "finish", "from": "waiting", "to": "done",
+      "guard": {"Cmp": {"lhs": {"Var": "counter"}, "op": "Ge", "rhs": {"IntLit": 3}}},
+      "update": [] }
+  ],
+  "forbidden": [],
+  "reachable": [],
+  "vars": [{"name": "counter", "ty": "Int"}],
+  "invariants": [],
+  "ltl": [
+    {
+      "label": "nonneg_until_three",
+      "formula": {
+        "Until": {
+          "hold": {"Cmp": {"lhs": {"Var": "counter"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+          "until": {"Cmp": {"lhs": {"Var": "counter"}, "op": "Ge", "rhs": {"IntLit": 3}}}
+        }
+      }
+    }
+  ]
+}

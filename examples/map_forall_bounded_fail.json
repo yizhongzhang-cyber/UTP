@@ -1,0 +1,26 @@
+{
+  "name": "map_forall_bounded_fail",
+  "params":  [{"name":"m","ty":{"MapT":{"key":"Int","val":"Int"}}}],
+  "returns": [],
+  "pre": {
+    "Cmp":{"lhs":{"MapGet":{"map":{"Var":"m"},"key":{"IntLit":1}}},"op":"Eq","rhs":{"IntLit":-1}}
+  },
+  "post": "True",
+  "invariants": [
+    {
+      "MapForAll": {
+        "map":      {"Var":"m"},
+        "key_var":  "k_",
+        "sentinel": {"IntLit":0},
+        "bound":    {"IntLit":3},
+        "body": {
+          "Cmp": {
+            "lhs": {"MapGet":{"map":{"Var":"m"},"key":{"Var":"k_"}}},
+            "op":  "Ge",
+            "rhs": {"IntLit":0}
+          }
+        }
+      }
+    }
+  ]
+}

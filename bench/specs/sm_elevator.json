@@ -1,0 +1,26 @@
+{
+  "name": "elevator",
+  "states": ["floor_0", "floor_1", "floor_2"],
+  "initial": "floor_0",
+  "transitions": [
+    {"label": "up_01",   "from": "floor_0", "to": "floor_1",
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "moves"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "moves"}, {"IntLit": 1}]}}}]},
+    {"label": "up_12",   "from": "floor_1", "to": "floor_2",
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "moves"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "moves"}, {"IntLit": 1}]}}}]},
+    {"label": "down_21", "from": "floor_2", "to": "floor_1",
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "moves"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "moves"}, {"IntLit": 1}]}}}]},
+    {"label": "down_10", "from": "floor_1", "to": "floor_0",
+     "guard": {"Cmp": {"lhs": {"Var": "moves"}, "op": "Ge", "rhs": {"IntLit": 2}}},
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "moves"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "moves"}, {"IntLit": 1}]}}}]}
+  ],
+  "forbidden": [],
+  "reachable": ["floor_1", "floor_2"],
+  "vars": [{"name": "moves", "ty": "Int"}],
+  "invariants": [
+    {"Cmp": {"lhs": {"Var": "moves"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

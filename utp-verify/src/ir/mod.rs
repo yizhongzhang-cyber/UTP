@@ -29,6 +29,8 @@ pub enum Ty {
     /// Named record type; flattened to one SMT constant per field.
     /// Serialises as {"StructT":{"name":"Account"}}.
     StructT { name: String },
+    /// Single character; encoded as a Z3 String of length 1.
+    Char,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -86,17 +88,49 @@ pub enum Pred {
     IsOk { res: Box<Expr> },
     /// Result failure: variable holds an Err value
     IsErr { res: Box<Expr> },
-    /// Map membership approximation: Z3 arrays are total, so "has key" is
-    /// encoded as (distinct (select map key) sentinel).  The sentinel is a
-    /// user-supplied value that conventionally means "absent"
-    /// (e.g. 0 for Int-valued maps where valid values are non-zero).
-    MapHasKey { map: Box<Expr>, key: Box<Expr>, sentinel: Box<Expr> },
+    /// Map membership check: Z3 arrays are total, so "has key" is encoded as
+    /// (distinct (select map key) sentinel).  The sentinel is a user-supplied
+    /// value that conventionally means "absent" (e.g. 0 for Int-valued maps).
+    ///
+    /// When `bound` is Some(n), the check is expanded at encode time into a
+    /// finite disjunction over keys [0..n):
+    ///   (or (and (= key 0) (distinct (select map 0) sentinel)) ... )
+    /// This eliminates both any Z3 quantifier and the unbounded Array theory
+    /// path, giving fully ground SMT for small key domains.
+    ///
+    /// Serialises as {"MapHasKey":{"map":...,"key":...,"sentinel":...,"bound":<Expr>?}}.
+    MapHasKey { map: Box<Expr>, key: Box<Expr>, sentinel: Box<Expr>, #[serde(default)] bound: Option<Box<Expr>> },
     /// Set membership: (select set elem) == true in the (Array elem Bool) encoding.
     SetContains { set: Box<Expr>, elem: Box<Expr> },
     /// Set subset: requires universal quantification over the domain and is
     /// not expressible without quantifiers in SMT-LIB2 for unbounded domains.
-    /// Encode-time calls return an error. TODO: implement via bounded key range.
-    SetSubset { sub: Box<Expr>, sup: Box<Expr> },
+    /// When `bound` is Some(n), expanded at encode time into a finite
+    /// conjunction over elements [0..n): sub[i] → sup[i] for each i.
+    /// Serialises as {"SetSubset":{"sub":...,"sup":...,"bound":<Expr>?}}.
+    SetSubset { sub: Box<Expr>, sup: Box<Expr>, #[serde(default)] bound: Option<Box<Expr>> },
+    /// Map empty check: every key maps to the sentinel value.
+    /// Unbounded: (forall ((__k Int)) (= (select map __k) sentinel)).
+    /// Bounded (bound = n): expanded to (= (select map i) sentinel) for each i ∈ [0..n).
+    /// Serialises as {"MapEmpty":{"map":...,"sentinel":...,"bound":<Expr>?}}.
+    MapEmpty { map: Box<Expr>, sentinel: Box<Expr>, #[serde(default)] bound: Option<Box<Expr>> },
+    /// Universal predicate over all present map entries.
+    /// Unbounded: ∀k: map[k] ≠ sentinel → body.
+    /// Bounded (bound = n): expanded conjunction over keys [0..n) — no SMT
+    /// quantifier is emitted, sidestepping Z3 quantifier instability entirely.
+    /// Serialises as {"MapForAll":{"map":...,"key_var":"k","sentinel":...,"body":...,"bound":<Expr>?}}.
+    MapForAll { map: Box<Expr>, key_var: String, sentinel: Box<Expr>, body: Box<Pred>, #[serde(default)] bound: Option<Box<Expr>> },
+    /// Set empty check: no element is in the set.
+    /// Bounded form expands to (not (select set i)) for each i ∈ [0..bound).
+    /// Serialises as {"SetEmpty":{"set":...,"bound":<Expr>?}}.
+    SetEmpty { set: Box<Expr>, #[serde(default)] bound: Option<Box<Expr>> },
+    /// Existential predicate over map entries.
+    /// Bounded form expands to a finite disjunction over keys [0..bound).
+    /// Serialises as {"MapExists":{"map":...,"key_var":"k","sentinel":...,"body":...,"bound":<Expr>?}}.
+    MapExists { map: Box<Expr>, key_var: String, sentinel: Box<Expr>, body: Box<Pred>, #[serde(default)] bound: Option<Box<Expr>> },
+    /// Existential predicate over set members.
+    /// Bounded form expands to a finite disjunction over elements [0..bound).
+    /// Serialises as {"SetExists":{"set":...,"elem_var":"k","body":...,"bound":<Expr>?}}.
+    SetExists { set: Box<Expr>, elem_var: String, body: Box<Pred>, #[serde(default)] bound: Option<Box<Expr>> },
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -109,6 +143,12 @@ pub enum Expr {
     Var(String),       // pre-state variable
     PrimedVar(String), // post-state variable (x')
     IntLit(i64),
+    /// Arbitrary-precision integer literal, carried as a decimal string.
+    /// SMT-LIB2 integer literals are unbounded, so the value passes straight
+    /// through to Z3; this exists so specs like uint256 bounds (2^256-1)
+    /// survive Rust's i64 parsing limit.
+    /// Serialises as {"BigLit":"115792089237316195423570985008687907853269984665640564039457584007913129639935"}.
+    BigLit(String),
     FloatLit(f64),
     BoolLit(bool),
     /// String literal: "hello"
@@ -119,15 +159,18 @@ pub enum Expr {
     Div(Box<Expr>, Box<Expr>),
     Mod(Box<Expr>, Box<Expr>),
     Neg(Box<Expr>),
-    /// Absolute value: |e| — applies to numeric (Float/Real) expressions.
-    /// Encoded as (ite (>= e 0.0) e (- 0.0 e)); use only on Float-sorted exprs.
+    /// Absolute value: |e| — works for both Int and Float expressions.
+    /// Encoded as (ite (>= e 0) e (- e)); sort-agnostic.
     Abs(Box<Expr>),
-    /// Floor: largest integer ≤ e (truncates toward zero for non-negative reals).
-    /// Encoded as (to_real (to_int e)); exact for non-negative reals.
+    /// Floor: largest integer ≤ e; correct for negative reals.
+    /// Encoded via a Z3 let-binding that adjusts for negative truncation.
     Floor(Box<Expr>),
-    /// Ceiling: smallest integer ≥ e.
-    /// Encoded as (- 0.0 (to_real (to_int (- 0.0 e)))).
+    /// Ceiling: smallest integer ≥ e; correct for negative reals.
+    /// Encoded as -floor(-e).
     Ceil(Box<Expr>),
+    /// Euclidean integer division: (div a b) in Z3; remainder is always in [0, b).
+    /// Serialises as {"IntDiv":[lhs, rhs]}.
+    IntDiv(Box<Expr>, Box<Expr>),
     /// str.len s  — length of a String variable
     StrLen(Box<Expr>),
     /// seq.len xs — length of a List variable
@@ -176,10 +219,24 @@ pub enum Expr {
     /// `<ty>_<variant>` declared alongside the enum definition.
     /// Serialises as {"EnumVal":{"ty":"Status","variant":"Shipped"}}.
     EnumVal { ty: String, variant: String },
+    /// Map functional delete: returns a new map where `key` maps to `sentinel`
+    /// (the caller-supplied "absent" marker). Encoded as (store map key sentinel).
+    /// Serialises as {"MapDelete":{"map":{...},"key":{...},"sentinel":{...}}}.
+    MapDelete { map: Box<Expr>, key: Box<Expr>, sentinel: Box<Expr> },
+    /// Set functional remove: returns a new set without `elem`.
+    /// Encoded as (store set elem false).
+    /// Serialises as {"SetRemove":{"set":{...},"elem":{...}}}.
+    SetRemove { set: Box<Expr>, elem: Box<Expr> },
     /// Struct field access; the receiver must be a Var or PrimedVar of a
     /// StructT type. Encoded as the flattened component symbol `<var>__<field>`.
     /// Serialises as {"FieldGet":{"rec":{...},"field":"balance"}}.
     FieldGet { rec: Box<Expr>, field: String },
+    /// Single character literal; encoded as a Z3 String of length 1.
+    /// Serialises as {"CharLit": "a"}.
+    CharLit(char),
+    /// str.at s i — the character (length-1 String) at index i of string s.
+    /// Serialises as {"StrAt":{"s":{...},"i":{...}}}.
+    StrAt { s: Box<Expr>, i: Box<Expr> },
 }
 
 /// A UTP Design: (pre, post) pair representing a refinement unit.
@@ -207,6 +264,14 @@ pub struct Design {
     /// counterpart.  Empty means "no frame assumed" — current behaviour unchanged.
     #[serde(default)]
     pub frame: Vec<String>,
+    /// Nondeterministic return variables: names of RETURN variables whose primed
+    /// values may freely range over the set of outputs the postcondition permits.
+    /// Empty (the default) keeps today's deterministic behaviour exactly.
+    /// When non-empty, check_design runs an additional demonic safety check that
+    /// looks for alternative nondet outputs satisfying pre ∧ post but violating
+    /// an invariant.
+    #[serde(default)]
+    pub nondet: Vec<String>,
 }
 
 impl Design {
@@ -292,6 +357,14 @@ pub struct StateMachine {
     /// (variants become integer constants in every generated script).
     #[serde(default)]
     pub enums: Vec<EnumDef>,
+    /// Named record types used by this machine's variable types.
+    /// Variables of StructT type are flattened to one SMT constant per field,
+    /// following the same convention as Design structs.
+    #[serde(default)]
+    pub structs: Vec<StructDef>,
+    /// LTL temporal-logic properties checked via bounded model checking.
+    #[serde(default)]
+    pub ltl: Vec<LtlSpec>,
 }
 
 impl StateMachine {
@@ -350,4 +423,140 @@ pub struct Protocol {
     /// Shared interface variable names: each must appear both as a
     /// producer return and a consumer param.
     pub interface_vars: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------
+// LTL temporal properties (state machines)
+// ---------------------------------------------------------------------------
+
+/// One labelled LTL property attached to a StateMachine.
+///
+/// Formulas are bounded-model-checked up to the machine checker's MAX_DEPTH:
+///   Always(φ)      — φ holds in every state along every path within the bound
+///   Eventually(φ)  — φ holds at some step along at least one path (bounded)
+///   Until(φ, ψ)    — φ holds at every step before ψ first becomes true
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct LtlSpec {
+    pub label: String,
+    pub formula: LtlFormula,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum LtlFormula {
+    Always(Box<Pred>),
+    Eventually(Box<Pred>),
+    /// φ U ψ — `hold` must remain true at every step before `until` first fires.
+    Until { hold: Box<Pred>, until: Box<Pred> },
+}
+
+// ---------------------------------------------------------------------------
+// Probabilistic Design IR
+// ---------------------------------------------------------------------------
+
+/// A UTP Design extended with a probability threshold.
+///
+/// Verification strategy (bounded-expansion approximation):
+///   1. `post_certain` is checked against ALL outcomes via standard check_design.
+///   2. `post_probable` is checked via symbolic outcome enumeration: we generate
+///      `outcomes` independent sets of post-state variables and ask Z3 whether
+///      it is POSSIBLE that at least ceil(threshold * outcomes) of them satisfy
+///      `pre → post_probable`.  UNSAT means even the best-case count is below
+///      the threshold, which is a probabilistic violation.
+///
+/// Note: this is a satisfiability-based lower-bound approximation, not full
+/// probabilistic model checking. It is sound for showing violations but cannot
+/// prove exact probability values.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ProbabilisticDesign {
+    pub name: String,
+    pub params: Vec<Var>,
+    pub returns: Vec<Var>,
+    /// Precondition (shared across all outcomes)
+    pub pre: Pred,
+    /// Must hold for ALL outcomes (classical deterministic obligation)
+    pub post_certain: Pred,
+    /// Must hold with probability >= threshold
+    pub post_probable: Pred,
+    /// Probability threshold, e.g. 0.9 means 90% of outcomes must satisfy post_probable
+    pub threshold: f64,
+    /// Number of symbolic outcomes to expand (default 10)
+    #[serde(default = "default_outcomes")]
+    pub outcomes: u32,
+    #[serde(default)]
+    pub enums: Vec<EnumDef>,
+    #[serde(default)]
+    pub structs: Vec<StructDef>,
+}
+
+fn default_outcomes() -> u32 { 10 }
+
+// ---------------------------------------------------------------------------
+// Z3-unknown retry: default finite-domain bound injection
+// ---------------------------------------------------------------------------
+
+/// Fill in a default finite-domain bound (as an IntLit) on every quantifier
+/// predicate (Map/Set forAll/exists/empty/subset/hasKey) that lacks an
+/// explicit one. Used by the Z3-unknown retry path: bounded expansion removes
+/// SMT quantifiers entirely at encode time, sidestepping quantifier
+/// instability. Existing explicit bounds are preserved unchanged.
+pub fn apply_default_bound(bound: i64, pred: &Pred) -> Pred {
+    let b = || Box::new(Expr::IntLit(bound));
+    match pred {
+        Pred::And(ps) => Pred::And(ps.iter().map(|p| apply_default_bound(bound, p)).collect()),
+        Pred::Or(ps)  => Pred::Or(ps.iter().map(|p| apply_default_bound(bound, p)).collect()),
+        Pred::Not(inner) => Pred::Not(Box::new(apply_default_bound(bound, inner))),
+        Pred::Implies(a, c) => Pred::Implies(
+            Box::new(apply_default_bound(bound, a)),
+            Box::new(apply_default_bound(bound, c)),
+        ),
+        Pred::MapHasKey { map, key, sentinel, bound: bd } => Pred::MapHasKey {
+            map: map.clone(), key: key.clone(), sentinel: sentinel.clone(),
+            bound: Some(bd.clone().unwrap_or_else(b)),
+        },
+        Pred::SetSubset { sub, sup, bound: bd } => Pred::SetSubset {
+            sub: sub.clone(), sup: sup.clone(),
+            bound: Some(bd.clone().unwrap_or_else(b)),
+        },
+        Pred::MapEmpty { map, sentinel, bound: bd } => Pred::MapEmpty {
+            map: map.clone(), sentinel: sentinel.clone(),
+            bound: Some(bd.clone().unwrap_or_else(b)),
+        },
+        Pred::MapForAll { map, key_var, sentinel, body, bound: bd } => Pred::MapForAll {
+            map: map.clone(), key_var: key_var.clone(), sentinel: sentinel.clone(),
+            body: Box::new(apply_default_bound(bound, body)),
+            bound: Some(bd.clone().unwrap_or_else(b)),
+        },
+        Pred::SetEmpty { set, bound: bd } => Pred::SetEmpty {
+            set: set.clone(),
+            bound: Some(bd.clone().unwrap_or_else(b)),
+        },
+        Pred::MapExists { map, key_var, sentinel, body, bound: bd } => Pred::MapExists {
+            map: map.clone(), key_var: key_var.clone(), sentinel: sentinel.clone(),
+            body: Box::new(apply_default_bound(bound, body)),
+            bound: Some(bd.clone().unwrap_or_else(b)),
+        },
+        Pred::SetExists { set, elem_var, body, bound: bd } => Pred::SetExists {
+            set: set.clone(), elem_var: elem_var.clone(),
+            body: Box::new(apply_default_bound(bound, body)),
+            bound: Some(bd.clone().unwrap_or_else(b)),
+        },
+        other => other.clone(),
+    }
+}
+
+/// Whole-design variant: applies apply_default_bound to pre, post and every
+/// invariant, keeping all other fields (frame, nondet, enums, structs) intact.
+pub fn design_with_default_bound(d: &Design, bound: i64) -> Design {
+    Design {
+        name: d.name.clone(),
+        params: d.params.clone(),
+        returns: d.returns.clone(),
+        pre: apply_default_bound(bound, &d.pre),
+        post: apply_default_bound(bound, &d.post),
+        invariants: d.invariants.iter().map(|p| apply_default_bound(bound, p)).collect(),
+        enums: d.enums.clone(),
+        structs: d.structs.clone(),
+        frame: d.frame.clone(),
+        nondet: d.nondet.clone(),
+    }
 }

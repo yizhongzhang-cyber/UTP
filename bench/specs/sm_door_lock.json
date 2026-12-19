@@ -1,0 +1,33 @@
+{
+  "name": "door_lock",
+  "states": ["locked", "unlocked", "alarm"],
+  "initial": "locked",
+  "transitions": [
+    {"label": "unlock", "from": "locked",   "to": "unlocked",
+     "guard": {"Cmp": {"lhs": {"Var": "pin_ok"}, "op": "Eq", "rhs": {"IntLit": 1}}},
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "ops"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "ops"}, {"IntLit": 1}]}}}]},
+    {"label": "lock",   "from": "unlocked", "to": "locked",
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "ops"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "ops"}, {"IntLit": 1}]}}}]},
+    {"label": "fail",   "from": "locked",   "to": "alarm",
+     "guard": {"Cmp": {"lhs": {"Var": "attempts"}, "op": "Ge", "rhs": {"IntLit": 3}}}},
+    {"label": "reset",  "from": "alarm",    "to": "locked",
+     "update": [
+       {"Cmp": {"lhs": {"PrimedVar": "attempts"}, "op": "Eq", "rhs": {"IntLit": 0}}},
+       {"Cmp": {"lhs": {"PrimedVar": "ops"}, "op": "Eq",
+                 "rhs": {"Add": [{"Var": "ops"}, {"IntLit": 1}]}}}
+     ]}
+  ],
+  "forbidden": [],
+  "reachable": ["unlocked"],
+  "vars": [
+    {"name": "pin_ok",   "ty": "Int"},
+    {"name": "attempts", "ty": "Int"},
+    {"name": "ops",      "ty": "Int"}
+  ],
+  "invariants": [
+    {"Cmp": {"lhs": {"Var": "attempts"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+    {"Cmp": {"lhs": {"Var": "ops"},      "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "name": "bounded_increment",
+  "params": [
+    {"name": "val",     "ty": "Int"},
+    {"name": "max_val", "ty": "Int"}
+  ],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "val"},     "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "max_val"}, "op": "Ge", "rhs": {"Var": "val"}}}
+    ]
+  },
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Le", "rhs": {"Var": "max_val"}}},
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"Var": "val"}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Le", "rhs": {"Var": "max_val"}}}
+  ]
+}

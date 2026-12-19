@@ -1,0 +1,11 @@
+{
+  "type": "probabilistic",
+  "name": "prob_monotone",
+  "params": [{"name": "x", "ty": "Int"}],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre": {"Cmp": {"lhs": {"Var": "x"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+  "post_certain": {"True": null},
+  "post_probable": {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"Var": "x"}}},
+  "threshold": 0.7,
+  "outcomes": 10
+}

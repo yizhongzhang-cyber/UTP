@@ -14,6 +14,7 @@ use std::fmt::Write as FmtWrite;
 
 use crate::ir::{ConcurrentSystem, CmpOp, Expr, Pred, StateMachine, Transition};
 use crate::smt::int_bv2;
+use crate::smt::{z3_floor, z3_ceil};
 
 const MAX_DEPTH: usize = 12;
 
@@ -60,11 +61,15 @@ impl<'a> ConcurrentChecker<'a> {
             }
         }
 
+        // --- Livelock check (joint stuttering cycle) ---
+        let livelock_cycle = self.check_livelock_concurrent(sys)?;
+
         Ok(ConcurrentResult {
             name: sys.name.clone(),
             bound: MAX_DEPTH,
             inv_violations,
             deadlock_at,
+            livelock_cycle,
         })
     }
 
@@ -163,6 +168,7 @@ impl<'a> ConcurrentChecker<'a> {
             for v in &sys.vars {
                 let sort = match &v.ty {
                     crate::ir::Ty::Float => "Real".to_string(),
+                    crate::ir::Ty::Str | crate::ir::Ty::Char => "String".to_string(),
                     crate::ir::Ty::MapT { .. } | crate::ir::Ty::SetT { .. } =>
                         crate::smt::z3_sort(&v.ty).unwrap_or_else(|_| "Int".to_string()),
                     _ => "Int".to_string(),
@@ -185,6 +191,8 @@ impl<'a> ConcurrentChecker<'a> {
             match &v.ty {
                 // Array-sorted vars: no initial value constraint (Z3 chooses freely)
                 crate::ir::Ty::MapT { .. } | crate::ir::Ty::SetT { .. } => {}
+                // String-sorted vars (Str/Char) have no numeric zero sentinel
+                crate::ir::Ty::Str | crate::ir::Ty::Char => {}
                 _ => writeln!(s, "(assert (= {}_0 0))", v.name).unwrap(),
             }
         }
@@ -268,6 +276,115 @@ impl<'a> ConcurrentChecker<'a> {
         )
     }
 
+    // -----------------------------------------------------------------------
+    // Livelock detection: joint stuttering cycle in the interleaving product
+    // -----------------------------------------------------------------------
+
+    /// Search for a cycle of length 2..=MAX_DEPTH where at every step a
+    /// component fires an update-free self-loop transition (a transition with
+    /// `from == to` and `update == []`), meaning every component's state and
+    /// every shared variable never change. The joint configuration spins
+    /// without making any observable progress.
+    ///
+    /// Limitation: cycles that change shared variables or use non-self-loop
+    /// update-free transitions are not detected. Only pure joint-stutter
+    /// cycles (a component firing "do nothing while in state s") are caught.
+    /// Generalising this to the full interleaving relation would flag benign
+    /// reactive loops (gate reopen, buffer fill/drain) present in every
+    /// concurrent pass spec, so the conservative criterion is kept.
+    /// Returns the cycle depth at which a livelock witness is found.
+    fn check_livelock_concurrent(&self, sys: &ConcurrentSystem) -> Result<Option<usize>> {
+        // Collect self-loop update-free transitions per component.
+        // A self-loop is from == to and update is empty.
+        let self_loop_map: Vec<Vec<usize>> = sys.components.iter().map(|c| {
+            c.machine.transitions.iter().enumerate()
+                .filter(|(_, t)| t.update.is_empty() && t.from == t.to)
+                .map(|(i, _)| i)
+                .collect()
+        }).collect();
+
+        // If no component has any self-loop, there can be no joint-stutter cycle.
+        if self_loop_map.iter().all(|v| v.is_empty()) {
+            return Ok(None);
+        }
+
+        // Resolutions for guard encoding (MachineRef / StateRef terms).
+        let res: Vec<(&String, &StateMachine)> = sys.components.iter()
+            .map(|c| (&c.name, &c.machine))
+            .collect();
+
+        for depth in 2..=MAX_DEPTH {
+            let mut s = String::new();
+
+            // Declarations: component state slots, shared vars (correct sorts).
+            self.declare_vars(&mut s, sys, depth);
+
+            // Initial state for each component.
+            for c in &sys.components {
+                let idx = c.machine.state_index(&c.machine.initial).unwrap_or(0);
+                writeln!(s, "(assert (= {} {idx}))", comp_state_var_at(&c.name, 0)).unwrap();
+            }
+            // Shared vars start at 0.
+            for v in &sys.vars {
+                writeln!(s, "(assert (= {}_0 0))", v.name).unwrap();
+            }
+
+            // At each step one component fires an update-free self-loop.
+            for step in 0..depth {
+                let mut arms: Vec<String> = vec![];
+                for (ci, loops) in self_loop_map.iter().enumerate() {
+                    let comp = &sys.components[ci];
+                    for &ti in loops {
+                        let t = &comp.machine.transitions[ti];
+                        let state_idx = comp.machine.state_index(&t.from).unwrap_or(0);
+                        let guard = enc_pred_concurrent(&t.guard, step, sys, &res)?;
+                        let mut conds = vec![
+                            format!("(= {} {state_idx})", comp_state_var_at(&comp.name, step)),
+                            format!("(= {} {state_idx})", comp_state_var_at(&comp.name, step + 1)),
+                            guard,
+                        ];
+                        // All other components' states unchanged.
+                        for (cj, other) in sys.components.iter().enumerate() {
+                            if cj != ci {
+                                conds.push(format!(
+                                    "(= {} {})",
+                                    comp_state_var_at(&other.name, step + 1),
+                                    comp_state_var_at(&other.name, step),
+                                ));
+                            }
+                        }
+                        // All shared vars unchanged (self-loop has no update).
+                        for v in &sys.vars {
+                            conds.push(format!("(= {}_{} {}_{})", v.name, step + 1, v.name, step));
+                        }
+                        arms.push(format!("(and {})", conds.join(" ")));
+                    }
+                }
+                if arms.is_empty() {
+                    writeln!(s, "(assert false)").unwrap();
+                } else {
+                    writeln!(s, "(assert (or {}))", arms.join(" ")).unwrap();
+                }
+            }
+
+            // Cycle: joint state at depth equals joint state at 0.
+            for c in &sys.components {
+                writeln!(s, "(assert (= {} {}))",
+                    comp_state_var_at(&c.name, depth),
+                    comp_state_var_at(&c.name, 0)).unwrap();
+            }
+            for v in &sys.vars {
+                writeln!(s, "(assert (= {}_{} {}_0))", v.name, depth, v.name).unwrap();
+            }
+
+            writeln!(s, "(check-sat)").unwrap();
+            if first_status(&self.run(&s)?) == Some("sat") {
+                return Ok(Some(depth));
+            }
+        }
+        Ok(None)
+    }
+
     fn run(&self, script: &str) -> Result<String> {
         use std::io::Write;
         use std::process::{Command, Stdio};
@@ -327,18 +444,92 @@ fn enc_pred_concurrent(
             enc_pred_concurrent(a, step, sys, res)?,
             enc_pred_concurrent(b, step, sys, res)?,
         )),
-        Pred::MapHasKey { map, key, sentinel } => Ok(format!(
-            "(distinct (select {} {}) {})",
-            enc_expr_concurrent(map, step, sys, res)?,
-            enc_expr_concurrent(key, step, sys, res)?,
-            enc_expr_concurrent(sentinel, step, sys, res)?
-        )),
+        Pred::MapHasKey { map, key, sentinel, bound } => {
+            let ms = enc_expr_concurrent(map, step, sys, res)?;
+            let ks = enc_expr_concurrent(key, step, sys, res)?;
+            let sn = enc_expr_concurrent(sentinel, step, sys, res)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return Ok(crate::smt::expand_map_haskey_bounded_pub(&ms, &ks, &sn, n));
+                }
+            }
+            Ok(format!("(distinct (select {} {}) {})", ms, ks, sn))
+        }
         Pred::SetContains { set, elem } => Ok(format!(
             "(select {} {})",
             enc_expr_concurrent(set, step, sys, res)?,
             enc_expr_concurrent(elem, step, sys, res)?
         )),
-        Pred::SetSubset { .. } => Err(anyhow!("SetSubset not yet supported")),
+        Pred::SetSubset { sub, sup, bound } => {
+            let ss = enc_expr_concurrent(sub, step, sys, res)?;
+            let sp = enc_expr_concurrent(sup, step, sys, res)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return Ok(crate::smt::expand_set_subset_bounded_pub(&ss, &sp, n));
+                }
+            }
+            Ok(format!("(forall ((__k Int)) (=> (select {} __k) (select {} __k)))", ss, sp))
+        }
+        Pred::MapEmpty { map, sentinel, bound } => {
+            let ms = enc_expr_concurrent(map, step, sys, res)?;
+            let sn = enc_expr_concurrent(sentinel, step, sys, res)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return Ok(crate::smt::expand_map_empty_bounded_pub(&ms, &sn, n));
+                }
+            }
+            Ok(format!("(forall ((__k Int)) (= (select {} __k) {}))", ms, sn))
+        }
+        Pred::MapForAll { map, key_var, sentinel, body, bound } => {
+            let ms = enc_expr_concurrent(map, step, sys, res)?;
+            let sn = enc_expr_concurrent(sentinel, step, sys, res)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return crate::smt::expand_map_forall_bounded_pub(&ms, key_var, &sn, n, body,
+                        |p| enc_pred_concurrent(p, step, sys, res));
+                }
+            }
+            Ok(format!(
+                "(forall (({} Int)) (=> (distinct (select {} {}) {}) {}))",
+                key_var, ms, key_var, sn, enc_pred_concurrent(body, step, sys, res)?
+            ))
+        }
+        Pred::SetEmpty { set, bound } => {
+            let ss = enc_expr_concurrent(set, step, sys, res)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return Ok(crate::smt::expand_set_empty_bounded_pub(&ss, n));
+                }
+            }
+            Ok(format!("(forall ((__k Int)) (not (select {} __k)))", ss))
+        }
+        Pred::MapExists { map, key_var, sentinel, body, bound } => {
+            let ms = enc_expr_concurrent(map, step, sys, res)?;
+            let sn = enc_expr_concurrent(sentinel, step, sys, res)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return crate::smt::expand_map_exists_bounded_pub(&ms, key_var, &sn, n, body,
+                        |p| enc_pred_concurrent(p, step, sys, res));
+                }
+            }
+            Ok(format!(
+                "(exists (({} Int)) (and (distinct (select {} {}) {}) {}))",
+                key_var, ms, key_var, sn, enc_pred_concurrent(body, step, sys, res)?
+            ))
+        }
+        Pred::SetExists { set, elem_var, body, bound } => {
+            let ss = enc_expr_concurrent(set, step, sys, res)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return crate::smt::expand_set_exists_bounded_pub(&ss, elem_var, n, body,
+                        |p| enc_pred_concurrent(p, step, sys, res));
+                }
+            }
+            Ok(format!(
+                "(exists (({} Int)) (and (select {} {}) {}))",
+                elem_var, ss, elem_var, enc_pred_concurrent(body, step, sys, res)?
+            ))
+        }
         _ => Err(anyhow!("string/seq/quantifier predicates not supported in concurrent guards")),
     }
 }
@@ -373,18 +564,92 @@ fn enc_pred_concurrent_update(
                 .collect();
             Ok(format!("(or {})", v?.join(" ")))
         }
-        Pred::MapHasKey { map, key, sentinel } => Ok(format!(
-            "(distinct (select {} {}) {})",
-            enc_expr_concurrent_update(map, step)?,
-            enc_expr_concurrent_update(key, step)?,
-            enc_expr_concurrent_update(sentinel, step)?
-        )),
+        Pred::MapHasKey { map, key, sentinel, bound } => {
+            let ms = enc_expr_concurrent_update(map, step)?;
+            let ks = enc_expr_concurrent_update(key, step)?;
+            let sn = enc_expr_concurrent_update(sentinel, step)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return Ok(crate::smt::expand_map_haskey_bounded_pub(&ms, &ks, &sn, n));
+                }
+            }
+            Ok(format!("(distinct (select {} {}) {})", ms, ks, sn))
+        }
         Pred::SetContains { set, elem } => Ok(format!(
             "(select {} {})",
             enc_expr_concurrent_update(set, step)?,
             enc_expr_concurrent_update(elem, step)?
         )),
-        Pred::SetSubset { .. } => Err(anyhow!("SetSubset not yet supported")),
+        Pred::SetSubset { sub, sup, bound } => {
+            let ss = enc_expr_concurrent_update(sub, step)?;
+            let sp = enc_expr_concurrent_update(sup, step)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return Ok(crate::smt::expand_set_subset_bounded_pub(&ss, &sp, n));
+                }
+            }
+            Ok(format!("(forall ((__k Int)) (=> (select {} __k) (select {} __k)))", ss, sp))
+        }
+        Pred::MapEmpty { map, sentinel, bound } => {
+            let ms = enc_expr_concurrent_update(map, step)?;
+            let sn = enc_expr_concurrent_update(sentinel, step)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return Ok(crate::smt::expand_map_empty_bounded_pub(&ms, &sn, n));
+                }
+            }
+            Ok(format!("(forall ((__k Int)) (= (select {} __k) {}))", ms, sn))
+        }
+        Pred::MapForAll { map, key_var, sentinel, body, bound } => {
+            let ms = enc_expr_concurrent_update(map, step)?;
+            let sn = enc_expr_concurrent_update(sentinel, step)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return crate::smt::expand_map_forall_bounded_pub(&ms, key_var, &sn, n, body,
+                        |p| enc_pred_concurrent_update(p, step, sys, res));
+                }
+            }
+            Ok(format!(
+                "(forall (({} Int)) (=> (distinct (select {} {}) {}) {}))",
+                key_var, ms, key_var, sn, enc_pred_concurrent_update(body, step, sys, res)?
+            ))
+        }
+        Pred::SetEmpty { set, bound } => {
+            let ss = enc_expr_concurrent_update(set, step)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return Ok(crate::smt::expand_set_empty_bounded_pub(&ss, n));
+                }
+            }
+            Ok(format!("(forall ((__k Int)) (not (select {} __k)))", ss))
+        }
+        Pred::MapExists { map, key_var, sentinel, body, bound } => {
+            let ms = enc_expr_concurrent_update(map, step)?;
+            let sn = enc_expr_concurrent_update(sentinel, step)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return crate::smt::expand_map_exists_bounded_pub(&ms, key_var, &sn, n, body,
+                        |p| enc_pred_concurrent_update(p, step, sys, res));
+                }
+            }
+            Ok(format!(
+                "(exists (({} Int)) (and (distinct (select {} {}) {}) {}))",
+                key_var, ms, key_var, sn, enc_pred_concurrent_update(body, step, sys, res)?
+            ))
+        }
+        Pred::SetExists { set, elem_var, body, bound } => {
+            let ss = enc_expr_concurrent_update(set, step)?;
+            if let Some(b) = bound {
+                if let Some(n) = crate::smt::try_int_lit(b) {
+                    return crate::smt::expand_set_exists_bounded_pub(&ss, elem_var, n, body,
+                        |p| enc_pred_concurrent_update(p, step, sys, res));
+                }
+            }
+            Ok(format!(
+                "(exists (({} Int)) (and (select {} {}) {}))",
+                elem_var, ss, elem_var, enc_pred_concurrent_update(body, step, sys, res)?
+            ))
+        }
         _ => enc_pred_concurrent(p, step, sys, res),
     }
 }
@@ -412,19 +677,22 @@ fn enc_expr_concurrent(
         Expr::Div(a, b)    => Ok(format!("(/ {} {})",
             enc_expr_concurrent(a, step, sys, res)?,
             enc_expr_concurrent(b, step, sys, res)?)),
+        Expr::IntDiv(a, b) => Ok(format!("(div {} {})",
+            enc_expr_concurrent(a, step, sys, res)?,
+            enc_expr_concurrent(b, step, sys, res)?)),
         Expr::Neg(a)       => Ok(format!("(- {})",
             enc_expr_concurrent(a, step, sys, res)?)),
         Expr::Abs(a) => {
             let inner = enc_expr_concurrent(a, step, sys, res)?;
-            Ok(format!("(ite (>= {inner} 0.0) {inner} (- 0.0 {inner}))"))
+            Ok(format!("(ite (>= {inner} 0) {inner} (- {inner}))"))
         }
         Expr::Floor(a) => {
             let inner = enc_expr_concurrent(a, step, sys, res)?;
-            Ok(format!("(to_real (to_int {inner}))"))
+            Ok(z3_floor(&inner))
         }
         Expr::Ceil(a) => {
             let inner = enc_expr_concurrent(a, step, sys, res)?;
-            Ok(format!("(- 0.0 (to_real (to_int (- 0.0 {inner}))))"))
+            Ok(z3_ceil(&inner))
         }
         Expr::BitAnd(a, b) => int_bv2("bvand",
             enc_expr_concurrent(a, step, sys, res)?,
@@ -467,12 +735,33 @@ fn enc_expr_concurrent(
             enc_expr_concurrent(st, step, sys, res)?,
             enc_expr_concurrent(el, step, sys, res)?
         )),
+        Expr::MapDelete { map: m, key: k, sentinel: s } => Ok(format!(
+            "(store {} {} {})",
+            enc_expr_concurrent(m, step, sys, res)?,
+            enc_expr_concurrent(k, step, sys, res)?,
+            enc_expr_concurrent(s, step, sys, res)?
+        )),
+        Expr::SetRemove { set: st, elem: el } => Ok(format!(
+            "(store {} {} false)",
+            enc_expr_concurrent(st, step, sys, res)?,
+            enc_expr_concurrent(el, step, sys, res)?
+        )),
         Expr::EnumVal { ty, variant } => Ok(format!("{ty}_{variant}")),
         Expr::FieldGet { rec, field } => match rec.as_ref() {
             Expr::Var(n)       => Ok(format!("{n}__{field}_{step}")),
             Expr::PrimedVar(n) => Ok(format!("{n}__{field}_{}", step + 1)),
             _ => Err(anyhow!("FieldGet only supported on Var or PrimedVar in concurrent encoding")),
         },
+        Expr::TupleGet { tup, index } => match tup.as_ref() {
+            Expr::Var(n)       => Ok(format!("{n}__{index}_{step}")),
+            Expr::PrimedVar(n) => Ok(format!("{n}__{index}_{}", step + 1)),
+            _ => Err(anyhow!("TupleGet only supported on Var or PrimedVar in concurrent encoding")),
+        },
+        Expr::CharLit(c) => {
+            let escaped = match c { '"' => "\\\"".to_string(), '\\' => "\\\\".to_string(), _ => c.to_string() };
+            Ok(format!("\"{}\"", escaped))
+        }
+        Expr::StrAt { s, i } => Ok(format!("(str.at {} {})", enc_expr_concurrent(s, step, sys, res)?, enc_expr_concurrent(i, step, sys, res)?)),
         _ => Err(anyhow!("unsupported expr in concurrent encoding")),
     }
 }
@@ -495,19 +784,22 @@ fn enc_expr_concurrent_update(e: &Expr, step: usize) -> Result<String> {
         Expr::Div(a, b)    => Ok(format!("(/ {} {})",
             enc_expr_concurrent_update(a, step)?,
             enc_expr_concurrent_update(b, step)?)),
+        Expr::IntDiv(a, b) => Ok(format!("(div {} {})",
+            enc_expr_concurrent_update(a, step)?,
+            enc_expr_concurrent_update(b, step)?)),
         Expr::Neg(a)       => Ok(format!("(- {})",
             enc_expr_concurrent_update(a, step)?)),
         Expr::Abs(a) => {
             let inner = enc_expr_concurrent_update(a, step)?;
-            Ok(format!("(ite (>= {inner} 0.0) {inner} (- 0.0 {inner}))"))
+            Ok(format!("(ite (>= {inner} 0) {inner} (- {inner}))"))
         }
         Expr::Floor(a) => {
             let inner = enc_expr_concurrent_update(a, step)?;
-            Ok(format!("(to_real (to_int {inner}))"))
+            Ok(z3_floor(&inner))
         }
         Expr::Ceil(a) => {
             let inner = enc_expr_concurrent_update(a, step)?;
-            Ok(format!("(- 0.0 (to_real (to_int (- 0.0 {inner}))))"))
+            Ok(z3_ceil(&inner))
         }
         Expr::BitAnd(a, b) => int_bv2("bvand",
             enc_expr_concurrent_update(a, step)?,
@@ -541,12 +833,33 @@ fn enc_expr_concurrent_update(e: &Expr, step: usize) -> Result<String> {
             enc_expr_concurrent_update(st, step)?,
             enc_expr_concurrent_update(el, step)?
         )),
+        Expr::MapDelete { map: m, key: k, sentinel: s } => Ok(format!(
+            "(store {} {} {})",
+            enc_expr_concurrent_update(m, step)?,
+            enc_expr_concurrent_update(k, step)?,
+            enc_expr_concurrent_update(s, step)?
+        )),
+        Expr::SetRemove { set: st, elem: el } => Ok(format!(
+            "(store {} {} false)",
+            enc_expr_concurrent_update(st, step)?,
+            enc_expr_concurrent_update(el, step)?
+        )),
         Expr::EnumVal { ty, variant } => Ok(format!("{ty}_{variant}")),
         Expr::FieldGet { rec, field } => match rec.as_ref() {
             Expr::Var(n)       => Ok(format!("{n}__{field}_{step}")),
             Expr::PrimedVar(n) => Ok(format!("{n}__{field}_{}", step + 1)),
             _ => Err(anyhow!("FieldGet only supported on Var or PrimedVar in concurrent update encoding")),
         },
+        Expr::TupleGet { tup, index } => match tup.as_ref() {
+            Expr::Var(n)       => Ok(format!("{n}__{index}_{step}")),
+            Expr::PrimedVar(n) => Ok(format!("{n}__{index}_{}", step + 1)),
+            _ => Err(anyhow!("TupleGet only supported on Var or PrimedVar in concurrent update encoding")),
+        },
+        Expr::CharLit(c) => {
+            let escaped = match c { '"' => "\\\"".to_string(), '\\' => "\\\\".to_string(), _ => c.to_string() };
+            Ok(format!("\"{}\"", escaped))
+        }
+        Expr::StrAt { s, i } => Ok(format!("(str.at {} {})", enc_expr_concurrent_update(s, step)?, enc_expr_concurrent_update(i, step)?)),
         _ => Err(anyhow!("unsupported expr in update encoding")),
     }
 }
@@ -575,11 +888,13 @@ pub struct ConcurrentResult {
     pub bound: usize,
     pub inv_violations: Vec<ConcurrentViolation>,
     pub deadlock_at: Option<usize>,
+    /// Livelock: depth at which a joint-stutter cycle was found, if any.
+    pub livelock_cycle: Option<usize>,
 }
 
 impl ConcurrentResult {
     pub fn passed(&self) -> bool {
-        self.inv_violations.is_empty() && self.deadlock_at.is_none()
+        self.inv_violations.is_empty() && self.deadlock_at.is_none() && self.livelock_cycle.is_none()
     }
 
     pub fn report(&self) -> Vec<String> {
@@ -598,6 +913,10 @@ impl ConcurrentResult {
         match self.deadlock_at {
             None => lines.push("  ✓ No deadlock within bound".into()),
             Some(d) => lines.push(format!("  ✗ Deadlock reachable at depth {d}")),
+        }
+        match self.livelock_cycle {
+            None => lines.push("  ✓ No livelock within bound".into()),
+            Some(d) => lines.push(format!("  ✗ Livelock detected: joint-stutter cycle at depth {d}")),
         }
         lines
     }

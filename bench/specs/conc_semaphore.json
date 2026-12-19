@@ -1,0 +1,48 @@
+{
+  "name": "semaphore_mutex",
+  "components": [
+    {
+      "name": "process_A",
+      "machine": {
+        "name": "process_A",
+        "states": ["idle", "in_section"],
+        "initial": "idle",
+        "transitions": [
+          {"label": "acquire_A", "from": "idle",       "to": "in_section",
+           "guard": {"Cmp": {"lhs": {"Var": "lock"}, "op": "Eq", "rhs": {"IntLit": 0}}},
+           "update": [{"Cmp": {"lhs": {"PrimedVar": "lock"}, "op": "Eq", "rhs": {"IntLit": 1}}}]},
+          {"label": "release_A", "from": "in_section", "to": "idle",
+           "update": [{"Cmp": {"lhs": {"PrimedVar": "lock"}, "op": "Eq", "rhs": {"IntLit": 0}}}]}
+        ],
+        "forbidden": [], "reachable": ["in_section"], "vars": [], "invariants": []
+      }
+    },
+    {
+      "name": "process_B",
+      "machine": {
+        "name": "process_B",
+        "states": ["idle", "in_section"],
+        "initial": "idle",
+        "transitions": [
+          {"label": "acquire_B", "from": "idle",       "to": "in_section",
+           "guard": {"Cmp": {"lhs": {"Var": "lock"}, "op": "Eq", "rhs": {"IntLit": 0}}},
+           "update": [{"Cmp": {"lhs": {"PrimedVar": "lock"}, "op": "Eq", "rhs": {"IntLit": 1}}}]},
+          {"label": "release_B", "from": "in_section", "to": "idle",
+           "update": [{"Cmp": {"lhs": {"PrimedVar": "lock"}, "op": "Eq", "rhs": {"IntLit": 0}}}]}
+        ],
+        "forbidden": [], "reachable": [], "vars": [], "invariants": []
+      }
+    }
+  ],
+  "vars": [{"name": "lock", "ty": "Int"}],
+  "joint_invariants": [
+    {"Cmp": {"lhs": {"Var": "lock"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+    {"Cmp": {"lhs": {"Var": "lock"}, "op": "Le", "rhs": {"IntLit": 1}}},
+    {"Not": {"And": [
+      {"Cmp": {"lhs": {"MachineRef": "process_A"}, "op": "Eq",
+               "rhs": {"StateRef": {"machine": "process_A", "state": "in_section"}}}},
+      {"Cmp": {"lhs": {"MachineRef": "process_B"}, "op": "Eq",
+               "rhs": {"StateRef": {"machine": "process_B", "state": "in_section"}}}}
+    ]}}
+  ]
+}

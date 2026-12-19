@@ -1,0 +1,14 @@
+{
+  "name": "abs_val",
+  "params": [{"name": "x", "ty": "Int"}],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre": {"True": null},
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

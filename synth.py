@@ -8,11 +8,15 @@ Usage:
 Output: a Design JSON that utp-verify can consume via `utp-verify check --spec out.json`
 """
 import ast
+import copy
 import json
 import re
+import subprocess
 import sys
 import os
 import argparse
+import tempfile
+from pathlib import Path
 from typing import Any
 
 # ---------------------------------------------------------------------------
@@ -165,6 +169,25 @@ def _split_top_level(s: str):
             cur.append(ch)
     parts.append("".join(cur))
     return parts
+
+
+def _balanced_parens(src: str, pos: int) -> tuple:
+    """Extract balanced-parenthesis content starting at src[pos] (must be '(').
+
+    Returns (content_between_parens, index_of_closing_paren).
+    Raises ValueError if parentheses are unbalanced.
+    """
+    if pos >= len(src) or src[pos] != "(":
+        raise ValueError(f"Expected '(' at position {pos}, got {src[pos:pos+1]!r}")
+    depth = 0
+    for i in range(pos, len(src)):
+        if src[i] == "(":
+            depth += 1
+        elif src[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return src[pos + 1:i], i
+    raise ValueError(f"Unbalanced parentheses starting at position {pos}")
 
 
 # ---------------------------------------------------------------------------
@@ -592,6 +615,162 @@ def extract_function_rust(source: str, func_name: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# 1i. Solidity smart contract  (regex-based)
+# ---------------------------------------------------------------------------
+
+SOL_TYPE_MAP = {
+    # unsigned integers (all map to Int; unsigned constraint goes in pre)
+    "uint": "Int", "uint256": "Int", "uint128": "Int", "uint64": "Int",
+    "uint32": "Int", "uint16": "Int", "uint8": "Int",
+    # signed integers
+    "int": "Int", "int256": "Int", "int128": "Int", "int64": "Int",
+    "int32": "Int", "int16": "Int", "int8": "Int",
+    # address is a 20-byte integer
+    "address": "Int",
+    # bool
+    "bool": "Bool",
+    # variable-length string / bytes
+    "string": "Str", "bytes": "Str",
+}
+
+_SOL_WIDE_BYTES = frozenset({"bytes32", "bytes16", "bytes8", "bytes4", "bytes2", "bytes1"})
+
+
+def _sol_utp_ty(sol_type: str):
+    """Map a Solidity type string to a UTP type (string or dict)."""
+    t = sol_type.strip()
+    # mapping(K => V)
+    mm = re.match(r"mapping\s*\(\s*(.+?)\s*=>\s*(.+?)\s*\)$", t, re.IGNORECASE)
+    if mm:
+        return {"MapT": {"key": _sol_utp_ty(mm.group(1)), "val": _sol_utp_ty(mm.group(2))}}
+    # Fixed-size bytes approximated as 256-bit integer
+    if t in _SOL_WIDE_BYTES:
+        return {"WInt": {"width": 256}}
+    # Strip array suffix for type look-up
+    base = re.split(r"\[", t)[0].strip()
+    return SOL_TYPE_MAP.get(base, "Int")
+
+
+def _sol_parse_params(params_src: str) -> list:
+    """Parse a Solidity parameter list into UTP param dicts with 'ty' key."""
+    params = []
+    for chunk in _split_top_level(params_src):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        # Strip Solidity data-location and visibility qualifiers on parameters
+        chunk = re.sub(r"\b(memory|storage|calldata|payable|indexed)\b", "", chunk)
+        chunk = re.sub(r"\s+", " ", chunk).strip()
+        parts = chunk.split()
+        if not parts:
+            continue
+        if len(parts) == 1:
+            # Only type, unnamed parameter
+            params.append({"name": f"p{len(params)}", "ty": _sol_utp_ty(parts[0])})
+        else:
+            # Everything except the last token is the type; last is the name.
+            # For "mapping(addr => uint256) balances", re-joining all-but-last
+            # reconstructs the full type string correctly.
+            ty_str = " ".join(parts[:-1])
+            name = parts[-1]
+            params.append({"name": name, "ty": _sol_utp_ty(ty_str)})
+    return params
+
+
+def extract_function_sol(source: str, func_name: str) -> dict:
+    """Extract a Solidity function signature.
+
+    Handles:
+      function name(type param, ...) [visibility] [mutability] [returns (type)] { ... }
+
+    Returns func_info with keys: name, params (using 'ty'), return_annotation,
+    source (signature only, no body), _lang, _security_notes.
+
+    Type mapping:
+      uint/uint256/... → Int   (unsigned — precondition ≥ 0 is added as security note)
+      int/int256/...   → Int
+      address          → Int   (20-byte integer)
+      bool             → Bool
+      string/bytes     → Str
+      mapping(K => V)  → {"MapT": {"key": utp_ty(K), "val": utp_ty(V)}}
+      bytes32/bytes16  → {"WInt": {"width": 256}}
+      anything else    → Int
+    """
+    pat = re.compile(r"\bfunction\s+" + re.escape(func_name) + r"\s*\(", re.DOTALL)
+    m = pat.search(source)
+    if not m:
+        raise ValueError(f"Solidity function '{func_name}' not found in source")
+
+    paren_start = m.end() - 1          # index of opening '(' in source
+    params_str, params_end = _balanced_parens(source, paren_start)
+
+    # Modifiers/returns are between params ')' and the opening '{' or ';'
+    after = source[params_end + 1:]
+    header_rest = re.match(r"([^{;]*)", after, re.DOTALL).group(1)
+
+    visibility_mods = re.findall(
+        r"\b(public|private|internal|external|pure|view|payable)\b", header_rest
+    )
+
+    # Extract returns(...)
+    ret_ann = ""
+    rm = re.search(r"\breturns\s*\(", header_rest)
+    if rm:
+        ret_paren_in_rest = header_rest.index("(", rm.start())
+        abs_paren = params_end + 1 + ret_paren_in_rest
+        try:
+            ret_ann, _ = _balanced_parens(source, abs_paren)
+            ret_ann = ret_ann.strip()
+        except ValueError:
+            ret_ann = ""
+
+    params = _sol_parse_params(params_str)
+
+    # Build security notes
+    security_notes: list = []
+    if "payable" in visibility_mods:
+        security_notes.append(
+            "Function is payable: it can receive Ether — verify msg.value handling."
+        )
+    if "external" in visibility_mods:
+        security_notes.append(
+            "Function is external: exposed to all external callers"
+            " — validate inputs and guard against reentrancy."
+        )
+    elif "public" in visibility_mods:
+        security_notes.append(
+            "Function is public: exposed to external callers — validate all inputs."
+        )
+    # Warn on uint params (potential underflow when subtracted)
+    for chunk in _split_top_level(params_str):
+        chunk = re.sub(r"\b(memory|storage|calldata|payable|indexed)\b", "", chunk).strip()
+        chunk = re.sub(r"\s+", " ", chunk)
+        parts = chunk.split()
+        if not parts:
+            continue
+        sol_ty = parts[0]
+        pname = parts[-1] if len(parts) >= 2 else f"p{len(security_notes)}"
+        if re.match(r"^uint", sol_ty):
+            security_notes.append(
+                f"Parameter '{pname}' is unsigned (uint):"
+                " add a precondition to prevent underflow on subtraction."
+            )
+
+    vis_str = " ".join(visibility_mods)
+    ret_str = f" returns ({ret_ann})" if ret_ann else ""
+    sig = f"function {func_name}({params_str.strip()}) {vis_str}{ret_str} {{ ... }}".strip()
+
+    return {
+        "name": func_name,
+        "params": params,
+        "return_annotation": ret_ann,
+        "source": sig,
+        "_lang": "sol",
+        "_security_notes": security_notes,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Universal dispatcher
 # ---------------------------------------------------------------------------
 
@@ -615,6 +794,7 @@ LANG_EXT_MAP = {
     ".sv":   ("verilog",    extract_module_verilog),
     ".vhd":  ("vhdl",       extract_module_vhdl),
     ".vhdl": ("vhdl",       extract_module_vhdl),
+    ".sol":  ("sol",        extract_function_sol),
 }
 
 
@@ -725,6 +905,41 @@ def extract_docstring(source: str, func_name: str, lang: str = "auto") -> str:
     return "\n".join(collected).strip()
 
 
+# ---------------------------------------------------------------------------
+# E4: Fake-LLM canned spec (returned when UTP_FAKE_LLM=1; no relay call).
+# Mirrors examples/transfer_req_spec.json and is known to check-pass.
+# ---------------------------------------------------------------------------
+_FAKE_LLM_TRANSFER_SPEC: dict = {
+    "name": "transfer",
+    "params": [
+        {"name": "from_balance", "ty": "Int"},
+        {"name": "to_balance",   "ty": "Int"},
+        {"name": "amount",        "ty": "Int"},
+    ],
+    "returns": [
+        {"name": "new_from", "ty": "Int"},
+        {"name": "new_to",   "ty": "Int"},
+    ],
+    "pre": {"And": [
+        {"Cmp": {"lhs": {"Var": "from_balance"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "to_balance"},   "op": "Ge", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "amount"},       "op": "Ge", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "amount"},       "op": "Le", "rhs": {"Var": "from_balance"}}},
+    ]},
+    "post": {"And": [
+        {"Cmp": {"lhs": {"PrimedVar": "new_from"}, "op": "Eq",
+                 "rhs": {"Sub": [{"Var": "from_balance"}, {"Var": "amount"}]}}},
+        {"Cmp": {"lhs": {"PrimedVar": "new_to"},   "op": "Eq",
+                 "rhs": {"Add": [{"Var": "to_balance"}, {"Var": "amount"}]}}},
+        {"Cmp": {"lhs": {"PrimedVar": "new_from"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"PrimedVar": "new_to"},   "op": "Ge", "rhs": {"IntLit": 0}}},
+    ]},
+    "invariants": [
+        {"Cmp": {"lhs": {"PrimedVar": "new_from"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"PrimedVar": "new_to"},   "op": "Ge", "rhs": {"IntLit": 0}}},
+    ],
+}
+
 # Relay endpoint and model: override with env vars if they change.
 API_BASE = os.environ.get(
     "UTP_API_BASE", "https://apix.nz/v1/chat/completions"
@@ -737,59 +952,119 @@ Given a function signature and a natural-language requirement, you produce a UTP
 The Design JSON schema:
 {
   "name": "<function name>",
-  "params": [{"name": "<var>", "ty": <Ty>}],
-  "returns": [{"name": "<var>", "ty": <Ty>}],
-  "pre": <Pred>,
-  "post": <Pred>,
-  "invariants": [<Pred>, ...]
+  "params":     [{"name": "<var>", "ty": <Ty>}],
+  "returns":    [{"name": "<var>", "ty": <Ty>}],
+  "pre":        <Pred>,
+  "post":       <Pred>,
+  "invariants": [<Pred>, ...],
+  "frame":      ["<var>", ...]   (optional — vars this design MAY modify; unmentioned params/returns keep their pre-state value)
 }
 
-Ty values: "Int" | "Bool" | "Str" | {"List": <Ty>} | {"Option": <Ty>}
-- List parameters/returns use {"List": "Int"} for int lists, {"List": "Str"} for string lists.
-- IMPORTANT: return variable NAMES must mirror the semantic outcome, not local
-  variable names of any particular implementation (the spec is implementation-
-  independent). E.g. for a transfer, returns may be named exactly like the
-  params they update.
+── Ty values ───────────────────────────────────────────────────────────────
+  "Int" | "Bool" | "Float" | "Str" | "Char"
+  {"WInt": {"width": 8|16|32|64}}          fixed-width wrapping integer
+  {"List":   <Ty>}                          sequence / array
+  {"Option": <Ty>}                          nullable value
+  {"ResultT":{"ok":<Ty>,"err":<Ty>}}       Result / Either
+  {"Tuple":  {"fields":[<Ty>,...]}}         product type
+  {"EnumT":  {"name":"<Name>"}}             named enumeration
+  {"StructT":{"name":"<Name>"}}             named record
+  {"MapT":   {"key":<Ty>,"val":<Ty>}}      dictionary / hash-map  (Z3 Array)
+  {"SetT":   {"elem":<Ty>}}                 set  (Z3 Array Bool)
 
-Pred schema (recursive):
+── Pred schema ─────────────────────────────────────────────────────────────
   "True" | "False"
-  {"Cmp": {"lhs": <Expr>, "op": "Eq"|"Ne"|"Lt"|"Le"|"Gt"|"Ge", "rhs": <Expr>}}
-  {"And": [<Pred>, ...]}
-  {"Or":  [<Pred>, ...]}
-  {"Not": <Pred>}
-  {"Implies": [<Pred>, <Pred>]}
-  {"StrContains": {"haystack": <Expr>, "needle": <Expr>}}
-  {"StrPrefix": {"prefix": <Expr>, "s": <Expr>}}
-  {"StrSuffix": {"suffix": <Expr>, "s": <Expr>}}
-  {"SeqContains": {"seq": <Expr>, "elem": <Expr>}}
+  {"Cmp":          {"lhs":<Expr>,"op":"Eq"|"Ne"|"Lt"|"Le"|"Gt"|"Ge","rhs":<Expr>}}
+  {"And":          [<Pred>, ...]}
+  {"Or":           [<Pred>, ...]}
+  {"Not":           <Pred>}
+  {"Implies":      [<Pred>, <Pred>]}
+  {"StrContains":  {"haystack":<Expr>,"needle":<Expr>}}
+  {"StrPrefix":    {"prefix":<Expr>,"s":<Expr>}}
+  {"StrSuffix":    {"suffix":<Expr>,"s":<Expr>}}
+  {"SeqContains":  {"seq":<Expr>,"elem":<Expr>}}
+  {"ForAll":       {"var":"<v>","bound":<Expr>,"body":<Pred>}}   bounded ∀v∈[0..bound)
+  {"Exists":       {"var":"<v>","bound":<Expr>,"body":<Pred>}}   bounded ∃v∈[0..bound)
+  {"IsSome":       {"opt":<Expr>}}
+  {"IsNone":       {"opt":<Expr>}}
+  {"IsOk":         {"res":<Expr>}}
+  {"IsErr":        {"res":<Expr>}}
+  -- Map predicates (sentinel is the "absent" marker, e.g. 0 for Int-valued maps) --
+  {"MapHasKey":    {"map":<Expr>,"key":<Expr>,"sentinel":<Expr>}}
+  {"MapHasKey":    {"map":<Expr>,"key":<Expr>,"sentinel":<Expr>,"bound":<Expr>}}
+                    bound: expand over keys [0..n) as finite disjunction, quantifier-free
+  {"MapEmpty":     {"map":<Expr>,"sentinel":<Expr>}}
+  {"MapForAll":    {"map":<Expr>,"key_var":"<k>","sentinel":<Expr>,"body":<Pred>,
+                    "bound":<Expr>?}}   bound: expand over keys [0..n) quantifier-free
+  {"MapExists":    {"map":<Expr>,"key_var":"<k>","sentinel":<Expr>,"body":<Pred>,
+                    "bound":<Expr>?}}
+  -- Set predicates --
+  {"SetContains":  {"set":<Expr>,"elem":<Expr>}}
+  {"SetSubset":    {"sub":<Expr>,"sup":<Expr>,"bound":<Expr>?}}
+  {"SetEmpty":     {"set":<Expr>,"bound":<Expr>?}}
+  {"SetExists":    {"set":<Expr>,"elem_var":"<k>","body":<Pred>,"bound":<Expr>?}}
 
-Expr schema:
-  {"Var": "<name>"}          -- pre-state variable
-  {"PrimedVar": "<name>"}    -- post-state variable (value after the call)
-  {"IntLit": <integer>}
-  {"BoolLit": true|false}
-  {"StrLit": "<string>"}
-  {"Add": [<Expr>, <Expr>]}, {"Sub": [...]}, {"Mul": [...]}, {"Div": [...]}, {"Mod": [...]}
-  {"Neg": <Expr>}
-  {"StrLen": <Expr>}         -- length of a Str value
-  {"SeqLen": <Expr>}         -- length of a List value
-  {"SeqNth": [<Expr>, <Expr>]}      -- list element at index
-  {"SeqConcat": [<Expr>, <Expr>]}   -- list concatenation
-  {"StrConcat": [<Expr>, <Expr>]}   -- string concatenation
+── Expr schema ─────────────────────────────────────────────────────────────
+  {"Var":        "<name>"}           pre-state variable
+  {"PrimedVar":  "<name>"}           post-state variable (value AFTER the call)
+  {"IntLit":     <integer>}
+  {"BigLit":     "<decimal string>"} arbitrary-precision integer (e.g. uint256 bounds)
+  {"FloatLit":   <float>}
+  {"BoolLit":    true|false}
+  {"StrLit":     "<string>"}
+  {"CharLit":    "<char>"}
+  {"Add":[<E>,<E>]}, {"Sub":[...]}, {"Mul":[...]}, {"Div":[...]}, {"Mod":[...]}, {"Neg":<E>}
+  {"IntDiv":[<E>,<E>]}               Euclidean integer division
+  {"Abs":<E>}, {"Floor":<E>}, {"Ceil":<E>}
+  {"StrLen":<E>}, {"StrConcat":[<E>,<E>]}, {"StrIndexOf":[<E>,<E>]},
+  {"StrSubstr":[<E>,<E>,<E>]}, {"StrReplace":[<E>,<E>,<E>]}, {"StrAt":{"s":<E>,"i":<E>}}
+  {"SeqLen":<E>}, {"SeqNth":[<E>,<E>]}, {"SeqConcat":[<E>,<E>]}
+  {"BitAnd":[<E>,<E>]}, {"BitOr":[<E>,<E>]}, {"BitXor":[<E>,<E>]},
+  {"Shl":[<E>,<E>]}, {"Shr":[<E>,<E>]}
+  {"TupleLit":   {"elems":[<E>,...]}}
+  {"TupleGet":   {"tup":<E>,"index":<integer>}}
+  {"OkVal":<E>}, {"ErrVal":<E>}
+  {"EnumVal":    {"ty":"<Name>","variant":"<Variant>"}}
+  {"FieldGet":   {"rec":<E>,"field":"<field>"}}
+  -- Map/Set operations --
+  {"MapGet":     {"map":<E>,"key":<E>}}
+  {"MapSet":     {"map":<E>,"key":<E>,"val":<E>}}
+  {"MapDelete":  {"map":<E>,"key":<E>,"sentinel":<E>}}
+  {"SetAdd":     {"set":<E>,"elem":<E>}}
+  {"SetRemove":  {"set":<E>,"elem":<E>}}
 
-Rules:
-- Use only Int arithmetic for numeric values (the SMT backend is integer arithmetic).
+── Rules ───────────────────────────────────────────────────────────────────
+- Use Int arithmetic for integer values; Float for real-number values.
 - Post-state values use PrimedVar; pre-state values use Var.
-- Keep the spec minimal: capture the essential correctness properties, not implementation details.
-- Invariants are properties that must hold after every call for every input the implementation accepts.
-  Always include the safety invariants implied by the requirement (e.g. non-negativity bounds);
-  they are the obligations used to catch missing guards in implementations.
-- For string requirements, use Str predicates; for list requirements, use Seq predicates.
+- For MapT/SetT: choose a sentinel (conventionally 0 for Int-valued maps, "" for Str).
+  MapForAll key_var and MapExists key_var are SMT bound variables — give them a fresh name
+  that does NOT clash with any param/return name (e.g. "k_", "uid_", "i_").
+- Keep the spec minimal: capture essential correctness, not implementation details.
+- Invariants are properties that must hold after every call.  Always include safety
+  invariants (non-negativity, bounds) implied by the requirement.
+- Return variable NAMES must mirror the semantic outcome (e.g. for a transfer,
+  return vars may be named after the params they update).
 - Output ONLY valid JSON, no markdown fences, no explanation.
 """
 
 def synthesize_spec(func_info: dict, requirement: str, api_key: str) -> dict:
     import requests
+
+    # Fake-LLM offline mode (UTP_FAKE_LLM=1): return canned spec, no relay call.
+    if os.environ.get("UTP_FAKE_LLM") == "1":
+        return copy.deepcopy(_FAKE_LLM_TRANSFER_SPEC)
+
+    _sol_appendix = ""
+    if func_info.get("_lang") == "sol":
+        notes = func_info.get("_security_notes", [])
+        notes_text = "\n".join(f"- {n}" for n in notes) if notes else "(none)"
+        _sol_appendix = (
+            f"\n\nSecurity notes:\n{notes_text}"
+            "\n\nImportant    : Solidity uint types are unsigned (\u2265 0);"
+            " integer overflow wraps at 2^256."
+            "\nAdd preconditions ensuring no overflow where amounts are added."
+            "\nAdd an invariant that balances remain non-negative."
+        )
 
     user_msg = f"""Python function:
 ```python
@@ -799,7 +1074,7 @@ def synthesize_spec(func_info: dict, requirement: str, api_key: str) -> dict:
 Parameters: {json.dumps(func_info['params'])}
 Return annotation: {func_info['return_annotation']}
 
-Requirement: {requirement}
+Requirement: {requirement}{_sol_appendix}
 
 Produce the UTP Design JSON for this function."""
 
@@ -848,7 +1123,12 @@ def synthesize_spec_verified(func_info: dict, requirement: str, api_key: str,
     continuation of the same conversation (not a fresh request).
     """
     import requests
-    import tempfile
+
+    # Fake-LLM offline mode (UTP_FAKE_LLM=1): return canned spec, no relay call.
+    if os.environ.get("UTP_FAKE_LLM") == "1":
+        spec = copy.deepcopy(_FAKE_LLM_TRANSFER_SPEC)
+        spec["_verified"] = True
+        return spec
 
     here = Path(__file__).resolve().parent
     verify_exe = here / "utp-verify" / "target" / "debug" / "utp-verify.exe"
@@ -1131,6 +1411,47 @@ def pred_to_rust_json(p: Any) -> Any:
         if "Implies" in p:
             a, b = p["Implies"]
             return {"Implies": [pred_to_rust_json(a), pred_to_rust_json(b)]}
+        # Map predicates
+        if "MapHasKey" in p:
+            return {"MapHasKey": p["MapHasKey"]}
+        if "MapEmpty" in p:
+            return {"MapEmpty": p["MapEmpty"]}
+        if "MapForAll" in p:
+            return {"MapForAll": p["MapForAll"]}
+        if "MapExists" in p:
+            return {"MapExists": p["MapExists"]}
+        # Set predicates
+        if "SetContains" in p:
+            return {"SetContains": p["SetContains"]}
+        if "SetSubset" in p:
+            return {"SetSubset": p["SetSubset"]}
+        if "SetEmpty" in p:
+            return {"SetEmpty": p["SetEmpty"]}
+        if "SetExists" in p:
+            return {"SetExists": p["SetExists"]}
+        # Option / Result predicates
+        if "IsSome" in p:
+            return {"IsSome": p["IsSome"]}
+        if "IsNone" in p:
+            return {"IsNone": p["IsNone"]}
+        if "IsOk" in p:
+            return {"IsOk": p["IsOk"]}
+        if "IsErr" in p:
+            return {"IsErr": p["IsErr"]}
+        # Quantifiers
+        if "ForAll" in p:
+            return {"ForAll": p["ForAll"]}
+        if "Exists" in p:
+            return {"Exists": p["Exists"]}
+        # String / Seq predicates
+        if "StrContains" in p:
+            return {"StrContains": p["StrContains"]}
+        if "StrPrefix" in p:
+            return {"StrPrefix": p["StrPrefix"]}
+        if "StrSuffix" in p:
+            return {"StrSuffix": p["StrSuffix"]}
+        if "SeqContains" in p:
+            return {"SeqContains": p["SeqContains"]}
     if isinstance(p, str) and p in ("True", "False"):
         return p
     return p
@@ -1790,6 +2111,308 @@ def _resolve_req(args, func_info: dict) -> str:
     raise SystemExit("--req is required (or use --req-from-doc to extract from source comments)")
 
 
+# ---------------------------------------------------------------------------
+# E4: Interactive spec refinement loop
+# ---------------------------------------------------------------------------
+
+
+def _write_spec(design: dict, out_path: str) -> None:
+    """Write *design* as JSON to *out_path*, printing a confirmation line."""
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(design, fh, indent=2)
+    print(f"\nSpec written to {out_path}")
+
+
+def cmd_refine_loop(args, api_key: str) -> None:
+    """E4: multi-round interactive (or batch) spec refinement."""
+    # a. Extract signature; seed accumulated requirement from --req.
+    print(f"Auto-detecting language for {args.file}...")
+    func_info = extract_any(args.file, args.func)
+    print(f"  Language: {func_info.get('_lang', '?')}")
+    print(f"  Signature: {func_info['source']}")
+    accumulated_req: str = args.req
+
+    # Locate verifier exe (release preferred).
+    here = Path(__file__).resolve().parent
+    verify_exe = here / "utp-verify" / "target" / "release" / "utp-verify.exe"
+    if not verify_exe.exists():
+        verify_exe = here / "utp-verify" / "target" / "debug" / "utp-verify.exe"
+    has_verifier = verify_exe.exists()
+    effective_z3 = os.environ.get("UTP_Z3", "z3")
+
+    # b. Batch mode: split constraints on '|'.
+    batch_constraints: list = []
+    is_batch = args.batch is not None
+    if is_batch:
+        batch_constraints = [c.strip() for c in args.batch.split("|") if c.strip()]
+    batch_idx = 0
+
+    last_design: dict = {}
+    max_rounds = 10
+    round_num = 0
+    while round_num < max_rounds:
+        round_num += 1
+        print(f"\n--- Round {round_num} ---")
+        print(f"Requirement: {accumulated_req}")
+
+        # Synthesise; on LLM/network error, retry the same round (item d).
+        try:
+            if has_verifier:
+                design = synthesize_spec_verified(
+                    func_info, accumulated_req, api_key, z3_path=effective_z3
+                )
+            else:
+                design = normalise_design(
+                    synthesize_spec(func_info, accumulated_req, api_key)
+                )
+        except KeyboardInterrupt:
+            raise
+        except BaseException as exc:
+            print(f"[synthesis error] {exc}")
+            round_num -= 1   # retry same round
+            continue
+
+        last_design = design
+
+        # Run utp-verify check and print report lines.
+        if has_verifier:
+            with tempfile.NamedTemporaryFile(
+                suffix=".json", delete=False, mode="w", encoding="utf-8"
+            ) as tf:
+                json.dump(design, tf)
+                tmp_path = tf.name
+            try:
+                env = os.environ.copy()
+                env["UTP_Z3"] = effective_z3
+                result = subprocess.run(
+                    [str(verify_exe), "check", "--spec", tmp_path, "--no-cache"],
+                    capture_output=True, encoding="utf-8", errors="replace",
+                    env=env, timeout=60,
+                )
+                for line in (result.stdout + result.stderr).rstrip().splitlines():
+                    print(line)
+            finally:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+        else:
+            print("  (utp-verify not found; spec synthesised without Z3 check)")
+        # Decide next step: batch vs interactive.
+        if is_batch:
+            if batch_idx < len(batch_constraints):
+                extra = batch_constraints[batch_idx]
+                batch_idx += 1
+                print(f"[batch] Adding constraint: {extra}")
+                accumulated_req += f"; {extra}"
+            else:
+                # All batch constraints consumed; final synthesis done.
+                _write_spec(design, args.out)
+                return
+        else:
+            try:
+                inp = input(
+                    "\nAdd a constraint (Enter to accept, q to quit): "
+                ).strip()
+            except EOFError:
+                inp = ""
+            if inp == "":
+                _write_spec(design, args.out)
+                return
+            if inp.lower() == "q":
+                _write_spec(last_design or design, args.out)
+                return
+            accumulated_req += f"; {inp}"
+
+    # c. Cap of 10 rounds.
+    print(f"\n[refine-loop] Maximum of {max_rounds} rounds reached.")
+    if last_design:
+        _write_spec(last_design, args.out)
+
+
+# ---------------------------------------------------------------------------
+# R1: Counterexample-driven code repair loop
+# ---------------------------------------------------------------------------
+
+def repair_code(func_info: dict, orig_source: str, ce_text: str, api_key: str) -> str:
+    """Call the LLM to repair a function that failed verification.
+
+    Returns the repaired function source (complete def block).
+    Raises RuntimeError on network/HTTP failure.
+    In UTP_FAKE_LLM=1 mode returns the original function unchanged.
+    """
+    if os.environ.get("UTP_FAKE_LLM") == "1":
+        return func_info["source"]
+
+    import requests
+    prompt = (
+        f"The following function failed formal verification.\n\n"
+        f"Original function:\n```\n{func_info['source']}\n```\n\n"
+        f"Verifier counterexample (variable assignments and failing obligation):\n"
+        f"```\n{ce_text.strip()}\n```\n\n"
+        f"Requirement: {func_info.get('_req', '')}\n\n"
+        "Return ONLY the corrected complete function (the full `def ...` block). "
+        "No explanation, no markdown fences, no extra text."
+    )
+    try:
+        resp = requests.post(
+            API_BASE,
+            headers={"Content-Type": "application/json",
+                     "Authorization": f"Bearer {api_key}"},
+            json={
+                "model": API_MODEL,
+                "messages": [
+                    {"role": "system",
+                     "content": "You are a formal-methods assistant that repairs code "
+                                "to satisfy UTP Design specifications. Return only the "
+                                "fixed function, no explanation."},
+                    {"role": "user", "content": prompt},
+                ],
+            },
+            timeout=120,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+    except Exception as e:
+        raise RuntimeError(str(e)) from e
+
+    content = (body.get("choices") or [{}])[0].get("message", {}).get("content", "").strip()
+    # Strip markdown fences if LLM added them despite instructions
+    if content.startswith("```"):
+        lines = content.split("\n")
+        content = "\n".join(lines[1:])
+    if content.endswith("```"):
+        content = "\n".join(content.split("\n")[:-1])
+    return content.strip()
+
+
+def _replace_function_in_source(source: str, func_name: str, new_func: str) -> str:
+    """Replace the named function in *source* with *new_func*.
+
+    Strategy: match from `def func_name(` to the next top-level `def ` /
+    `class ` or end-of-file, preserving everything outside the matched block.
+    """
+    import re
+    # Match the function definition and its body (indent-aware top-level boundary)
+    pattern = re.compile(
+        r'(^def ' + re.escape(func_name) + r'\s*\(.*?)(?=^(?:def |class |\Z))',
+        re.MULTILINE | re.DOTALL,
+    )
+    new_func_block = new_func.rstrip() + "\n\n"
+    replaced, count = pattern.subn(new_func_block, source, count=1)
+    if count == 0:
+        # Fallback: append at end (function not found by pattern)
+        replaced = source.rstrip() + "\n\n" + new_func_block
+    return replaced
+
+
+def cmd_repair(args, api_key: str) -> None:
+    """R1: counterexample-driven code repair loop."""
+    here = Path(__file__).resolve().parent
+    verify_exe = here / "utp-verify" / "target" / "release" / "utp-verify.exe"
+    if not verify_exe.exists():
+        verify_exe = here / "utp-verify" / "target" / "debug" / "utp-verify.exe"
+    has_verifier = verify_exe.exists()
+    effective_z3 = os.environ.get("UTP_Z3", "z3")
+    out_path = args.out or args.file
+
+    print(f"[repair] file={args.file}  func={args.func}")
+    print(f"[repair] requirement: {args.req}")
+
+    # Read original source
+    try:
+        source = open(args.file, encoding="utf-8", errors="replace").read()
+    except OSError as e:
+        raise SystemExit(f"[repair] cannot read {args.file}: {e}")
+
+    for round_num in range(1, args.max_rounds + 1):
+        print(f"\n--- Repair round {round_num}/{args.max_rounds} ---")
+
+        # Extract current function signature from (possibly updated) source
+        try:
+            func_info = extract_any(out_path, args.func)
+        except Exception as e:
+            print(f"[repair] extract failed: {e}")
+            break
+        func_info["_req"] = args.req
+
+        # Synthesise spec
+        try:
+            if has_verifier:
+                spec = synthesize_spec_verified(func_info, args.req, api_key,
+                                                z3_path=effective_z3)
+            else:
+                spec = normalise_design(synthesize_spec(func_info, args.req, api_key))
+        except Exception as e:
+            print(f"[repair] spec synthesis failed: {e}")
+            break
+
+        if not has_verifier:
+            print("[repair] utp-verify not found; writing spec only.")
+            break
+
+        # Run utp-verify check
+        with tempfile.NamedTemporaryFile(suffix=".json", delete=False,
+                                         mode="w", encoding="utf-8") as tf:
+            json.dump(spec, tf)
+            tmp_spec = tf.name
+
+        try:
+            env = os.environ.copy()
+            env["UTP_Z3"] = effective_z3
+            result = subprocess.run(
+                [str(verify_exe), "check", "--spec", tmp_spec,
+                 "--output", "json", "--no-cache"],
+                capture_output=True, encoding="utf-8", errors="replace",
+                env=env, timeout=60,
+            )
+        finally:
+            try:
+                os.unlink(tmp_spec)
+            except OSError:
+                pass
+
+        if result.returncode == 0:
+            if round_num == 1:
+                print(f"✓ verified, no repair needed")
+            else:
+                print(f"✓ repaired in {round_num - 1} round(s)")
+            return
+
+        # Extract counterexample details
+        ce_text = (result.stdout + result.stderr).strip()
+        try:
+            check_result = json.loads(result.stdout.strip())
+            ce_text = "\n".join(check_result.get("details", [ce_text]))
+        except (json.JSONDecodeError, ValueError):
+            pass
+
+        print(f"  Verification failed. Counterexample:\n{ce_text[:400]}")
+
+        if round_num == args.max_rounds:
+            break
+
+        # Call LLM for repair
+        print("  Calling LLM to repair code...")
+        try:
+            new_func = repair_code(func_info, source, ce_text, api_key)
+        except RuntimeError as e:
+            print(f"[repair] LLM error: {e}")
+            break
+
+        # Replace function in source and write
+        source = _replace_function_in_source(source, args.func, new_func)
+        try:
+            with open(out_path, "w", encoding="utf-8") as fh:
+                fh.write(source)
+            print(f"  Repaired code written to {out_path}")
+        except OSError as e:
+            print(f"[repair] cannot write {out_path}: {e}")
+            break
+
+    print(f"✗ could not repair after {args.max_rounds} round(s)")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Synthesise UTP specs (Design or StateMachine) via LLM")
     sub = parser.add_subparsers(dest="mode", required=True)
@@ -1828,6 +2451,12 @@ def main():
     p_ts.add_argument("--req",  required=True, help="Natural-language requirement")
     p_ts.add_argument("--out",  default="spec.json", help="Output JSON file")
 
+    p_sol = sub.add_parser("solidity", help="Synthesise a Design spec from a Solidity function")
+    p_sol.add_argument("--file", required=True, help="Solidity source file (.sol)")
+    p_sol.add_argument("--func", required=True, help="Function name")
+    p_sol.add_argument("--req",  required=True, help="Natural-language requirement")
+    p_sol.add_argument("--out",  default="spec.json", help="Output JSON file")
+
     p_ft = sub.add_parser("from-tests", help="Infer a Design spec consistent with given test cases")
     p_ft.add_argument("--tests", required=True, help="JSON file: list of {inputs, outputs} cases")
     p_ft.add_argument("--func",  required=True, help="Function name")
@@ -1841,10 +2470,27 @@ def main():
                        help="Use docstring/leading comment as requirement (--req overrides)")
     p_vt.add_argument("--out",  default="spec.json", help="Output JSON file")
 
+    p_rl = sub.add_parser("refine-loop", help="Interactive multi-round spec refinement (E4)")
+    p_rl.add_argument("--file",  required=True, help="Source file (any supported language)")
+    p_rl.add_argument("--func",  required=True, help="Function name")
+    p_rl.add_argument("--req",   required=True, help="Base natural-language requirement")
+    p_rl.add_argument("--out",   default="spec.json", help="Output JSON file")
+    p_rl.add_argument("--batch", default=None,
+                      help="Pipe-separated extra constraints for batch mode (e.g. 'c1|c2')")
+
     p_ex = sub.add_parser("explain", help="LLM plain-language explanation of a counterexample (E1)")
     p_ex.add_argument("--spec-name", default="<spec>", help="Name of the failing spec")
     p_ex.add_argument("--details", default="-",
                       help="File containing failure details, or '-' for stdin")
+
+    p_rp = sub.add_parser("repair", help="Counterexample-driven code repair loop (R1)")
+    p_rp.add_argument("--file",       required=True, help="Source file containing the function")
+    p_rp.add_argument("--func",       required=True, help="Function name to repair")
+    p_rp.add_argument("--req",        required=True, help="Natural-language requirement")
+    p_rp.add_argument("--out",        default=None,  help="Output file (default: overwrite --file)")
+    p_rp.add_argument("--max-rounds", type=int, default=3, dest="max_rounds",
+                      help="Maximum repair iterations (default: 3)")
+    p_rp.add_argument("--lang",       default=None,  help="Language override (optional)")
 
     args = parser.parse_args()
 
@@ -1918,6 +2564,25 @@ def main():
             json.dump(design, f, indent=2)
         print(f"Spec written to {out_path}")
 
+    elif args.mode == "solidity":
+        source = open(args.file, encoding="utf-8").read()
+        print(f"Extracting '{args.func}' from {args.file} (Solidity)...")
+        func_info = extract_function_sol(source, args.func)
+        print(f"  Signature: {func_info['source']}")
+        if func_info.get("_security_notes"):
+            print("  Security notes:")
+            for note in func_info["_security_notes"]:
+                print(f"    - {note}")
+
+        print("Calling LLM to synthesise spec...")
+        design = synthesize_spec(func_info, args.req, api_key)
+        design = normalise_design(design)
+
+        out_path = args.out
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(design, f, indent=2)
+        print(f"Spec written to {out_path}")
+
     elif args.mode == "verilog":
         import pathlib
         ext = pathlib.Path(args.file).suffix.lower()
@@ -1963,17 +2628,13 @@ def main():
             json.dump(design, f, indent=2)
         print(f"Spec written to {out_path}")
 
-    else:  # machine
-        print("Calling LLM to synthesise state machine...")
-        sm = synthesize_machine(args.desc, api_key)
-        sm = normalise_machine(sm)
+    elif args.mode == "refine-loop":
+        cmd_refine_loop(args, api_key)
 
-        out_path = args.out
-        with open(out_path, "w", encoding="utf-8") as f:
-            json.dump(sm, f, indent=2)
-        print(f"Machine spec written to {out_path}")
+    elif args.mode == "repair":
+        cmd_repair(args, api_key)
 
-    if args.mode == "explain":
+    elif args.mode == "explain":
         if args.details == "-":
             details_text = sys.stdin.read()
         else:
@@ -1984,6 +2645,16 @@ def main():
         except Exception as e:
             print(f"explanation unavailable: {e}", file=sys.stderr)
             sys.exit(1)
+
+    else:  # machine
+        print("Calling LLM to synthesise state machine...")
+        sm = synthesize_machine(args.desc, api_key)
+        sm = normalise_machine(sm)
+
+        out_path = args.out
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(sm, f, indent=2)
+        print(f"Machine spec written to {out_path}")
 
 
 if __name__ == "__main__":

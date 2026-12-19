@@ -1,0 +1,28 @@
+{
+  "name": "map_forall_test",
+  "params": [
+    {"name": "m", "ty": {"MapT": {"key": "Int", "val": "Int"}}}
+  ],
+  "returns": [],
+  "pre": "True",
+  "post": {
+    "MapForAll": {
+      "map": {"Var": "m"},
+      "key_var": "kk",
+      "sentinel": {"IntLit": 0},
+      "body": {
+        "Cmp": {
+          "lhs": {
+            "MapGet": {
+              "map": {"Var": "m"},
+              "key": {"Var": "kk"}
+            }
+          },
+          "op": "Ge",
+          "rhs": {"IntLit": 0}
+        }
+      }
+    }
+  },
+  "invariants": []
+}

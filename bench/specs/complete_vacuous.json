@@ -1,0 +1,14 @@
+{
+  "name": "complete_vacuous_post",
+  "params": [
+    {"name": "x", "ty": "Int"}
+  ],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre": {"Cmp": {"lhs": {"Var": "x"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+  "post": {
+    "Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

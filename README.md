@@ -39,6 +39,7 @@ python run.py --file examples\banking.py --func transfer `
 | C / C++ | `.c` `.cpp` `.cc` `.h` `.hpp` | Regex |
 | Verilog / SystemVerilog | `.v` `.sv` | Port extraction → StateMachine |
 | VHDL | `.vhd` `.vhdl` | Port extraction → StateMachine |
+| Solidity | `.sol` | Regex, signature + security notes (payable, uint underflow) |
 
 ---
 
@@ -47,9 +48,12 @@ python run.py --file examples\banking.py --func transfer `
 | Type | What it checks | Command |
 |---|---|---|
 | **Function (Design)** | Pre/post conditions, data invariants, refinement | `check`, `refine` |
-| **State machine** | Safety (forbidden states), liveness (reachable states), invariants | `machine` |
-| **Concurrent system** | Joint invariants across interleaving components, deadlock | `concurrent` |
+| **State machine** | Safety (forbidden states), liveness (reachable states), invariants, LTL, livelock | `machine` |
+| **Concurrent system** | Joint invariants across interleaving components, deadlock, livelock | `concurrent` |
 | **Protocol** | Service A's output satisfies service B's precondition | `protocol` |
+| **Completeness** | Pre too strong (clause removable), post too weak (trivial or invariant gap) | `complete` |
+| **Probabilistic** | Probability lower bound: post_certain must hold always, post_probable must hold for ≥ threshold fraction of outcomes | `probabilistic` |
+| **Batch** | Whole directory of JSON specs, auto-detects type, aggregated SARIF | `batch` |
 
 ---
 
@@ -65,6 +69,19 @@ python run.py --file src\payments.py --func transfer \
 # Explicit language
 python run.py --file src\banking.go --lang go --func Transfer \
   --req "..." --impl examples\transfer_impl_buggy.json
+```
+
+### Batch verify a directory of specs
+
+```powershell
+# Verify every JSON spec in a directory (auto-detects design/machine/concurrent/protocol)
+python run.py --spec-dir examples\
+
+# Equivalent direct binary call; write an aggregated SARIF file
+utp-verify batch --dir examples\ --output results.txt --sarif-out results.sarif
+
+# Filter to a subset by glob pattern
+utp-verify batch --dir examples\ --filter "solidity_*" --output sarif
 ```
 
 ### Synthesise spec only
@@ -87,6 +104,11 @@ python synth.py machine \
 python synth.py concurrent \
   --desc "Two threads sharing a mutex-protected critical section." \
   --out mutex.json
+
+# Solidity function (also works with `synth auto --file contract.sol`)
+python synth.py solidity --file examples\banking.sol --func transfer \
+  --req "moves amount from the sender's balance to the recipient's, neither balance goes negative" \
+  --out transfer_spec.json
 
 # Hardware module (Verilog/VHDL)
 python synth.py verilog --file rtl\uart_rx.v --module uart_rx \
@@ -123,23 +145,39 @@ utp-verify concurrent --spec mutex.json
 utp-verify protocol --spec protocol.json
 ```
 
-### MCP server (Cursor / Claude Code)
+### MCP server (Cursor / Claude Code / Codex CLI)
 
 ```powershell
-# Add to ~/.cursor/mcp.json:
+# Cursor / Claude Code — add to ~/.cursor/mcp.json:
 # { "mcpServers": { "utp-verify": {
 #     "command": "E:\\Project\\UTP\\utp-verify\\target\\release\\utp-mcp.exe",
 #     "env": { "UTP_Z3": "E:\\Project\\UTP\\tools\\z3-5.5.0-x64-win\\bin\\z3.exe" }
 # }}}
+
+# OpenAI Codex CLI — add to ~/.codex/config.toml:
+# [mcp_servers.utp-verify]
+# command = "E:\\Project\\UTP\\utp-verify\\target\\release\\utp-mcp.exe"
+# env = { UTP_Z3 = "E:\\Project\\UTP\\tools\\z3-5.5.0-x64-win\\bin\\z3.exe" }
 ```
 
-Tools exposed: `check_spec`, `check_refinement`.
+Tools exposed (all accept a JSON string or a path to a .json file):
+
+| Tool | Checks |
+|---|---|
+| `check_spec` | Design consistency (pre/post/invariants) |
+| `check_refinement` | Implementation refines requirement spec |
+| `check_machine` | StateMachine safety/liveness/invariants/LTL |
+| `check_protocol` | Two-service interface compatibility |
+| `check_concurrent` | Concurrent joint invariants & deadlock |
+| `check_complete` | Spec completeness (pre too strong / post too weak) |
+| `batch_dir` | Batch-verify a directory (`dir`, optional `filter` glob) |
+| `spec_diff` | Semantic diff: EQUIVALENT / STRENGTHENING / BREAKING / INCOMPATIBLE |
 
 ---
 
 ## Architecture
 
-UTP Verify has three layers. The **IR layer** (Rust `ir/mod.rs`) encodes programs and specifications uniformly as UTP predicates over observation variables — `Pred` and `Expr` types that cover integer arithmetic, strings, sequences, and state machine references. The **SMT layer** (`smt/mod.rs`, `smt/machine.rs`, `smt/concurrent.rs`) translates these predicates to SMT-LIB2 and discharges proof obligations through a standalone Z3 executable; refinement checks use framed implication, state machines use bounded reachability, and concurrent systems use interleaving product construction. The **LLM synthesis layer** (`synth.py`) extracts function signatures from source files, sends only the signature and a natural-language requirement to an LLM, and parses the returned UTP Design JSON — the function body is never sent, so the spec is derived from intent, not from code.
+UTP Verify has three layers. The **IR layer** (Rust `ir/mod.rs`) encodes programs and specifications uniformly as UTP predicates over observation variables — `Pred` and `Expr` types that cover integer arithmetic, strings, sequences, maps, sets, bit-vectors, and state machine references. `BigLit` handles arbitrary-precision integer constants (uint256 scale). The **SMT layer** (`smt/mod.rs`, `smt/machine.rs`, `smt/concurrent.rs`) translates these predicates to SMT-LIB2 and discharges proof obligations through a standalone Z3 executable; refinement checks use framed implication, state machines use bounded reachability with optional k-induction, concurrent systems use interleaving product construction, and Map/Set quantifier predicates with a `bound` field are expanded inline to avoid Z3 quantifier instability. The **LLM synthesis layer** (`synth.py`) extracts function signatures from source files, sends only the signature and a natural-language requirement to an LLM, and parses the returned UTP Design JSON — the function body is never sent, so the spec is derived from intent, not from code.
 
 ---
 
@@ -147,15 +185,15 @@ UTP Verify has three layers. The **IR layer** (Rust `ir/mod.rs`) encodes program
 
 ```
 utp-verify/          Rust core (cargo build --release)
-  src/main.rs        CLI: check / refine / machine / concurrent / protocol / demo
-  src/mcp.rs         MCP server for Cursor / Claude Code
-  src/ir/            UTP predicate IR
-  src/smt/           Z3 encoding and dispatch
-  src/report/        Result formatting
-synth.py             LLM spec synthesis (Python)
-run.py               End-to-end pipeline
-examples/            Sample specs and source files
-tools/z3-*/          Z3 binary (downloaded by setup.ps1)
+  src/main.rs        CLI: check / refine / machine / concurrent / protocol / complete / batch / demo
+  src/mcp.rs         MCP server (8 tools) for Cursor / Claude Code / Codex CLI
+  src/ir/            UTP predicate IR (14 types, BigLit, MapDelete, SetRemove)
+  src/smt/           Z3 encoding and dispatch (bound expansion for Map/Set quantifiers)
+  src/report/        Result formatting (SARIF, JSON, text)
+synth.py             LLM spec synthesis (Python, 11 languages)
+run.py               End-to-end pipeline (--file single / --spec-dir batch)
+examples/            92 sample specs (62 pass + 21 fail + Solidity templates)
+tools/               spec_diff.py, z3-*/
 .anthropic-key       LLM API key (never committed)
 ```
 
@@ -187,9 +225,10 @@ tools/z3-*/          Z3 binary (downloaded by setup.ps1)
 | `Bool` | `"Bool"` | Bool |
 | `Float` | `"Float"` | Real |
 | `Str` | `"Str"` | String |
+| `Char` | `"Char"` | String (len=1) |
 | `List(T)` | `{"List": "Int"}` | Seq |
 | `Option(T)` | `{"Option": "Int"}` | dual-var (`x__some` Bool + `x` T) |
-| `WInt{w}` | `{"WInt":{"width":8}}` | BitVec w |
+| `WInt{w}` | `{"WInt":{"width":8}}` | BitVec w (8/16/32/64) |
 | `Tuple` | `{"Tuple":{"fields":["Int","Bool"]}}` | flattened (`t__0`, `t__1`) |
 | `Result<T,E>` | `{"ResultT":{"ok":"Int","err":"Int"}}` | dual-var (`r__ok` Bool + `r__val` T) |
 | `Map<K,V>` | `{"MapT":{"key":"Int","val":"Int"}}` | Array K V |
@@ -199,17 +238,45 @@ tools/z3-*/          Z3 binary (downloaded by setup.ps1)
 
 ### Extended predicates
 
-| Predicate | JSON key | Meaning |
-|---|---|---|
-| Map membership | `MapHasKey` | `(select m k) ≠ sentinel` |
-| Set membership | `SetContains` | `(select s e) = true` |
-| Option presence | `IsSome` / `IsNone` | `x__some = true/false` |
-| Result state | `IsOk` / `IsErr` | `r__ok = true/false` |
-| Quantifier | `ForAll` / `Exists` | expanded over bounded range |
+| Predicate | JSON key | `bound` supported | Meaning |
+|---|---|---|---|
+| Map membership | `MapHasKey` | — | `(select m k) ≠ sentinel` |
+| Map empty | `MapEmpty` | ✓ | all keys equal sentinel |
+| Map universal | `MapForAll` | ✓ | ∀ keys present: body holds |
+| Map existential | `MapExists` | ✓ | ∃ key present: body holds |
+| Set membership | `SetContains` | — | `(select s e) = true` |
+| Set subset | `SetSubset` | ✓ | ∀ e in sub: e in sup |
+| Set empty | `SetEmpty` | ✓ | all elements false |
+| Set existential | `SetExists` | ✓ | ∃ element: body holds |
+| Option presence | `IsSome` / `IsNone` | — | `x__some = true/false` |
+| Result state | `IsOk` / `IsErr` | — | `r__ok = true/false` |
+| Quantifier | `ForAll` / `Exists` | ✓ | expanded over bounded range |
+
+**`bound` field**: add `"bound": {"IntLit": n}` to any ✓ predicate to expand it into `n` base predicates at encode time — no Z3 quantifier is emitted, eliminating quantifier instability on small finite domains.
+
+```json
+{"MapForAll": {"map": {"Var": "balances"}, "key_var": "k",
+               "sentinel": {"IntLit": 0},
+               "body": {"Cmp": {"lhs": {"MapGet": {"map": {"Var": "balances"},
+                                                   "key": {"Var": "k"}}},
+                                "op": "Ge", "rhs": {"IntLit": 0}}},
+               "bound": {"IntLit": 3}}}
+```
 
 ### Extended expressions
 
-`Abs`, `Floor`, `Ceil` (Float only) · `MapGet` / `MapSet` · `SetAdd` · `TupleGet` · `FieldGet` · `EnumVal` · `OkVal` / `ErrVal` · `BitAnd` / `BitOr` / `BitXor` / `Shl` / `Shr`
+| Expression | JSON key | Notes |
+|---|---|---|
+| Map read | `MapGet{map,key}` | `(select m k)` |
+| Map write | `MapSet{map,key,val}` | `(store m k v)` |
+| Map delete (sentinel write) | `MapDelete{map,key,sentinel}` | `(store m k s)` |
+| Set add | `SetAdd{set,elem}` | `(store s e true)` |
+| Set remove | `SetRemove{set,elem}` | `(store s e false)` |
+| Arbitrary-precision integer | `{"BigLit": "115792..."}` | uint256-scale constants, bypasses i64 limit |
+| Float ops | `Abs` / `Floor` / `Ceil` | Real only |
+| Bit ops | `BitAnd` / `BitOr` / `BitXor` / `Shl` / `Shr` | WInt (BitVec) only |
+| Tuple/Struct/Enum | `TupleGet` / `FieldGet` / `EnumVal` | index / field-name / variant |
+| Result accessors | `OkVal` / `ErrVal` | value inside Ok/Err |
 
 ### Design extensions
 
@@ -236,12 +303,21 @@ utp-verify check --spec spec.json
 # JSON (for tooling / MCP)
 utp-verify check --spec spec.json --output json
 
-# SARIF 2.1.0 (GitHub Code Scanning)
-utp-verify check --spec spec.json --output sarif
+# SARIF 2.1.0 (GitHub Code Scanning) — works for ALL commands:
+# check/refine → UTP001, machine → UTP002, concurrent → UTP003,
+# protocol → UTP004, complete → UTP005
+utp-verify check      --spec spec.json        --output sarif
+utp-verify machine    --spec order_sm.json    --output sarif
+utp-verify concurrent --spec mutex.json       --output sarif
+utp-verify protocol   --spec protocol.json    --output sarif
+# --sarif-out file.sarif writes the file as well; --no-cache forces a fresh Z3 run
 
-# Skip Z3 if result is cached
-utp-verify check --spec spec.json          # auto-caches in .utp-cache.json
-utp-verify check --spec spec.json --no-cache  # bypass cache
+# Batch: aggregate SARIF across a whole directory
+utp-verify batch --dir examples\ --output results.txt --sarif-out results.sarif
+
+# Skip Z3 if result is cached (default); bypass with --no-cache
+utp-verify check --spec spec.json
+utp-verify check --spec spec.json --no-cache
 ```
 
 ### Python pipeline extras
@@ -260,3 +336,229 @@ python synth.py from-tests --tests examples\transfer_tests.json --func transfer
 python run.py --file src\pay.py --func transfer --req "..."
 # add --no-explain to skip LLM explanation
 ```
+
+---
+
+## Solidity verification templates
+
+Ready-made specs in `examples/` cover the most common Solidity security patterns:
+
+| File | Pattern verified |
+|---|---|
+| `solidity_uint32_add.json` | uint32 overflow guard (`a + b ≤ 2³²-1`) |
+| `solidity_uint256_add.json` | uint256 overflow guard (`a + b ≤ 2²⁵⁶-1`, uses `BigLit`) |
+| `solidity_cei_withdraw.json` | CEI (Checks-Effects-Interactions) withdraw + MapForAll balance ≥ 0 |
+| `solidity_reentrancy_guard.json` | Reentrancy lock acquire/release + balance invariant |
+| `solidity_erc20_transfer.json` | ERC-20 dual-balance MapSet + conservation invariant |
+
+Use them as starting points for your own contract specs:
+
+```powershell
+# Verify the ERC-20 transfer template
+utp-verify check --spec examples\solidity_erc20_transfer.json
+
+# Synthesise a spec for your own Solidity function
+python synth.py solidity --file contracts\Token.sol --func transfer \
+  --req "moves amount from sender to recipient, neither balance goes negative" \
+  --out transfer_spec.json
+```
+
+---
+
+Detect semantic breaking changes between two versions of a spec:
+
+```powershell
+python tools/spec_diff.py examples/transfer_req_spec.json examples/transfer_impl_correct.json
+python tools/spec_diff.py examples/transfer_req_spec.json examples/transfer_impl_buggy.json
+```
+
+Output shows whether the new spec is `EQUIVALENT`, `STRENGTHENING`, `BREAKING`, or `INCOMPATIBLE`
+relative to the old one, plus individual pass/fail for each refinement direction.
+
+```
+Semantic diff: old.json -> new.json
+Old spec:  ✓ consistent (transfer)
+New spec:  ✓ consistent (transfer_buggy_impl)
+New refines old: ✗
+Old refines new: ✓
+Classification: BREAKING
+```
+
+Flags:
+
+| Flag | Effect |
+|---|---|
+| `--json` | Emit machine-readable JSON |
+| `--exe path` | Override utp-verify binary location |
+| `--z3 path` | Override Z3 binary (default: `UTP_Z3` env var) |
+| `--watch` | Poll both files every 2 s and re-run on change |
+
+Exit code is 0 for EQUIVALENT or STRENGTHENING, 1 for BREAKING / INCOMPATIBLE / invalid spec.
+
+---
+
+## Interactive spec refinement
+
+Add natural-language constraints one round at a time. Each round re-synthesises
+the spec with the accumulated requirement and re-verifies it with Z3; the final
+accepted spec is written to `--out`.
+
+```powershell
+# Interactive mode: prompts "Add a constraint" after each verification round.
+# Press Enter with no text to accept the current spec; type q to quit.
+python synth.py refine-loop --file src\payments.py --func transfer `
+  --req "moves amount between accounts" --out spec.json
+
+# Batch (non-interactive): pipe-separated constraints, no prompts.
+# Runs one extra round per constraint, writes --out after the last round.
+python synth.py refine-loop --file src\payments.py --func transfer `
+  --req "moves amount between accounts" `
+  --batch "balances stay non-negative|amount must be positive" `
+  --out spec.json
+```
+
+**Offline smoke test** (no LLM key or network required):
+
+```powershell
+$env:UTP_FAKE_LLM = "1"
+$env:UTP_Z3       = "E:\Project\UTP\tools\z3-5.5.0-x64-win\bin\z3.exe"
+Set-Location E:\Project\UTP
+
+python synth.py refine-loop `
+  --file examples\banking.py --func transfer `
+  --req "transfer moves amount between accounts" `
+  --batch "balances stay non-negative|amount must be positive" `
+  --out examples\refine_loop_out.json
+
+# Verify the written spec — expect exit 0
+.\utp-verify\target\release\utp-verify.exe check `
+  --spec examples\refine_loop_out.json --no-cache
+```
+
+`UTP_FAKE_LLM=1` bypasses the LLM relay and returns a canned transfer spec
+(identical to `examples/transfer_req_spec.json`). Useful for CI and local
+offline testing.
+
+---
+
+## Code repair
+
+When verification fails, feed the counterexample back to the LLM to automatically
+repair the source function, then re-verify — up to `--max-rounds` times.
+
+```powershell
+# Repair a function that fails its requirement
+python synth.py repair --file src/payments.py --func transfer `
+  --req "moves amount between accounts, balances stay non-negative"
+
+# Save the repaired function to a new file instead of overwriting
+python synth.py repair --file src/payments.py --func transfer `
+  --req "..." --out src/payments_fixed.py --max-rounds 3
+```
+
+Flags:
+
+| Flag | Effect |
+|------|--------|
+| `--file` | Source file containing the function to repair |
+| `--func` | Function name |
+| `--req` | Natural-language requirement |
+| `--out` | Output file (default: overwrites `--file`) |
+| `--max-rounds` | Maximum repair iterations (default: 3) |
+| `--lang` | Language override (default: auto-detected) |
+
+The repair loop: synthesise spec → verify → if fail, ask LLM to fix code →
+re-extract → re-verify → repeat.
+
+---
+
+## Probabilistic verification (pGCL probability obligations)
+
+Verify that a postcondition holds with probability ≥ a given threshold.
+Uses bounded outcome expansion: Z3 checks whether there exists an assignment
+where at least ⌈threshold × outcomes⌉ of `outcomes` symbolic results satisfy
+`post_probable`.
+
+```powershell
+utp-verify probabilistic --spec examples/prob_test.json
+```
+
+Spec format:
+
+```json
+{
+  "type": "probabilistic",
+  "name": "nonneg_probable",
+  "params":  [{"name": "x",      "ty": "Int"}],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre":           {"Cmp": {"lhs": {"Var":       "x"},      "op": "Ge", "rhs": {"IntLit": 0}}},
+  "post_certain":  {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": -1000}}},
+  "post_probable": {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+  "threshold": 0.8,
+  "outcomes": 10
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `post_certain` | Must hold for **all** outcomes (classical Design check) |
+| `post_probable` | Must hold for ≥ `threshold` fraction of `outcomes` |
+| `threshold` | Probability lower bound (0.0–1.0) |
+| `outcomes` | Number of symbolic outcomes to expand (default: 10) |
+
+---
+
+## VS Code extension
+
+A lightweight extension lives in `vscode\utp-verify\`. It adds three commands —
+`UTP: Verify current JSON spec` (runs `check` and turns `✗` / `?` output lines
+into Problems-panel diagnostics), `UTP: Produce SARIF for current spec`
+(runs `check --output sarif` and offers a Save dialog for the `.sarif` file),
+and `UTP: Batch verify a spec directory` (runs `batch --dir <dir>` and shows
+the summary line as a notification).
+
+Two automatic behaviours:
+
+- **Verify on save** — set `"utp-verify.autoVerify": true`. Saving a `.json`
+  file whose content looks like a UTP spec (contains a `pre` / `post` /
+  `states` / `components` / `producer` key) silently re-runs `check`; results
+  go to the Problems panel only, no pop-up.
+- **Inline counterexample** — when verification fails and the output contains
+  a `counterexample: ...` line, the values are shown as an italic annotation
+  at the end of the spec's first line (e.g. `⚡ from=10, amount=20`). The
+  annotation is cleared automatically once the spec passes again.
+
+Local run only, no marketplace install:
+
+```powershell
+cd vscode\utp-verify
+code --extensionDevelopmentPath=.
+```
+
+Set `utp-verify.exePath` and `utp-verify.z3Path` in VS Code settings first
+(`utp-verify.autoVerify` is optional, default off).
+See `vscode\utp-verify\README.md` for details and F5 debugging.
+
+### Auto-verify on source file save
+
+Create a `.utp-watch.json` in your workspace root (run `UTP: Open watch config`
+to generate a template), then saving any watched source file triggers automatic
+verification via the `synth.py` pipeline:
+
+```json
+{
+  "watches": [
+    {
+      "file": "src/payments.py",
+      "func": "transfer",
+      "req": "moves amount between accounts, balances stay non-negative"
+    }
+  ],
+  "pythonPath": "python",
+  "synthScript": ""
+}
+```
+
+Results appear in the **Problems** panel under source `utp-verify-src`.
+Run `UTP: Repair current file` (requires a matching watch entry) to trigger
+the LLM repair loop directly from the editor.

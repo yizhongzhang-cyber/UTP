@@ -1,115 +1,97 @@
 /// Report generation: formats verification results for humans and AI agents
 
-use crate::smt::{CheckResult, ProtocolResult, RefinementResult};
+use crate::smt::{CheckResult, CompletenessResult, ProtocolResult, RefinementResult};
+use crate::smt::machine::SmCheckResult;
+use crate::smt::concurrent::ConcurrentResult;
 use crate::ir::Design;
 
 pub struct Report {
     pub design_name: String,
     pub passed: bool,
     pub details: Vec<String>,
+    /// SARIF ruleId: UTP001 check/refine, UTP002 machine, UTP003 concurrent, UTP004 protocol, UTP005 complete.
+    pub rule_id: String,
 }
 
 impl Report {
     pub fn from_check(design: &Design, result: &CheckResult) -> Self {
-        match result {
-            CheckResult::Valid => Report {
-                design_name: design.name.clone(),
-                passed: true,
-                details: vec![
-                    format!("✓ All properties verified for `{}`", design.name),
-                    format!("  Precondition:  {}", describe_pred(&design.pre)),
-                    format!("  Postcondition: {}", describe_pred(&design.post)),
-                    if design.invariants.is_empty() {
-                        "  Invariants: none".into()
-                    } else {
-                        format!("  Invariants: {} checked", design.invariants.len())
-                    },
-                ],
-            },
-            CheckResult::Counterexample(witness) => Report {
-                design_name: design.name.clone(),
-                passed: false,
-                details: {
-                    let mut d = vec![
-                        format!("✗ Property violation found in `{}`", design.name),
-                        "  Counterexample:".into(),
-                    ];
-                    for w in witness {
-                        d.push(format!("    {}", w));
-                    }
-                    d.push("  Fix: review postcondition or implementation logic.".into());
-                    d
+        let details = match result {
+            CheckResult::Valid => vec![
+                format!("✓ All properties verified for `{}`", design.name),
+                format!("  Precondition:  {}", describe_pred(&design.pre)),
+                format!("  Postcondition: {}", describe_pred(&design.post)),
+                if design.invariants.is_empty() {
+                    "  Invariants: none".into()
+                } else {
+                    format!("  Invariants: {} checked", design.invariants.len())
                 },
-            },
-            CheckResult::Unknown(reason) => Report {
-                design_name: design.name.clone(),
-                passed: false,
-                details: vec![
-                    format!("? Verification inconclusive for `{}`", design.name),
-                    format!("  Reason: {}", reason),
-                ],
-            },
-            CheckResult::VacuousPre => Report {
-                design_name: design.name.clone(),
-                passed: false,
-                details: vec![
-                    format!("✗ Vacuous specification detected in `{}`", design.name),
-                    "  ⚠ Precondition is unsatisfiable — spec is vacuous (no input can trigger it)".into(),
-                    "  Fix: review the precondition; it currently admits no inputs.".into(),
-                ],
-            },
+            ],
+            CheckResult::Counterexample(witness) => {
+                let mut d = vec![
+                    format!("✗ Property violation found in `{}`", design.name),
+                    "  Counterexample:".into(),
+                ];
+                for w in witness { d.push(format!("    {}", w)); }
+                d.push("  Fix: review postcondition or implementation logic.".into());
+                d
+            }
+            CheckResult::MinimisedCounterexample(witness) => {
+                let mut d = vec![
+                    format!("✗ Property violation found in `{}`", design.name),
+                    "  Counterexample (minimised):".into(),
+                ];
+                for w in witness { d.push(format!("    {}", w)); }
+                d.push("  Fix: review postcondition or implementation logic.".into());
+                d
+            }
+            CheckResult::Unknown(reason) => vec![
+                format!("? Verification inconclusive for `{}`", design.name),
+                format!("  Reason: {}", reason),
+            ],
+            CheckResult::VacuousPre => vec![
+                format!("✗ Vacuous specification detected in `{}`", design.name),
+                "  ⚠ Precondition is unsatisfiable — spec is vacuous (no input can trigger it)".into(),
+                "  Fix: review the precondition; it currently admits no inputs.".into(),
+            ],
+        };
+        Report {
+            design_name: design.name.clone(),
+            passed: matches!(result, CheckResult::Valid),
+            details,
+            rule_id: "UTP001".into(),
         }
     }
 
     pub fn from_refinement(result: &RefinementResult) -> Self {
         let passed = result.is_valid();
-        let mut details = vec![
-            format!(
-                "{} `{}` refines `{}`",
-                if passed { "✓" } else { "✗" },
-                result.impl_name,
-                result.spec_name
-            ),
-        ];
+        let mut details = vec![format!(
+            "{} `{}` refines `{}`",
+            if passed { "✓" } else { "✗" },
+            result.impl_name, result.spec_name
+        )];
         if !result.pre_holds {
-            details.push(
-                "  ✗ Precondition weakening failed: implementation is more restrictive than spec"
-                    .into(),
-            );
+            details.push("  ✗ Precondition weakening failed: implementation is more restrictive than spec".into());
         }
         if !result.post_holds {
-            details.push(
-                "  ✗ Postcondition strengthening failed: implementation does not guarantee spec"
-                    .into(),
-            );
+            details.push("  ✗ Postcondition strengthening failed: implementation does not guarantee spec".into());
         }
         if !result.safety_holds {
-            details.push(
-                "  ✗ Safety obligation failed: implementation accepts inputs for which it cannot guarantee the spec's properties (e.g. missing guard)".into(),
-            );
+            details.push("  ✗ Safety obligation failed: implementation accepts inputs for which it cannot guarantee the spec's properties (e.g. missing guard)".into());
         }
         if !result.invariants_hold {
-            details.push(
-                "  ✗ Invariant obligation failed: implementation does not preserve the spec's data invariants for all inputs it accepts".into(),
-            );
+            details.push("  ✗ Invariant obligation failed: implementation does not preserve the spec's data invariants for all inputs it accepts".into());
         }
         if passed {
             details.push("  ✓ All refinement obligations hold (pre, post, safety, invariants)".into());
         }
-        Report {
-            design_name: result.impl_name.clone(),
-            passed,
-            details,
-        }
+        Report { design_name: result.impl_name.clone(), passed, details, rule_id: "UTP001".into() }
     }
 
     pub fn from_protocol(result: &ProtocolResult) -> Self {
         let mut details = vec![format!(
             "{} Protocol `{}`: `{}` → `{}`",
             if result.passed { "✓" } else { "✗" },
-            result.name,
-            result.producer,
-            result.consumer
+            result.name, result.producer, result.consumer
         )];
         if result.passed {
             details.push(format!(
@@ -120,22 +102,63 @@ impl Report {
             details.push("  ✗ Interface incompatible: producer can emit a value the consumer rejects".into());
             if !result.counterexample.is_empty() {
                 details.push("  Counterexample:".into());
-                for w in &result.counterexample {
-                    details.push(format!("    {}", w));
-                }
+                for w in &result.counterexample { details.push(format!("    {}", w)); }
+            }
+        }
+        Report { design_name: result.name.clone(), passed: result.passed, details, rule_id: "UTP004".into() }
+    }
+
+    /// Build a Report from a state-machine result so SARIF/JSON output is available.
+    pub fn from_machine(result: &SmCheckResult) -> Self {
+        Report {
+            design_name: result.name.clone(),
+            passed: result.passed(),
+            details: result.report(),
+            rule_id: "UTP002".into(),
+        }
+    }
+
+    /// Build a Report from a concurrent-system result so SARIF/JSON output is available.
+    pub fn from_concurrent(result: &ConcurrentResult) -> Self {
+        Report {
+            design_name: result.name.clone(),
+            passed: result.passed(),
+            details: result.report(),
+            rule_id: "UTP003".into(),
+        }
+    }
+
+    /// Build a Report from a completeness analysis result.
+    pub fn from_completeness(design: &Design, result: &CompletenessResult) -> Self {
+        let passed = result.pre_warnings.is_empty()
+            && result.post_warnings.is_empty()
+            && !result.post_is_trivial;
+        let header = format!(
+            "{} Spec completeness: `{}`",
+            if passed { "✓" } else { "✗" },
+            design.name
+        );
+        let mut details = vec![header];
+        if passed {
+            details.push("✓ Spec completeness: no obvious gaps".into());
+        } else {
+            for w in &result.pre_warnings {
+                details.push(format!("  ⚠ {}", w));
+            }
+            for w in &result.post_warnings {
+                details.push(format!("  ✗ {}", w));
             }
         }
         Report {
-            design_name: result.name.clone(),
-            passed: result.passed,
+            design_name: design.name.clone(),
+            passed,
             details,
+            rule_id: "UTP005".into(),
         }
     }
 
     pub fn print(&self) {
-        for line in &self.details {
-            println!("{}", line);
-        }
+        for line in &self.details { println!("{}", line); }
     }
 
     pub fn to_json(&self) -> String {
@@ -143,61 +166,53 @@ impl Report {
             "design": self.design_name,
             "passed": self.passed,
             "details": self.details,
-        })
-        .to_string()
+        }).to_string()
     }
 
-    /// D4 — SARIF 2.1.0 output for GitHub Code Scanning.
-    /// One result object per failing detail line (level "error"); when the
-    /// verification passed, a single success result with level "none" is
-    /// emitted so tooling can see the run happened.
+    /// SARIF 2.1.0 output for GitHub Code Scanning.
     pub fn to_sarif(&self, spec_path: &str) -> String {
-        // SARIF artifact URIs are paths: use forward slashes regardless of host OS.
         let uri = spec_path.replace('\\', "/");
+        let rule_id = &self.rule_id;
         let results: Vec<serde_json::Value> = if self.passed {
             vec![serde_json::json!({
-                "ruleId": "UTP001",
+                "ruleId": rule_id,
                 "level": "none",
                 "message": { "text": format!("`{}` passed all verification obligations", self.design_name) },
-                "locations": [{ "physicalLocation": { "artifactLocation": { "uri": uri } } }],
+                "locations": [{"physicalLocation": {"artifactLocation": {"uri": uri}}}],
             })]
         } else {
-            self.details
-                .iter()
-                .filter(|d| d.contains('✗') || d.contains('?'))
+            self.details.iter()
+                .filter(|d| d.contains('✗') || d.contains('?') || d.contains('⚠'))
                 .map(|d| {
-                    let text = d
-                        .trim_start()
+                    let text = d.trim_start()
                         .trim_start_matches(|c: char| c == '✗' || c == '?' || c == '✓' || c == '⚠')
                         .trim_start();
                     serde_json::json!({
-                        "ruleId": "UTP001",
+                        "ruleId": rule_id,
                         "level": "error",
                         "message": { "text": text },
-                        "locations": [{ "physicalLocation": { "artifactLocation": { "uri": uri } } }],
+                        "locations": [{"physicalLocation": {"artifactLocation": {"uri": uri}}}],
                     })
-                })
-                .collect()
+                }).collect()
+        };
+        let rule_desc = match rule_id.as_str() {
+            "UTP001" => "design property violated",
+            "UTP002" => "state machine property violated",
+            "UTP003" => "concurrent system property violated",
+            "UTP004" => "protocol compatibility violated",
+            "UTP005" => "spec completeness warning",
+            _        => "verification property violated",
         };
         serde_json::json!({
             "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
             "version": "2.1.0",
-            "runs": [{
-                "tool": {
-                    "driver": {
-                        "name": "utp-verify",
-                        "informationUri": "https://github.com/",
-                        "version": "0.1.0",
-                        "rules": [{
-                            "id": "UTP001",
-                            "shortDescription": { "text": "design property violated" },
-                        }],
-                    },
-                },
-                "results": results,
-            }],
-        })
-        .to_string()
+            "runs": [{"tool": {"driver": {
+                "name": "utp-verify",
+                "informationUri": "https://github.com/",
+                "version": "0.1.0",
+                "rules": [{"id": rule_id, "shortDescription": {"text": rule_desc}}],
+            }}, "results": results}],
+        }).to_string()
     }
 }
 
@@ -206,9 +221,7 @@ fn describe_pred(pred: &crate::ir::Pred) -> String {
     match pred {
         Pred::True => "true".into(),
         Pred::False => "false".into(),
-        Pred::Cmp { lhs, op, rhs } => {
-            format!("{:?} {:?} {:?}", lhs, op, rhs)
-        }
+        Pred::Cmp { lhs, op, rhs } => format!("{:?} {:?} {:?}", lhs, op, rhs),
         Pred::And(ps) => format!("({} conditions)", ps.len()),
         Pred::Or(ps) => format!("(any of {} conditions)", ps.len()),
         Pred::Not(_) => "negation".into(),
@@ -225,6 +238,12 @@ fn describe_pred(pred: &crate::ir::Pred) -> String {
         Pred::IsErr { res }  => format!("isErr({:?})", res),
         Pred::MapHasKey { .. } => "map.hasKey".into(),
         Pred::SetContains { .. } => "set.contains".into(),
-        Pred::SetSubset { .. } => "set.subset(unimplemented)".into(),
+        Pred::SetSubset { .. }   => "set.subset".into(),
+        Pred::MapEmpty { .. }    => "map.empty".into(),
+        Pred::MapForAll { .. }   => "map.forall".into(),
+        Pred::SetEmpty { .. }    => "set.empty".into(),
+        Pred::MapExists { .. }   => "map.exists".into(),
+        Pred::SetExists { .. }   => "set.exists".into(),
     }
 }
+

@@ -20,6 +20,13 @@ lean/.lake/
 lean/probe_noimport.lean
 lean/probe_proof.smt2
 lean/probe_proof.out
+research/lean/.lake/
+
+# LaTeX build artifacts
+research/docs/*.aux
+research/docs/*.log
+research/docs/*.out
+research/docs/*.toc
 
 # Scratch / temp
 scratch/

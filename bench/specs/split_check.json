@@ -1,0 +1,25 @@
+{
+  "name": "split_payment",
+  "params": [
+    {"name": "total", "ty": "Int"},
+    {"name": "parts", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "result", "ty": "Int"}
+  ],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "parts"}, "op": "Gt", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "total"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+    ]
+  },
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Le", "rhs": {"Var": "total"}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

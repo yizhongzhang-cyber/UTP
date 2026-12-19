@@ -1,0 +1,16 @@
+{
+  "name": "max_of_two",
+  "params": [
+    {"name": "a", "ty": "Int"},
+    {"name": "b", "ty": "Int"}
+  ],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre": {"True": null},
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"Var": "a"}}},
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"Var": "b"}}}
+    ]
+  },
+  "invariants": []
+}

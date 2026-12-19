@@ -1,0 +1,20 @@
+{
+  "name": "simple_mutex",
+  "states": ["unlocked", "locked"],
+  "initial": "unlocked",
+  "transitions": [
+    {"label": "acquire", "from": "unlocked", "to": "locked",
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "steps"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "steps"}, {"IntLit": 1}]}}}]},
+    {"label": "release", "from": "locked",   "to": "unlocked",
+     "guard": {"Cmp": {"lhs": {"Var": "steps"}, "op": "Le", "rhs": {"IntLit": 5}}},
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "steps"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "steps"}, {"IntLit": 1}]}}}]}
+  ],
+  "forbidden": [],
+  "reachable": ["locked"],
+  "vars": [{"name": "steps", "ty": "Int"}],
+  "invariants": [
+    {"Cmp": {"lhs": {"Var": "steps"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

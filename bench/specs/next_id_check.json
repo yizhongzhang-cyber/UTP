@@ -1,0 +1,16 @@
+{
+  "name": "next_id",
+  "params": [{"name": "current", "ty": "Int"}],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre": {"Cmp": {"lhs": {"Var": "current"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Eq",
+               "rhs": {"Add": [{"Var": "current"}, {"IntLit": 1}]}}},
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Gt", "rhs": {"Var": "current"}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Gt", "rhs": {"IntLit": 0}}}
+  ]
+}

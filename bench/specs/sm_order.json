@@ -1,0 +1,16 @@
+{
+  "name": "order_lifecycle",
+  "states": ["pending", "paid", "shipped", "delivered", "cancelled"],
+  "initial": "pending",
+  "transitions": [
+    {"label": "pay",      "from": "pending",   "to": "paid"},
+    {"label": "ship",     "from": "paid",      "to": "shipped"},
+    {"label": "deliver",  "from": "shipped",   "to": "delivered"},
+    {"label": "cancel_p", "from": "pending",   "to": "cancelled"},
+    {"label": "cancel_pa","from": "paid",      "to": "cancelled"}
+  ],
+  "forbidden": [],
+  "reachable": ["delivered"],
+  "vars": [],
+  "invariants": []
+}

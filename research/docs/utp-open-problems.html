@@ -272,7 +272,7 @@ code {
   <header class="site-header">
     <p class="eyebrow">Unifying Theories of Programming</p>
     <h1>程序理论中的前沿开放问题</h1>
-    <p class="lead">UTP 的 Design 核心已经成熟，但这六个问题代表了当前研究边界——每一个都可以用 Lean 4 作为形式化载体去推进。其中第 06 项（证明证书）的五个阶段（含 3a 自动实例化与三 b WInt/位运算证书）已于 2026-12-18 在本仓库全部落地并接入 CI。</p>
+    <p class="lead">UTP 的 Design 核心已经成熟，但这六个问题代表了当前研究边界——每一个都可以用 Lean 4 作为形式化载体去推进。其中第 06 项（证明证书）的五个阶段（含 3a 自动实例化与三 b WInt/位运算证书）已于 2026-12-18 在本仓库全部落地并接入 CI；2026-12-19 进一步落地第 05 项的组合精化律（shuffle_mono）、第 02 项的推广（HO5/HO6）与 refine-loop 终止性定理（refinement_chain_cert.lean）。</p>
   </header>
 
   <div class="section-label">核心理论问题</div>
@@ -312,7 +312,7 @@ code {
         </div>
         <div class="lean-block">
           <div class="lean-label">Lean 4 方向</div>
-          <p>Lean 本身是依赖类型系统，可以把<strong>高阶函数空间</strong>直接建模为 <code>Pred</code> 的值域扩展。核心问题是：两个高阶 Design 的精化关系能否被还原为一族一阶 SMT 查询？目前猜测是否定的，但证明这个不可归约性本身就是一个有价值的 Lean 定理。<strong>2026-12-19 落地：</strong><code>lean/higher_order_cert.lean</code> 给出了此方向的机器核查——定义了含回调参数的 <code>DHO</code> 结构与 <code>HORefines</code>，以 <code>fBad B</code>（对界内收敛、界外发散的分离函数）为见证，证明 <code>ho_irreducible_to_finite_fo</code>：对每个有限界 B 均存在通过 B-界以内所有检查但在 B+1 处发散的回调，因而高阶精化义务不可归约为任何有限一阶 SMT 查询族。<code>ho_boundary</code> 汇总定理统一了这些结论。EXIT 0。</p>
+          <p>Lean 本身是依赖类型系统，可以把<strong>高阶函数空间</strong>直接建模为 <code>Pred</code> 的值域扩展。核心问题是：两个高阶 Design 的精化关系能否被还原为一族一阶 SMT 查询？目前猜测是否定的，但严格的归约不可能性定理尚未证明。<strong>2026-12-19 落地：</strong><code>lean/higher_order_cert.lean</code> 完成了此方向的机器核查——定义了含回调参数的 <code>DHO</code> 结构与 <code>HORefines</code>，以 <code>fBad B</code>（对界内收敛、界外发散的分离函数）为见证，证明 <code>bounded_checks_insufficient</code>：对每个有限界 B 均存在通过 B-界以内所有检查但在 B+1 处发散的回调，即有界一阶检查族无法覆盖"回调普遍终止"这类高阶后置条件。注意这只是具体后置条件上的分离实例；一般的"高阶精化不可归约于一阶 SMT"定理是遗留的开放问题。<code>ho_boundary</code> 汇总定理统一了这些结论。EXIT 0。<strong>2026-12-19 推广：</strong>同文件追加 <code>ho_no_indexed_bound</code>（HO5——对任意索引化界函数 β 与索引 k，<code>fBad (β k)</code> 仍是分离见证，界随索引变化也逃不出分离族）与 <code>ho_strict_subid_threshold</code>（HO6——严格亚恒等阈值 Δ 下有界检查族不能覆盖全终止），<code>ho_boundary_extended</code> 聚合 HO2/HO3/HO5/HO6，全部机器核查。</p>
         </div>
       </div>
     </article>
@@ -331,7 +331,7 @@ code {
         </div>
         <div class="lean-block">
           <div class="lean-label">Lean 4 方向</div>
-          <p>Mathlib4 有 <code>MeasureTheory</code> 和 <code>Probability</code> 库。可以在 Lean 中<strong>形式化 pGCL 的期望变换器</strong>，然后证明：经典 UTP Design 是 pGCL 的一个特例（Dirac 分布的情形）。这个包含关系目前只在论文层面存在，没有机器验证的版本。<strong>2026-12-19 落地：</strong><code>lean/pgcl_cert.lean</code>（依赖 Mathlib4 MeasureTheory）完成了此方向的 Lean 形式化——定义了 <code>PDesign</code>（含 Markov 核的概率 Design 结构），证明了确定性 UTP Design 通过 Dirac delta 嵌入为 pGCL 的特例（<code>lift_total_mass</code>：Dirac 核质量恒为 1；<code>wp_dirac</code>：Dirac 核下最弱前置期望等于点求值），并证明了 <code>wp_mono</code>（最弱前置期望关于奖励函数单调）。<code>pgcl_embedding_summary</code> 汇总定理统一了这三个结论。<code>lake build</code> EXIT 0（3694 jobs，含 Mathlib4）。</p>
+          <p>Mathlib4 有 <code>MeasureTheory</code> 和 <code>Probability</code> 库。可以在 Lean 中<strong>形式化 pGCL 的期望变换器</strong>，然后证明：经典 UTP Design 是 pGCL 的一个特例（Dirac 分布的情形）。这个包含关系目前只在论文层面存在，没有机器验证的版本。<strong>2026-12-19 落地：</strong><code>lean/pgcl_cert.lean</code>（依赖 Mathlib4 MeasureTheory）完成了<strong>确定性 Design 情形</strong>的 Lean 形式化——定义了 <code>PDesign</code>（状态索引测度的概率 Design 结构），证明了确定性 Design 通过 Dirac delta 嵌入为 pGCL 的特例（<code>lift_total_mass</code>：Dirac 核质量恒为 1；<code>wp_dirac</code>：Dirac 核下最弱前置期望等于点求值），并证明了 <code>wp_mono</code>（最弱前置期望关于奖励函数单调）。注意：一般（关系式、非确定性）Design 的嵌入需要后关系上的选择测度，尚未形式化，列为后续工作。<code>pgcl_embedding_summary</code> 汇总定理统一了这三个结论。<code>lake build</code> EXIT 0（3694 jobs，含 Mathlib4）。</p>
         </div>
       </div>
     </article>
@@ -368,11 +368,11 @@ code {
         <div class="tags">
           <span class="tag tag-theory">理论空白</span>
           <span class="tag tag-tool">直接影响此工具</span>
-          <span class="tag tag-hard">R1–R3 Lean 移植已落地，R2 可达性缺口待后续</span>
+          <span class="tag tag-hard">最小迹模型近似已落地；忠实 AFP 版待后续</span>
         </div>
         <div class="lean-block">
           <div class="lean-label">Lean 4 方向</div>
-          <p>目前最完整的 UTP 机械化在 Isabelle/HOL（Foster & Woodcock 的 <code>UTP</code> AFP 条目）。<strong>2026-12-18 落地：</strong><code>lean/csp_r1_r3.lean</code> 完成了 R1–R3 的 Lean 4 移植——定义了 R1（前缀封闭）、R2（后缀扩展）、R3min（初始稳定性）三个健康性谓词，证明了通用进程和有界长度进程满足全部三个条件（<code>CSPHealthy</code> 结构体），给出工具可靠性边界定理 <code>tool_soundness_boundary</code>，并以 Lean 定理形式文档化了 R2 可达性缺口：有界长度进程（工具 BMC 的抽象模型）是完全 CSP 健全的；而基于"从固定初始状态可达"的具体可达集可能不是 R2 健全的，因为后向扩展 s++t 可能需要从不同初始状态出发——这是并发验证可扩展性方向的具体开放问题。EXIT 0 核查通过。</p>
+          <p>目前最完整的 UTP 机械化在 Isabelle/HOL（Foster & Woodcock 的 <code>UTP</code> AFP 条目），其 R1–R3 定义在观测变量（wait、tr、ref）上，是本方向的完整形态。<strong>2026-12-18 落地：</strong><code>lean/csp_r1_r3.lean</code> 完成了<strong>最小迹模型</strong>上的近似形式化——定义了 R1（前缀封闭）、R2（后缀扩展）、R3min（空迹属于进程）三个健康性谓词（注意：非 AFP 观测变量版本的移植），证明了长度有界迹进程满足全部三个条件（<code>CSPHealthy</code> 结构体），给出边界定理 <code>tool_soundness_boundary</code>，并以 Lean 定理形式文档化了 R2 可达性缺口：有界长度进程（工具 BMC 的抽象模型）在最小迹模型中是健康的；而基于"从固定初始状态可达"的具体可达集可能不是 R2 健全的，因为后向扩展 s++t 可能需要从不同初始状态出发。遗留：观测变量版 R1–R3 的忠实 Lean 移植、以及工具 ConcurrentSystem IR 与迹模型之间桥定理的建立，是并发验证可扩展性方向的具体开放问题。EXIT 0 核查通过。<strong>2026-12-19 落地补全：</strong><code>csp_r1_r3_afp.lean</code> 完成观测变量版 R1–R3 的忠实移植（幂等律、R1∘R2 交换律、CSPHealthy ↔ R1∘R2∘R3 不动点刻画全部机器核查）；<code>csp_bridge.lean</code> 建立 liftTrace 两层桥定理（迹层健康性 ⇒ AFP 层 R1/R2 不动点，R3 在 wait=false 子空间精确）；<code>csp_composable_refinement.lean</code> 证明<strong>并发组合精化律</strong>——<code>shuffle_mono</code>：P1 ⊑ Q1 → P2 ⊑ Q2 ⇒ P1∥P2 ⊑ Q1∥Q2，及 <code>liftTrace_refines_mono</code>（嵌入保精化）。这是并发验证免 interleaving 乘积展开的理论依据：组件级精化结论可直接组合，无需重开乘积 BMC。</p>
         </div>
       </div>
     </article>
@@ -420,15 +420,15 @@ code {
         </tr>
         <tr>
           <td>高阶程序</td>
-          <td><span class="dot dot-open"></span>开放</td>
+          <td><span class="dot dot-partial"></span>HO2/HO3 分离与无一致界定理 + HO5 索引化界推广 + HO6 严格亚恒等阈值推广，均 Lean 核查（ho_boundary_extended）</td>
           <td>原则上否</td>
-          <td>闭包、回调无法编码</td>
+          <td><code>higher_order_cert.lean</code>：<code>bounded_checks_insufficient</code>、<code>ho_no_indexed_bound</code>、<code>ho_strict_subid_threshold</code>；一般 oracle-界归约不可能性待后续</td>
         </tr>
         <tr>
           <td>概率程序</td>
-          <td><span class="dot dot-partial"></span>pGCL Dirac 嵌入 Lean 核查通过（Mathlib4）</td>
+          <td><span class="dot dot-ref"></span>确定性 Dirac 嵌入 + 关系式（非确定性）计数测度嵌入及退化情形，均 Lean 核查（Mathlib4）</td>
           <td>否</td>
-          <td><code>pgcl_cert.lean</code>：wp 单调性 + 经典 ↪ pGCL 包含</td>
+          <td><code>pgcl_cert.lean</code>：wp 单调性 + Dirac 嵌入 + <code>liftRelational</code>/<code>relational_kernel_mass</code>/<code>wp_relational_singleton</code></td>
         </tr>
         <tr>
           <td>混合系统 HCSP</td>
@@ -438,9 +438,9 @@ code {
         </tr>
         <tr>
           <td>CSP 健康性 R1–R3</td>
-          <td><span class="dot dot-partial"></span>Isabelle 有机械化；Lean 4 移植已落地</td>
+          <td><span class="dot dot-ref"></span>最小迹模型 + AFP 观测变量忠实移植（代数律/不动点）+ liftTrace 两层桥 + shuffle 组合精化律，均 Lean 核查</td>
           <td>可编码</td>
-          <td>R1–R3 定义与工具边界定理已验证；R2 可达性缺口文档化</td>
+          <td><code>csp_r1_r3.lean</code> / <code>csp_r1_r3_afp.lean</code> / <code>csp_bridge.lean</code> / <code>csp_composable_refinement.lean</code>：<code>shuffle_mono</code> 组合精化免去乘积 BMC</td>
         </tr>
         <tr>
           <td>SMT 证明证书</td>

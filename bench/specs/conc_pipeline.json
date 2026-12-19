@@ -1,0 +1,63 @@
+{
+  "name": "two_stage_pipeline",
+  "components": [
+    {
+      "name": "stage_1",
+      "machine": {
+        "name": "stage_1",
+        "states": ["idle", "processing", "done"],
+        "initial": "idle",
+        "transitions": [
+          {"label": "start_s1",  "from": "idle", "to": "processing",
+           "guard": {"And": [
+             {"Cmp": {"lhs": {"Var": "buf_ready"}, "op": "Eq", "rhs": {"IntLit": 0}}},
+             {"Cmp": {"lhs": {"Var": "s2_busy"},   "op": "Eq", "rhs": {"IntLit": 0}}}
+           ]},
+           "update": [{"Cmp": {"lhs": {"PrimedVar": "s1_busy"}, "op": "Eq", "rhs": {"IntLit": 1}}}]},
+          {"label": "finish_s1", "from": "processing", "to": "done",
+           "update": [
+             {"Cmp": {"lhs": {"PrimedVar": "s1_busy"},   "op": "Eq", "rhs": {"IntLit": 0}}},
+             {"Cmp": {"lhs": {"PrimedVar": "buf_ready"}, "op": "Eq", "rhs": {"IntLit": 1}}}
+           ]},
+          {"label": "reset_s1",  "from": "done", "to": "idle",
+           "guard": {"Cmp": {"lhs": {"Var": "buf_ready"}, "op": "Eq", "rhs": {"IntLit": 0}}}}
+        ],
+        "forbidden": [], "reachable": [], "vars": [], "invariants": []
+      }
+    },
+    {
+      "name": "stage_2",
+      "machine": {
+        "name": "stage_2",
+        "states": ["idle", "processing", "done"],
+        "initial": "idle",
+        "transitions": [
+          {"label": "start_s2",  "from": "idle", "to": "processing",
+           "guard": {"And": [
+             {"Cmp": {"lhs": {"Var": "buf_ready"}, "op": "Eq", "rhs": {"IntLit": 1}}},
+             {"Cmp": {"lhs": {"Var": "s1_busy"},   "op": "Eq", "rhs": {"IntLit": 0}}}
+           ]},
+           "update": [
+             {"Cmp": {"lhs": {"PrimedVar": "buf_ready"}, "op": "Eq", "rhs": {"IntLit": 0}}},
+             {"Cmp": {"lhs": {"PrimedVar": "s2_busy"},   "op": "Eq", "rhs": {"IntLit": 1}}}
+           ]},
+          {"label": "finish_s2", "from": "processing", "to": "done",
+           "update": [{"Cmp": {"lhs": {"PrimedVar": "s2_busy"}, "op": "Eq", "rhs": {"IntLit": 0}}}]},
+          {"label": "reset_s2",  "from": "done", "to": "idle"}
+        ],
+        "forbidden": [], "reachable": [], "vars": [], "invariants": []
+      }
+    }
+  ],
+  "vars": [
+    {"name": "s1_busy",   "ty": "Int"},
+    {"name": "s2_busy",   "ty": "Int"},
+    {"name": "buf_ready", "ty": "Int"}
+  ],
+  "joint_invariants": [
+    {"Not": {"And": [
+      {"Cmp": {"lhs": {"Var": "s1_busy"}, "op": "Eq", "rhs": {"IntLit": 1}}},
+      {"Cmp": {"lhs": {"Var": "s2_busy"}, "op": "Eq", "rhs": {"IntLit": 1}}}
+    ]}}
+  ]
+}

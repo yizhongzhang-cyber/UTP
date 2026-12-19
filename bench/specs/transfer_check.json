@@ -1,0 +1,35 @@
+{
+  "name": "transfer",
+  "params": [
+    {"name": "from_bal", "ty": "Int"},
+    {"name": "to_bal",   "ty": "Int"},
+    {"name": "amount",   "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "new_from", "ty": "Int"},
+    {"name": "new_to",   "ty": "Int"}
+  ],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "amount"},   "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "from_bal"}, "op": "Ge", "rhs": {"Var": "amount"}}}
+    ]
+  },
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "new_from"}, "op": "Eq",
+               "rhs": {"Sub": [{"Var": "from_bal"}, {"Var": "amount"}]}}},
+      {"Cmp": {"lhs": {"PrimedVar": "new_to"},   "op": "Eq",
+               "rhs": {"Add": [{"Var": "to_bal"},   {"Var": "amount"}]}}},
+      {"Cmp": {"lhs": {"PrimedVar": "new_from"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"PrimedVar": "new_to"},   "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Add": [{"PrimedVar": "new_from"}, {"PrimedVar": "new_to"}]},
+               "op": "Eq",
+               "rhs": {"Add": [{"Var": "from_bal"}, {"Var": "to_bal"}]}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "new_from"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+    {"Cmp": {"lhs": {"PrimedVar": "new_to"},   "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

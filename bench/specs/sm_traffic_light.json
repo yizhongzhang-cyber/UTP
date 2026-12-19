@@ -1,0 +1,21 @@
+{
+  "name": "traffic_light",
+  "states": ["red", "green", "yellow", "done"],
+  "initial": "red",
+  "transitions": [
+    {"label": "go",   "from": "red",    "to": "green",
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "cycles"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "cycles"}, {"IntLit": 1}]}}}]},
+    {"label": "slow", "from": "green",  "to": "yellow"},
+    {"label": "stop", "from": "yellow", "to": "red",
+     "guard": {"Cmp": {"lhs": {"Var": "cycles"}, "op": "Lt", "rhs": {"IntLit": 3}}}},
+    {"label": "halt", "from": "yellow", "to": "done",
+     "guard": {"Cmp": {"lhs": {"Var": "cycles"}, "op": "Ge", "rhs": {"IntLit": 3}}}}
+  ],
+  "forbidden": [],
+  "reachable": ["green", "yellow", "done"],
+  "vars": [{"name": "cycles", "ty": "Int"}],
+  "invariants": [
+    {"Cmp": {"lhs": {"Var": "cycles"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

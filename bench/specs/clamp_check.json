@@ -1,0 +1,20 @@
+{
+  "name": "clamp",
+  "params": [
+    {"name": "val", "ty": "Int"},
+    {"name": "lo",  "ty": "Int"},
+    {"name": "hi",  "ty": "Int"}
+  ],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre": {"Cmp": {"lhs": {"Var": "lo"}, "op": "Le", "rhs": {"Var": "hi"}}},
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"Var": "lo"}}},
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Le", "rhs": {"Var": "hi"}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"Var": "lo"}}},
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Le", "rhs": {"Var": "hi"}}}
+  ]
+}

@@ -1,0 +1,740 @@
+<title>UTP Verify</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="UTP Verify project homepage. Formal verification tool for AI-generated code using Unifying Theories of Programming. Features bilingual Chinese-English toggle, interactive quick-start tutorial, benchmark results, and architecture overview. Tool by He Jifeng UTP theory.">
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+
+<style>
+/* Layout: hero landing page, sticky nav, section scroll */
+:root {
+  --bg:        #0d0f12;
+  --bg2:       #131720;
+  --bg3:       #1a2030;
+  --fg:        #e8eaf0;
+  --fg2:       #9aa0b4;
+  --rule:      #252d3f;
+  --accent:    #4f8ef7;
+  --accent2:   #38d9a9;
+  --warn:      #f7a94f;
+  --code-bg:   #111520;
+  --code-fg:   #c8d0e8;
+  --kw:        #7cb8ff;
+  --str:       #98e06a;
+  --cm:        #5a6880;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg:        #f5f7fc;
+    --bg2:       #ffffff;
+    --bg3:       #edf0f8;
+    --fg:        #1a1f30;
+    --fg2:       #4a5270;
+    --rule:      #d8dce8;
+    --accent:    #2563eb;
+    --accent2:   #0d9e76;
+    --warn:      #d97706;
+    --code-bg:   #1a1f30;
+    --code-fg:   #c8d0e8;
+    --kw:        #7cb8ff;
+    --str:       #98e06a;
+    --cm:        #5a6880;
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg:        #f5f7fc;
+  --bg2:       #ffffff;
+  --bg3:       #edf0f8;
+  --fg:        #1a1f30;
+  --fg2:       #4a5270;
+  --rule:      #d8dce8;
+  --accent:    #2563eb;
+  --accent2:   #0d9e76;
+  --warn:      #d97706;
+  --code-bg:   #1a1f30;
+  --code-fg:   #c8d0e8;
+  color-scheme: light;
+}
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  background:var(--bg);color:var(--fg);
+  font-family:'Inter',system-ui,sans-serif;
+  font-size:15px;line-height:1.7;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-block:0;
+}
+
+/* ── NAV ── */
+nav{
+  position:sticky;top:env(safe-area-inset-top,0px);z-index:100;
+  background:color-mix(in srgb,var(--bg) 85%,transparent);
+  backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--rule);
+}
+body::before{
+  content:"";position:fixed;inset:0 0 auto;
+  height:env(safe-area-inset-top,0px);z-index:101;
+  background:var(--bg);
+}
+.nav-inner{
+  max-width:1100px;margin:0 auto;
+  padding-block:.8rem;
+  display:flex;align-items:center;gap:1.5rem;
+  flex-wrap:wrap;
+}
+.nav-logo{
+  font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:1.1rem;
+  color:var(--fg);text-decoration:none;display:flex;align-items:center;gap:.5rem;
+  letter-spacing:-.01em;
+}
+.nav-logo-dot{
+  width:8px;height:8px;border-radius:50%;
+  background:var(--accent);display:inline-block;
+}
+.nav-links{display:flex;gap:1.2rem;margin-left:auto;align-items:center;flex-wrap:wrap}
+.nav-links a{
+  color:var(--fg2);text-decoration:none;font-size:.88rem;font-weight:500;
+  transition:color .15s;
+}
+.nav-links a:hover{color:var(--fg)}
+.nav-btn{
+  font-family:'Inter',sans-serif;font-size:.82rem;font-weight:600;
+  padding:.38em .9em;border-radius:5px;text-decoration:none;
+  background:var(--accent);color:#fff;transition:opacity .15s;
+  letter-spacing:.01em;
+}
+.nav-btn:hover{opacity:.85}
+.lang-toggle{
+  font-size:.82rem;font-weight:600;cursor:pointer;
+  border:1px solid var(--rule);border-radius:5px;padding:.3em .7em;
+  background:transparent;color:var(--fg2);
+  transition:border-color .15s,color .15s;
+}
+.lang-toggle:hover{border-color:var(--accent);color:var(--accent)}
+.theme-toggle{
+  width:32px;height:32px;border-radius:5px;border:1px solid var(--rule);
+  background:transparent;color:var(--fg2);cursor:pointer;font-size:.9rem;
+  display:flex;align-items:center;justify-content:center;
+  transition:border-color .15s;
+}
+.theme-toggle:hover{border-color:var(--accent)}
+
+/* ── HERO ── */
+.hero{
+  max-width:1100px;margin:0 auto;
+  padding-block:5rem 4rem;
+  display:grid;grid-template-columns:1fr 1fr;gap:3rem;align-items:center;
+}
+@media(max-width:720px){.hero{grid-template-columns:1fr;padding-block:3rem 2rem}}
+.hero-eyebrow{
+  font-family:'JetBrains Mono',monospace;font-size:.78rem;
+  color:var(--accent2);letter-spacing:.08em;margin-bottom:1rem;
+}
+.hero-title{
+  font-family:'Space Grotesk',sans-serif;font-size:clamp(2rem,5vw,3.2rem);
+  font-weight:700;line-height:1.12;text-wrap:balance;
+  margin-bottom:1.2rem;letter-spacing:-.02em;
+}
+.hero-title em{font-style:normal;color:var(--accent)}
+.hero-sub{
+  font-size:1.05rem;color:var(--fg2);line-height:1.75;
+  margin-bottom:2rem;max-width:46ch;
+}
+.hero-actions{display:flex;gap:.8rem;flex-wrap:wrap}
+.btn-primary{
+  font-family:'Inter',sans-serif;font-weight:600;font-size:.9rem;
+  padding:.6em 1.4em;border-radius:6px;
+  background:var(--accent);color:#fff;text-decoration:none;
+  transition:opacity .15s;
+}
+.btn-primary:hover{opacity:.85}
+.btn-secondary{
+  font-family:'Inter',sans-serif;font-weight:600;font-size:.9rem;
+  padding:.6em 1.4em;border-radius:6px;
+  border:1px solid var(--rule);color:var(--fg2);text-decoration:none;
+  transition:border-color .15s,color .15s;background:transparent;
+}
+.btn-secondary:hover{border-color:var(--accent);color:var(--fg)}
+.hero-code{
+  background:var(--code-bg);border-radius:10px;
+  border:1px solid var(--rule);overflow:hidden;
+  font-family:'JetBrains Mono',monospace;font-size:.8rem;
+}
+.hero-code-bar{
+  display:flex;align-items:center;gap:.5rem;padding:.6rem .9rem;
+  border-bottom:1px solid var(--rule);background:color-mix(in srgb,var(--code-bg) 70%,var(--bg3));
+}
+.hero-code-dot{width:9px;height:9px;border-radius:50%}
+.hero-code-label{font-size:.72rem;color:var(--cm);margin-left:auto}
+.hero-code pre{padding:1.1rem;color:var(--code-fg);line-height:1.65;overflow-x:auto}
+.kw{color:var(--kw)}
+.str{color:var(--str)}
+.cm2{color:var(--cm)}
+.ok{color:var(--accent2);font-weight:600}
+.fail{color:#f87171;font-weight:600}
+
+/* ── STATS BAR ── */
+.stats-bar{
+  border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);
+  background:var(--bg2);
+}
+.stats-inner{
+  max-width:1100px;margin:0 auto;padding-block:1.5rem;
+  display:flex;gap:2rem;flex-wrap:wrap;justify-content:space-around;
+}
+.stat{text-align:center}
+.stat-num{
+  font-family:'Space Grotesk',sans-serif;font-size:1.8rem;font-weight:700;
+  color:var(--accent);line-height:1;
+}
+.stat-label{font-size:.78rem;color:var(--fg2);margin-top:.3rem;letter-spacing:.03em}
+
+/* ── SECTIONS ── */
+section{max-width:1100px;margin:0 auto;padding-block:4rem}
+section+section{border-top:1px solid var(--rule)}
+.section-eyebrow{
+  font-family:'JetBrains Mono',monospace;font-size:.75rem;
+  color:var(--accent);letter-spacing:.1em;text-transform:uppercase;margin-bottom:.7rem;
+}
+.section-title{
+  font-family:'Space Grotesk',sans-serif;font-size:clamp(1.4rem,3vw,1.9rem);
+  font-weight:700;line-height:1.2;text-wrap:balance;margin-bottom:.8rem;
+  letter-spacing:-.01em;
+}
+.section-sub{color:var(--fg2);max-width:58ch;margin-bottom:2.5rem;font-size:.97rem}
+
+/* ── FEATURE GRID ── */
+.feat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:1.2rem}
+.feat-card{
+  background:var(--bg2);border:1px solid var(--rule);border-radius:8px;
+  padding:1.3rem 1.4rem;transition:border-color .2s;
+}
+.feat-card:hover{border-color:var(--accent)}
+.feat-icon{
+  font-size:1.3rem;margin-bottom:.7rem;
+  width:36px;height:36px;display:flex;align-items:center;justify-content:center;
+  background:color-mix(in srgb,var(--accent) 12%,transparent);
+  border-radius:7px;
+}
+.feat-name{font-weight:600;font-size:.95rem;margin-bottom:.35rem}
+.feat-desc{font-size:.85rem;color:var(--fg2);line-height:1.6}
+
+/* ── QUICKSTART TABS ── */
+.qs-tabs{display:flex;gap:0;border-bottom:1px solid var(--rule);margin-bottom:0;overflow-x:auto}
+.qs-tab{
+  font-family:'Inter',sans-serif;font-size:.82rem;font-weight:600;
+  padding:.6rem 1.1rem;cursor:pointer;border:none;background:transparent;
+  color:var(--fg2);border-bottom:2px solid transparent;
+  white-space:nowrap;transition:color .15s,border-color .15s;
+  margin-bottom:-1px;
+}
+.qs-tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+.qs-pane{display:none}
+.qs-pane.active{display:block}
+.qs-block{
+  background:var(--code-bg);border:1px solid var(--rule);
+  border-top:none;border-radius:0 0 8px 8px;padding:1.3rem 1.5rem;
+}
+.qs-block pre{
+  font-family:'JetBrains Mono',monospace;font-size:.8rem;
+  color:var(--code-fg);line-height:1.7;overflow-x:auto;
+}
+.qs-desc{
+  margin-top:1.1rem;font-size:.88rem;color:var(--fg2);
+  border-left:3px solid var(--accent);padding-left:.9rem;line-height:1.65;
+}
+
+/* ── VERIFY TYPES TABLE ── */
+.vtype-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:1rem}
+.vtype-card{
+  background:var(--bg2);border:1px solid var(--rule);border-radius:8px;
+  padding:1.1rem 1.2rem;
+}
+.vtype-cmd{
+  font-family:'JetBrains Mono',monospace;font-size:.78rem;
+  color:var(--accent2);font-weight:600;margin-bottom:.4rem;
+}
+.vtype-name{font-weight:600;font-size:.93rem;margin-bottom:.3rem}
+.vtype-desc{font-size:.83rem;color:var(--fg2);line-height:1.55}
+
+/* ── BENCHMARK ── */
+.bench-grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:.9rem;
+  margin-bottom:1.5rem;
+}
+.bench-card{
+  background:var(--bg2);border:1px solid var(--rule);border-radius:8px;
+  padding:1rem;text-align:center;
+}
+.bench-frac{
+  font-family:'Space Grotesk',sans-serif;font-size:1.5rem;font-weight:700;
+  color:var(--accent2);line-height:1;margin-bottom:.3rem;
+}
+.bench-label{font-size:.78rem;color:var(--fg2);letter-spacing:.02em}
+.bench-note{font-size:.83rem;color:var(--fg2);line-height:1.6}
+
+/* ── ARCH ── */
+.arch-wrap{overflow-x:auto}
+.arch-wrap svg{min-width:560px;width:100%;max-width:800px}
+
+/* ── FOOTER ── */
+footer{
+  border-top:1px solid var(--rule);padding-block:2rem;
+  font-size:.82rem;color:var(--fg2);
+}
+.footer-inner{
+  max-width:1100px;margin:0 auto;
+  display:flex;justify-content:space-between;flex-wrap:wrap;gap:.8rem;
+  align-items:center;
+}
+.footer-links{display:flex;gap:1.2rem}
+.footer-links a{color:var(--fg2);text-decoration:none;transition:color .15s}
+.footer-links a:hover{color:var(--accent)}
+
+/* ── LANG SWITCH ── */
+[data-en],[data-zh]{display:none}
+body.lang-en [data-en]{display:initial}
+body.lang-zh [data-zh]{display:initial}
+.block-en,.block-zh{display:none}
+body.lang-en .block-en{display:block}
+body.lang-zh .block-zh{display:block}
+.flex-en,.flex-zh{display:none}
+body.lang-en .flex-en{display:flex}
+body.lang-zh .flex-zh{display:flex}
+</style>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-inner">
+    <a class="nav-logo" href="#"><span class="nav-logo-dot"></span>UTP Verify</a>
+    <div class="nav-links">
+      <a href="#features"><span data-en>Features</span><span data-zh>功能</span></a>
+      <a href="#quickstart"><span data-en>Quick Start</span><span data-zh>快速上手</span></a>
+      <a href="#verify-types"><span data-en>Commands</span><span data-zh>命令</span></a>
+      <a href="#benchmark"><span data-en>Benchmark</span><span data-zh>测试</span></a>
+      <a href="#integrations"><span data-en>Integrations</span><span data-zh>集成配置</span></a>
+      <a href="#theory"><span data-en>Theory</span><span data-zh>理论</span></a>
+      <button class="lang-toggle" id="langBtn">中文</button>
+      <button class="theme-toggle" id="themeBtn" aria-label="Toggle theme">☀</button>
+      <a class="nav-btn" href="https://github.com/utp-verify/utp-verify" target="_blank">GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<!-- HERO -->
+<div style="border-bottom:1px solid var(--rule)">
+<div class="hero">
+  <div>
+    <div class="hero-eyebrow">
+      <span data-en>Formal Verification · UTP · Z3 + Lean 4</span>
+      <span data-zh>形式化验证 · UTP · Z3 + Lean 4</span>
+    </div>
+    <h1 class="hero-title">
+      <span data-en><em>Prove</em> your AI‑generated code correct</span>
+      <span data-zh><em>机器核查</em> AI 生成代码的正确性</span>
+    </h1>
+    <p class="hero-sub">
+      <span data-en>UTP Verify turns plain-English requirements into formal UTP Design specs, discharges refinement obligations with Z3, and cross-checks every proof with Lean 4. Tests sample — this tool proves.</span>
+      <span data-zh>UTP Verify 将自然语言需求转化为 UTP Design 规格，由 Z3 自动放电精化义务，再由 Lean 4 交叉核查。测试是抽样——这个工具是证明。</span>
+    </p>
+    <div class="hero-actions flex-en">
+      <a class="btn-primary" href="#quickstart">Get started</a>
+      <a class="btn-secondary" href="#benchmark">37 / 37 benchmarks pass →</a>
+    </div>
+    <div class="hero-actions flex-zh">
+      <a class="btn-primary" href="#quickstart">快速上手</a>
+      <a class="btn-secondary" href="#benchmark">37 / 37 基准测试通过 →</a>
+    </div>
+  </div>
+  <div class="hero-code">
+    <div class="hero-code-bar">
+      <span class="hero-code-dot" style="background:#f87171"></span>
+      <span class="hero-code-dot" style="background:#fbbf24"></span>
+      <span class="hero-code-dot" style="background:#34d399"></span>
+      <span class="hero-code-label">transfer.py → Z3 → Lean 4</span>
+    </div>
+    <pre><span class="cm2"># 1. Synthesise + verify</span>
+python run.py <span class="str">--file</span> payments.py \
+  <span class="str">--func</span> transfer \
+  <span class="str">--req</span> <span class="str">"balances stay non-negative"</span>
+
+<span class="cm2"># 2. Dual-track output</span>
+<span class="ok">✓</span> precondition weakening  <span class="cm2">[Z3 unsat]</span>
+<span class="ok">✓</span> postcondition strength  <span class="cm2">[Z3 unsat]</span>
+<span class="ok">✓</span> Lean 4 certificate       <span class="cm2">[EXIT 0]</span>
+
+<span class="cm2"># 3. Counterexample repair</span>
+python synth.py repair <span class="str">--file</span> bad.py \
+  <span class="str">--func</span> transfer <span class="str">--req</span> <span class="str">"..."</span>
+<span class="ok">✓</span> repaired in 2 rounds</pre>
+  </div>
+</div>
+</div>
+
+<!-- STATS -->
+<div class="stats-bar">
+  <div class="stats-inner">
+    <div class="stat"><div class="stat-num">8</div><div class="stat-label"><span data-en>Verification commands</span><span data-zh>验证命令</span></div></div>
+    <div class="stat"><div class="stat-num">37</div><div class="stat-label"><span data-en>Benchmark specs</span><span data-zh>基准规格</span></div></div>
+    <div class="stat"><div class="stat-num">10+</div><div class="stat-label"><span data-en>Languages supported</span><span data-zh>支持语言</span></div></div>
+    <div class="stat"><div class="stat-num">30+</div><div class="stat-label"><span data-en>Lean 4 theorems</span><span data-zh>Lean 4 定理</span></div></div>
+    <div class="stat"><div class="stat-num">0</div><div class="stat-label"><span data-en>sorry in proofs</span><span data-zh>证明中 sorry</span></div></div>
+  </div>
+</div>
+
+<!-- FEATURES -->
+<section id="features">
+  <div class="section-eyebrow">Features</div>
+  <h2 class="section-title"><span data-en>Everything you need to trust AI-written code</span><span data-zh>让 AI 生成代码值得信任的全套工具</span></h2>
+  <p class="section-sub"><span data-en>From spec synthesis to Lean proof certificates — the full verification pipeline in one tool.</span><span data-zh>从规格合成到 Lean 证明证书——完整验证流水线，一个工具搞定。</span></p>
+  <div class="feat-grid">
+    <div class="feat-card"><div class="feat-icon">⚡</div><div class="feat-name"><span data-en>Automatic spec synthesis</span><span data-zh>自动规格合成</span></div><div class="feat-desc"><span data-en>LLM turns natural-language requirements into UTP Design JSON specs. Multi-model voting for higher accuracy.</span><span data-zh>LLM 将自然语言需求转化为 UTP Design JSON 规格，支持多模型投票提升准确率。</span></div></div>
+    <div class="feat-card"><div class="feat-icon">🔍</div><div class="feat-name"><span data-en>Z3 SMT verification</span><span data-zh>Z3 SMT 验证</span></div><div class="feat-desc"><span data-en>Pre/post conditions, invariants, frame conditions, and vacuity checks discharged automatically via Z3.</span><span data-zh>前后置条件、不变量、框架条件和空义务检查全部由 Z3 自动放电。</span></div></div>
+    <div class="feat-card"><div class="feat-icon">✅</div><div class="feat-name"><span data-en>Lean 4 dual-track</span><span data-zh>Lean 4 双轨核查</span></div><div class="feat-desc"><span data-en>Every obligation is independently re-proved in Lean 4 with omega/decide. Farkas certificates extracted from Z3 and machine-checked.</span><span data-zh>每条义务由 Lean 4 独立重证，Farkas 系数从 Z3 提取后机器核查。</span></div></div>
+    <div class="feat-card"><div class="feat-icon">🔄</div><div class="feat-name"><span data-en>Counterexample repair</span><span data-zh>反例驱动修复</span></div><div class="feat-desc"><span data-en>Verification failure feeds back to the LLM to auto-repair source code, then re-verifies — up to N rounds.</span><span data-zh>验证失败自动将反例喂回 LLM 修复代码，再次验证，循环最多 N 轮。</span></div></div>
+    <div class="feat-card"><div class="feat-icon">🎲</div><div class="feat-name"><span data-en>Probabilistic verification</span><span data-zh>概率义务验证</span></div><div class="feat-desc"><span data-en>pGCL-style specs: post_certain must hold always, post_probable must hold for ≥ threshold of outcomes.</span><span data-zh>pGCL 风格规格：post_certain 必须恒成立，post_probable 需满足 ≥ 阈值比例的结果。</span></div></div>
+    <div class="feat-card"><div class="feat-icon">🧩</div><div class="feat-name"><span data-en>VS Code integration</span><span data-zh>VS Code 集成</span></div><div class="feat-desc"><span data-en>Auto-verify on save via .utp-watch.json. Results in Problems panel. Repair from the editor.</span><span data-zh>保存时通过 .utp-watch.json 自动触发验证，结果显示在 Problems 面板。</span></div></div>
+  </div>
+</section>
+
+<!-- QUICKSTART -->
+<section id="quickstart" style="background:var(--bg2);max-width:100%;padding-block:4rem">
+<div style="max-width:1100px;margin:0 auto">
+  <div class="section-eyebrow">Quick Start</div>
+  <h2 class="section-title"><span data-en>Up and running in 3 minutes</span><span data-zh>3 分钟上手</span></h2>
+  <p class="section-sub"><span data-en>Prerequisites: Rust, Python 3.10+, Z3 5.5.0, an OpenAI-compatible API key.</span><span data-zh>前置条件：Rust、Python 3.10+、Z3 5.5.0、OpenAI 兼容 API key。</span></p>
+
+  <div style="border:1px solid var(--rule);border-radius:8px;overflow:hidden">
+    <div class="qs-tabs" id="qsTabs">
+      <button class="qs-tab active" data-tab="install"><span data-en>1. Install</span><span data-zh>1. 安装</span></button>
+      <button class="qs-tab" data-tab="verify"><span data-en>2. Verify a function</span><span data-zh>2. 验证函数</span></button>
+      <button class="qs-tab" data-tab="machine"><span data-en>3. State machine</span><span data-zh>3. 状态机</span></button>
+      <button class="qs-tab" data-tab="repair"><span data-en>4. Auto-repair</span><span data-zh>4. 自动修复</span></button>
+      <button class="qs-tab" data-tab="prob"><span data-en>5. Probabilistic</span><span data-zh>5. 概率义务</span></button>
+    </div>
+
+    <div class="qs-pane active" id="tab-install">
+      <div class="qs-block">
+        <pre><span class="cm2"># Clone and build</span>
+git clone https://github.com/utp-verify/utp-verify
+cd utp-verify
+.\setup.ps1          <span class="cm2"># installs Rust, Z3, sets UTP_Z3</span>
+
+<span class="cm2"># Add your LLM key</span>
+echo "sk-..." > .anthropic-key
+
+<span class="cm2"># Smoke test</span>
+<span class="kw">$env:UTP_Z3</span> = <span class="str">"tools\z3-5.5.0-x64-win\bin\z3.exe"</span>
+.\utp-verify\target\release\utp-verify.exe demo</pre>
+        <div class="qs-desc"><span data-en>The <code>demo</code> command verifies a built-in bank transfer function and prints pass/fail for each obligation. Expect all green on a clean install.</span><span data-zh><code>demo</code> 命令验证内置银行转账函数，每条义务打印通过/失败。全绿代表安装成功。</span></div>
+      </div>
+    </div>
+
+    <div class="qs-pane" id="tab-verify">
+      <div class="qs-block">
+        <pre><span class="cm2"># Auto-detect language, synthesise spec, verify</span>
+python run.py <span class="str">--file</span> src/payments.py \
+              <span class="str">--func</span> transfer \
+              <span class="str">--req</span>  <span class="str">"moves amount from sender to receiver,
+                     neither balance goes negative"</span>
+
+<span class="ok">✓</span> spec synthesised
+<span class="ok">✓</span> precondition weakening   [Z3 unsat, 12 ms]
+<span class="ok">✓</span> postcondition strength   [Z3 unsat, 8 ms]
+<span class="ok">✓</span> balance invariant        [Z3 unsat, 9 ms]
+<span class="ok">✓</span> Lean 4 certificate       [EXIT 0]
+
+<span class="cm2"># Or verify a hand-written spec directly</span>
+utp-verify check --spec examples/transfer_req_spec.json</pre>
+        <div class="qs-desc"><span data-en>Supports Python, TypeScript, Go, Java, C#, C/C++, Verilog, VHDL, Solidity — language is auto-detected from the file extension.</span><span data-zh>支持 Python、TypeScript、Go、Java、C#、C/C++、Verilog、VHDL、Solidity，语言从文件扩展名自动检测。</span></div>
+      </div>
+    </div>
+
+    <div class="qs-pane" id="tab-machine">
+      <div class="qs-block">
+        <pre><span class="cm2"># Verify a state machine spec</span>
+utp-verify machine --spec examples/order_flow_correct.json
+
+<span class="ok">✓</span> safety: no forbidden states reachable (depth 10)
+<span class="ok">✓</span> liveness: delivered reachable from pending
+<span class="ok">✓</span> LTL □(paid → ◇shipped)   [bounded, depth 10]
+
+<span class="cm2"># Catch a livelock</span>
+utp-verify machine --spec examples/livelock_buggy.json
+<span class="fail">✗</span> livelock detected: cycle [A→B→A] never reaches Done</pre>
+        <div class="qs-desc"><span data-en>State machines support safety (forbidden states), liveness (required states), LTL formulas (□, ◇, U), and livelock detection — all via bounded reachability up to configurable depth.</span><span data-zh>状态机支持 safety（禁止状态）、liveness（必达状态）、LTL 公式（□, ◇, U）和活锁检测，均通过有界可达性实现。</span></div>
+      </div>
+    </div>
+
+    <div class="qs-pane" id="tab-repair">
+      <div class="qs-block">
+        <pre><span class="cm2"># Code has a bug — repair it automatically</span>
+python synth.py repair \
+  --file   src/buggy_transfer.py \
+  --func   transfer \
+  --req    <span class="str">"balances stay non-negative"</span> \
+  --max-rounds 3
+
+<span class="cm2">--- Round 1 ---</span>
+<span class="fail">✗</span> postcondition strength: from_balance can go negative
+<span class="cm2">  → LLM repair attempt 1 ...</span>
+<span class="cm2">--- Round 2 ---</span>
+<span class="ok">✓</span> all obligations pass
+<span class="ok">✓</span> repaired in 2 rounds → src/buggy_transfer.py updated</pre>
+        <div class="qs-desc"><span data-en>The repair loop synthesises a spec, verifies, feeds the counterexample to the LLM to fix the code, then re-verifies. Use <code>--out</code> to write to a new file instead of overwriting.</span><span data-zh>修复循环合成规格、验证、将反例喂给 LLM 修复代码，再次验证。使用 <code>--out</code> 写入新文件而不是覆盖原文件。</span></div>
+      </div>
+    </div>
+
+    <div class="qs-pane" id="tab-prob">
+      <div class="qs-block">
+        <pre><span class="cm2"># Probabilistic spec: post_probable must hold ≥ 80% of outcomes</span>
+utp-verify probabilistic --spec examples/prob_test.json
+
+<span class="ok">✓</span> post_certain: always holds
+<span class="ok">✓</span> post_probable: satisfied by ≥ 80% of 10 outcomes [Z3 sat]
+
+<span class="cm2"># Spec format</span>
+{
+  <span class="str">"type"</span>:          <span class="str">"probabilistic"</span>,
+  <span class="str">"post_certain"</span>:  { <span class="str">"Cmp"</span>: { ... } },
+  <span class="str">"post_probable"</span>: { <span class="str">"Cmp"</span>: { ... } },
+  <span class="str">"threshold"</span>:     0.8,
+  <span class="str">"outcomes"</span>:      10
+}</pre>
+        <div class="qs-desc"><span data-en>Uses bounded outcome expansion: Z3 checks whether there exists an assignment where ≥ ⌈threshold × outcomes⌉ symbolic results satisfy <code>post_probable</code>. Grounded in machine-checked pGCL embedding theorems.</span><span data-zh>采用有界结果展开：Z3 检验是否存在满足 ≥ ⌈阈值 × 结果数⌉ 个结果的赋值。基于机器核查的 pGCL 嵌入定理。</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- VERIFY TYPES -->
+<section id="verify-types">
+  <div class="section-eyebrow">Commands</div>
+  <h2 class="section-title"><span data-en>8 verification commands</span><span data-zh>8 条验证命令</span></h2>
+  <p class="section-sub"><span data-en>Each command maps to a UTP theory layer — from function design to concurrent systems to proof certificates.</span><span data-zh>每条命令对应一个 UTP 理论层——从函数设计到并发系统到证明证书。</span></p>
+  <div class="vtype-grid">
+    <div class="vtype-card"><div class="vtype-cmd">check</div><div class="vtype-name"><span data-en>Function design</span><span data-zh>函数设计</span></div><div class="vtype-desc"><span data-en>Pre/post conditions, invariants, frame conditions, vacuity detection.</span><span data-zh>前后置条件、不变量、框架条件、空义务检测。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">refine</div><div class="vtype-name"><span data-en>Refinement</span><span data-zh>精化验证</span></div><div class="vtype-desc"><span data-en>Verify that an implementation refines a specification: pre weakening + post strengthening.</span><span data-zh>验证实现精化规格：前置弱化 + 后置强化。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">machine</div><div class="vtype-name"><span data-en>State machine</span><span data-zh>状态机</span></div><div class="vtype-desc"><span data-en>Safety, liveness, LTL (□ ◇ U), livelock detection via bounded reachability.</span><span data-zh>Safety、Liveness、LTL（□ ◇ U）、活锁检测，有界可达性实现。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">concurrent</div><div class="vtype-name"><span data-en>Concurrent system</span><span data-zh>并发系统</span></div><div class="vtype-desc"><span data-en>Joint invariants across interleaving components, deadlock and livelock detection.</span><span data-zh>交错组件上的联合不变量，死锁和活锁检测。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">protocol</div><div class="vtype-name"><span data-en>Protocol compatibility</span><span data-zh>协议兼容</span></div><div class="vtype-desc"><span data-en>Service A's output satisfies service B's precondition — API contract checking.</span><span data-zh>服务 A 的输出满足服务 B 的前置条件——API 合约检查。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">complete</div><div class="vtype-name"><span data-en>Completeness</span><span data-zh>完备性检查</span></div><div class="vtype-desc"><span data-en>Detect over-constrained pre (removable clause) or under-constrained post (trivially true).</span><span data-zh>检测 pre 过强（可移除子句）或 post 过弱（平凡成立）。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">probabilistic</div><div class="vtype-name"><span data-en>Probabilistic</span><span data-zh>概率义务</span></div><div class="vtype-desc"><span data-en>pGCL-style: post_certain always, post_probable ≥ threshold. Bounded outcome expansion.</span><span data-zh>pGCL 风格：post_certain 恒成立，post_probable ≥ 阈值，有界结果展开。</span></div></div>
+    <div class="vtype-card"><div class="vtype-cmd">batch</div><div class="vtype-name"><span data-en>Batch</span><span data-zh>批量验证</span></div><div class="vtype-desc"><span data-en>Verify every JSON spec in a directory, auto-detect type, produce aggregated SARIF output.</span><span data-zh>验证目录下所有 JSON 规格，自动检测类型，生成聚合 SARIF 输出。</span></div></div>
+  </div>
+</section>
+
+<!-- BENCHMARK -->
+<section id="benchmark" style="background:var(--bg2);max-width:100%;padding-block:4rem">
+<div style="max-width:1100px;margin:0 auto">
+  <div class="section-eyebrow">Benchmark</div>
+  <h2 class="section-title"><span data-en>37 / 37 benchmark specs pass</span><span data-zh>37 / 37 基准规格全部通过</span></h2>
+  <p class="section-sub"><span data-en>A reproducible benchmark suite covering all 8 verification types. Run <code>bench/run_all.ps1</code> to reproduce.</span><span data-zh>覆盖全部 8 种验证类型的可复现基准套件。运行 <code>bench/run_all.ps1</code> 复现。</span></p>
+  <div class="bench-grid">
+    <div class="bench-card"><div class="bench-frac">15/15</div><div class="bench-label"><span data-en>Function Design</span><span data-zh>函数设计</span></div></div>
+    <div class="bench-card"><div class="bench-frac">8/8</div><div class="bench-label"><span data-en>State Machines</span><span data-zh>状态机</span></div></div>
+    <div class="bench-card"><div class="bench-frac">6/6</div><div class="bench-label"><span data-en>Concurrent</span><span data-zh>并发系统</span></div></div>
+    <div class="bench-card"><div class="bench-frac">4/4</div><div class="bench-label"><span data-en>Protocol</span><span data-zh>协议兼容</span></div></div>
+    <div class="bench-card"><div class="bench-frac">1/1</div><div class="bench-label"><span data-en>Completeness</span><span data-zh>完备性</span></div></div>
+    <div class="bench-card"><div class="bench-frac">3/3</div><div class="bench-label"><span data-en>Probabilistic</span><span data-zh>概率义务</span></div></div>
+  </div>
+  <p class="bench-note"><span data-en>Each spec is a JSON file in <code>bench/specs/</code>. The benchmark exercises finance, arrays, state operations, traffic light, ATM, TCP, order flow, readers-writers, dining philosophers, REST APIs, payment gateways, and more.</span><span data-zh>每个规格是 <code>bench/specs/</code> 中的 JSON 文件。基准覆盖金融、数组、状态操作、交通灯、ATM、TCP、订单流程、读写者、哲学家、REST API、支付网关等场景。</span></p>
+</div>
+</section>
+
+
+<!-- INTEGRATIONS -->
+<section id="integrations" style="background:var(--bg2);max-width:100%;padding-block:4rem">
+<div style="max-width:1100px;margin:0 auto">
+  <div class="section-eyebrow">Integrations</div>
+  <h2 class="section-title"><span data-en>Use UTP Verify in your editor or AI agent</span><span data-zh>在编辑器或 AI 编程助手中使用 UTP Verify</span></h2>
+  <p class="section-sub"><span data-en>Four integration paths — VS Code, MCP server, Cursor, and Codex CLI — so verification fits into your existing workflow.</span><span data-zh>四种集成方式——VS Code 插件、MCP 服务器、Cursor、Codex CLI——让验证融入现有工作流。</span></p>
+
+  <div style="border:1px solid var(--rule);border-radius:8px;overflow:hidden">
+    <div class="qs-tabs" id="ideTabs">
+      <button class="qs-tab active" data-itetab="vscode">VS Code</button>
+      <button class="qs-tab" data-itetab="mcp">MCP Server</button>
+      <button class="qs-tab" data-itetab="cursor">Cursor</button>
+      <button class="qs-tab" data-itetab="codex">Codex CLI</button>
+    </div>
+
+    <div class="qs-pane active" id="itetab-vscode">
+      <div class="qs-block">
+        <pre><span class="cm2"># 1. Load the extension (dev mode, no marketplace install required)</span>
+cd vscode\utp-verify
+code --extensionDevelopmentPath=.
+
+<span class="cm2"># 2. Set paths in VS Code settings (Ctrl+,  or settings.json)</span>
+{
+  <span class="str">"utp-verify.exePath"</span>:  <span class="str">"E:/Project/UTP/utp-verify/target/release/utp-verify.exe"</span>,
+  <span class="str">"utp-verify.z3Path"</span>:   <span class="str">"E:/Project/UTP/tools/z3-5.5.0-x64-win/bin/z3.exe"</span>,
+  <span class="str">"utp-verify.pythonPath"</span>: <span class="str">"python"</span>,
+  <span class="str">"utp-verify.autoVerify"</span>: <span class="kw">true</span>
+}
+
+<span class="cm2"># 3. Auto-verify source files on save</span>
+<span class="cm2"># Run command: "UTP: Open watch config" to create .utp-watch.json</span>
+{
+  <span class="str">"watches"</span>: [
+    { <span class="str">"file"</span>: <span class="str">"src/payments.py"</span>, <span class="str">"func"</span>: <span class="str">"transfer"</span>,
+      <span class="str">"req"</span>: <span class="str">"balances stay non-negative"</span> }
+  ]
+}</pre>
+        <div class="qs-desc"><span data-en>Commands available: <strong>UTP: Verify current JSON spec</strong>, <strong>UTP: Repair current file</strong>, <strong>UTP: Batch verify a spec directory</strong>, <strong>UTP: Open watch config</strong>. Results appear in the Problems panel with inline counterexample annotations.</span><span data-zh>可用命令：<strong>UTP: Verify current JSON spec</strong>（验证规格）、<strong>UTP: Repair current file</strong>（修复当前文件）、<strong>UTP: Batch verify</strong>（批量验证）、<strong>UTP: Open watch config</strong>（打开监听配置）。结果显示在 Problems 面板，含内联反例标注。</span></div>
+      </div>
+    </div>
+
+    <div class="qs-pane" id="itetab-mcp">
+      <div class="qs-block">
+        <pre><span class="cm2"># mcp-config.json — place at project root or in Claude Desktop config</span>
+{
+  <span class="str">"mcpServers"</span>: {
+    <span class="str">"utp-verify"</span>: {
+      <span class="str">"command"</span>: <span class="str">"python"</span>,
+      <span class="str">"args"</span>: [<span class="str">"E:/Project/UTP/run.py"</span>, <span class="str">"--mcp"</span>],
+      <span class="str">"env"</span>: {
+        <span class="str">"UTP_Z3"</span>: <span class="str">"E:/Project/UTP/tools/z3-5.5.0-x64-win/bin/z3.exe"</span>
+      }
+    }
+  }
+}
+
+<span class="cm2"># Claude Desktop: Settings → Developer → Edit Config</span>
+<span class="cm2"># Paste the mcpServers block above, then restart Claude Desktop</span>
+
+<span class="cm2"># Now ask Claude:</span>
+<span class="ok">"Verify that my transfer function satisfies: balances stay non-negative"</span></pre>
+        <div class="qs-desc"><span data-en>The MCP server exposes <code>check</code>, <code>refine</code>, <code>machine</code>, <code>concurrent</code>, <code>protocol</code>, and <code>batch</code> as tools. Claude Desktop and any MCP-compatible host (Zed, Continue.dev) can call them directly in conversation.</span><span data-zh>MCP 服务器将 check、refine、machine、concurrent、protocol、batch 作为工具暴露。Claude Desktop 及任何兼容 MCP 的宿主（Zed、Continue.dev）均可在对话中直接调用。</span></div>
+      </div>
+    </div>
+
+    <div class="qs-pane" id="itetab-cursor">
+      <div class="qs-block">
+        <pre><span class="cm2"># .cursor/mcp.json — Cursor reads this automatically</span>
+{
+  <span class="str">"mcpServers"</span>: {
+    <span class="str">"utp-verify"</span>: {
+      <span class="str">"command"</span>: <span class="str">"python"</span>,
+      <span class="str">"args"</span>: [<span class="str">"E:/Project/UTP/run.py"</span>, <span class="str">"--mcp"</span>],
+      <span class="str">"env"</span>: {
+        <span class="str">"UTP_Z3"</span>: <span class="str">"E:/Project/UTP/tools/z3-5.5.0-x64-win/bin/z3.exe"</span>
+      }
+    }
+  }
+}
+
+<span class="cm2"># Cursor Settings → Features → MCP → Enable</span>
+<span class="cm2"># Restart Cursor, then in Agent mode ask:</span>
+<span class="ok">"Use utp-verify to check that transfer() satisfies my spec"</span>
+
+<span class="cm2"># Or add a custom rule in .cursorrules:</span>
+<span class="str">"When I write a function with a # @verify comment,</span>
+<span class="str"> call utp-verify check with the requirement from the comment."</span></pre>
+        <div class="qs-desc"><span data-en>Cursor Agent picks up the MCP tools from <code>.cursor/mcp.json</code>. Add a <code>.cursorrules</code> file to trigger auto-verification whenever you annotate a function with <code># @verify: "requirement"</code>.</span><span data-zh>Cursor Agent 从 <code>.cursor/mcp.json</code> 加载 MCP 工具。在 <code>.cursorrules</code> 中添加规则，在函数上标注 <code># @verify: "需求"</code> 时自动触发验证。</span></div>
+      </div>
+    </div>
+
+    <div class="qs-pane" id="itetab-codex">
+      <div class="qs-block">
+        <pre><span class="cm2"># codex-tools.json — register UTP Verify as a Codex CLI tool</span>
+{
+  <span class="str">"tools"</span>: [{
+    <span class="str">"name"</span>: <span class="str">"utp_verify"</span>,
+    <span class="str">"description"</span>: <span class="str">"Formally verify a function against a UTP Design spec"</span>,
+    <span class="str">"command"</span>: <span class="str">"python"</span>,
+    <span class="str">"args"</span>: [<span class="str">"E:/Project/UTP/run.py"</span>,
+              <span class="str">"--file"</span>, <span class="str">"{{file}}"</span>,
+              <span class="str">"--func"</span>, <span class="str">"{{func}}"</span>,
+              <span class="str">"--req"</span>,  <span class="str">"{{requirement}}"</span>],
+    <span class="str">"env"</span>: { <span class="str">"UTP_Z3"</span>: <span class="str">"E:/Project/UTP/tools/z3-5.5.0-x64-win/bin/z3.exe"</span> }
+  }]
+}
+
+<span class="cm2"># Run Codex CLI with the tool config</span>
+codex --tools codex-tools.json \
+  <span class="str">"Write a transfer function and verify it satisfies balance non-negativity"</span></pre>
+        <div class="qs-desc"><span data-en>Codex CLI (OpenAI) supports custom tools via a JSON config. UTP Verify becomes a tool Codex can call mid-generation to check each function it writes — closing the write-verify-repair loop automatically.</span><span data-zh>Codex CLI（OpenAI）通过 JSON 配置支持自定义工具。UTP Verify 成为 Codex 在生成过程中可调用的工具，对每个生成的函数进行验证——自动形成写代码→验证→修复的闭环。</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+
+<!-- THEORY -->
+<section id="theory">
+  <div class="section-eyebrow">Theory</div>
+  <h2 class="section-title"><span data-en>Machine-checked theoretical foundations</span><span data-zh>机器核查的理论基础</span></h2>
+  <p class="section-sub"><span data-en>Six open problems in UTP theory are proved in Lean 4 — zero sorry, EXIT 0 — precisely marking what the tool can and cannot verify.</span><span data-zh>UTP 理论中六个开放问题在 Lean 4 中机器核查——零 sorry，EXIT 0——精确标定工具的适用范围。</span></p>
+  <div class="feat-grid">
+    <div class="feat-card"><div class="feat-name"><span data-en>01 Termination boundary</span><span data-zh>01 终止性边界</span></div><div class="feat-desc"><span data-en>Machine-checked divergence countermodel; refinement obligations do not imply total correctness without a termination witness.</span><span data-zh>机器核查发散反例；无终止见证时精化义务不蕴含全正确性。</span></div></div>
+    <div class="feat-card"><div class="feat-name"><span data-en>02 Higher-order boundary</span><span data-zh>02 高阶程序边界</span></div><div class="feat-desc"><span data-en>No uniform bound exists: finite first-order SMT queries cannot cover higher-order halting postconditions.</span><span data-zh>无统一界：有限一阶 SMT 查询无法覆盖高阶普遍终止后置条件。</span></div></div>
+    <div class="feat-card"><div class="feat-name"><span data-en>03 pGCL embedding</span><span data-zh>03 pGCL 嵌入</span></div><div class="feat-desc"><span data-en>Deterministic and non-deterministic Designs embedded in pGCL via Dirac / counting measure; degeneration theorem machine-checked.</span><span data-zh>确定性与非确定性 Design 通过 Dirac / 计数测度嵌入 pGCL，退化定理机器核查。</span></div></div>
+    <div class="feat-card"><div class="feat-name"><span data-en>04 HCSP discrete embedding</span><span data-zh>04 HCSP 离散嵌入</span></div><div class="feat-desc"><span data-en>Discrete state machines embed into HCSP as the zero-dwell-time sub-theory; zero ODE solution uniqueness proved.</span><span data-zh>离散状态机作为零驻留时间子理论嵌入 HCSP，零 ODE 解唯一性机器核查。</span></div></div>
+    <div class="feat-card"><div class="feat-name"><span data-en>05 CSP healthiness R1–R3</span><span data-zh>05 CSP 健康性 R1–R3</span></div><div class="feat-desc"><span data-en>AFP-faithful Lean 4 port; R2 closure under shuffle (previously open) proved; two-layer bridge theorem liftTrace.</span><span data-zh>AFP 忠实 Lean 4 移植；shuffle 下 R2 封闭性（原开放问题）证明；liftTrace 双层桥定理。</span></div></div>
+    <div class="feat-card"><div class="feat-name"><span data-en>06 Proof certificates</span><span data-zh>06 证明证书</span></div><div class="feat-desc"><span data-en>Five-stage trust chain: Z3 Farkas coefficients extracted, instantiated as Lean soundness theorems, closed by omega/decide.</span><span data-zh>五阶段信任链：Z3 Farkas 系数提取后实例化为 Lean 健全性定理，由 omega/decide 关闭。</span></div></div>
+  </div>
+  <p style="margin-top:1.5rem;font-size:.88rem;color:var(--fg2)"><span data-en>All proofs are in <code>research/lean/</code> and can be reproduced with <code>lean &lt;file&gt;</code> or <code>lake env lean &lt;file&gt;</code>.</span><span data-zh>所有证明位于 <code>research/lean/</code>，可用 <code>lean &lt;文件名&gt;</code> 或 <code>lake env lean &lt;文件名&gt;</code> 独立复现。</span></p>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="footer-inner">
+    <span><span data-en>UTP Verify — formal verification for AI-generated code</span><span data-zh>UTP Verify — AI 生成代码的形式化验证工具</span></span>
+    <div class="footer-links">
+      <a href="https://github.com/utp-verify/utp-verify" target="_blank">GitHub</a>
+      <a href="#theory"><span data-en>Theory</span><span data-zh>理论</span></a>
+      <a href="#benchmark"><span data-en>Benchmark</span><span data-zh>基准</span></a>
+    </div>
+  </div>
+</footer>
+
+<script>
+// Language toggle
+let lang = 'en';
+document.body.classList.add('lang-en');
+document.getElementById('langBtn').addEventListener('click', () => {
+  lang = lang === 'en' ? 'zh' : 'en';
+  document.body.classList.toggle('lang-en', lang === 'en');
+  document.body.classList.toggle('lang-zh', lang === 'zh');
+  document.getElementById('langBtn').textContent = lang === 'en' ? '中文' : 'EN';
+});
+
+// Theme toggle
+let dark = true;
+const themeBtn = document.getElementById('themeBtn');
+themeBtn.addEventListener('click', () => {
+  dark = !dark;
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  themeBtn.textContent = dark ? '☀' : '☾';
+});
+
+// Quick-start tabs
+document.getElementById('qsTabs').addEventListener('click', e => {
+  const btn = e.target.closest('.qs-tab');
+  if (!btn) return;
+  document.querySelectorAll('.qs-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.qs-pane').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+});
+
+
+// IDE integration tabs
+document.getElementById('ideTabs').addEventListener('click', e => {
+  const btn = e.target.closest('.qs-tab');
+  if (!btn || !btn.dataset.itetab) return;
+  document.querySelectorAll('#ideTabs .qs-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('[id^="itetab-"]').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('itetab-' + btn.dataset.itetab).classList.add('active');
+});
+
+// Init: set dark theme explicitly since default is dark
+document.documentElement.setAttribute('data-theme', 'dark');
+</script>

@@ -1,0 +1,38 @@
+{
+  "name": "atm",
+  "states": ["idle", "pin_entry", "dispensing", "error"],
+  "initial": "idle",
+  "transitions": [
+    {"label": "insert_card",  "from": "idle",       "to": "pin_entry",
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "txn"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "txn"}, {"IntLit": 1}]}}}]},
+    {"label": "correct_pin",  "from": "pin_entry",  "to": "dispensing",
+     "guard": {"Cmp": {"lhs": {"Var": "pin_ok"}, "op": "Eq", "rhs": {"IntLit": 1}}}},
+    {"label": "wrong_pin",    "from": "pin_entry",  "to": "error",
+     "guard": {"Cmp": {"lhs": {"Var": "pin_ok"}, "op": "Eq", "rhs": {"IntLit": 0}}}},
+    {"label": "dispense_done","from": "dispensing", "to": "idle",
+     "guard": {"Cmp": {"lhs": {"Var": "balance"}, "op": "Ge", "rhs": {"Var": "amount"}}},
+     "update": [
+       {"Cmp": {"lhs": {"PrimedVar": "balance"}, "op": "Eq",
+                 "rhs": {"Sub": [{"Var": "balance"}, {"Var": "amount"}]}}},
+       {"Cmp": {"lhs": {"PrimedVar": "txn"}, "op": "Eq",
+                 "rhs": {"Add": [{"Var": "txn"}, {"IntLit": 1}]}}}
+     ]},
+    {"label": "eject_card",   "from": "error",      "to": "idle",
+     "guard": {"Cmp": {"lhs": {"Var": "txn"}, "op": "Le", "rhs": {"IntLit": 3}}},
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "txn"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "txn"}, {"IntLit": 1}]}}}]}
+  ],
+  "forbidden": [],
+  "reachable": ["dispensing"],
+  "vars": [
+    {"name": "pin_ok",  "ty": "Int"},
+    {"name": "balance", "ty": "Int"},
+    {"name": "amount",  "ty": "Int"},
+    {"name": "txn",     "ty": "Int"}
+  ],
+  "invariants": [
+    {"Cmp": {"lhs": {"Var": "balance"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+    {"Cmp": {"lhs": {"Var": "txn"},     "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

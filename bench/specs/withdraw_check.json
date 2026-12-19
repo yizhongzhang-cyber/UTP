@@ -1,0 +1,26 @@
+{
+  "name": "withdraw",
+  "params": [
+    {"name": "balance", "ty": "Int"},
+    {"name": "amount",  "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "result", "ty": "Int"}
+  ],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "amount"},  "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "balance"}, "op": "Ge", "rhs": {"Var": "amount"}}}
+    ]
+  },
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Eq",
+               "rhs": {"Sub": [{"Var": "balance"}, {"Var": "amount"}]}}},
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

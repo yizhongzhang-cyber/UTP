@@ -1,0 +1,20 @@
+{
+  "name": "set_empty_fail",
+  "params": [
+    {"name": "s", "ty": {"SetT": {"elem": "Int"}}},
+    {"name": "e", "ty": "Int"}
+  ],
+  "returns": [],
+  "pre": {
+    "SetContains": {
+      "set": {"Var": "s"},
+      "elem": {"Var": "e"}
+    }
+  },
+  "post": "True",
+  "invariants": [
+    {
+      "SetEmpty": {"set": {"Var": "s"}}
+    }
+  ]
+}

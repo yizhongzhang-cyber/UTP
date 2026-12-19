@@ -38,7 +38,9 @@ import synth  # reuse key loading + relay config
 
 HERE = Path(__file__).parent
 SYNTH    = HERE / "synth.py"
-VERIFY   = HERE / "utp-verify" / "target" / "debug" / "utp-verify.exe"
+_RELEASE = HERE / "utp-verify" / "target" / "release" / "utp-verify.exe"
+_DEBUG   = HERE / "utp-verify" / "target" / "debug"   / "utp-verify.exe"
+VERIFY   = _RELEASE if _RELEASE.exists() else _DEBUG
 Z3_PATH  = HERE / "tools" / "z3-5.5.0-x64-win" / "bin" / "z3.exe"
 
 PASS = "\033[32m✓\033[0m"
@@ -358,24 +360,99 @@ def suggest_fix(py_file: str, func: str, req: str, failure_details: str):
 # Main
 # ---------------------------------------------------------------------------
 
+def run_batch_dir(spec_dir: str, output: str = "text", sarif_out: str = None,
+                  no_cache: bool = True, filter_pat: str = None):
+    """Batch-verify all JSON specs in `spec_dir` using utp-verify batch.
+    Returns (pass_count, fail_count, skip_count).
+    """
+    step(f"Batch-verifying specs in {spec_dir}")
+    env = os.environ.copy()
+    env["UTP_Z3"] = str(Z3_PATH)
+    cmd = [str(VERIFY), "batch", "--dir", spec_dir, "--output", output]
+    if no_cache:
+        cmd.append("--no-cache")
+    if sarif_out:
+        cmd += ["--sarif-out", sarif_out]
+    if filter_pat:
+        cmd += ["--filter", filter_pat]
+    result = subprocess.run(cmd, capture_output=True, encoding="utf-8",
+                            errors="replace", env=env)
+    output_text = (result.stdout + result.stderr).strip()
+    for line in output_text.splitlines():
+        if line.strip():
+            print("  " + line)
+    # Parse summary line "Batch: N files  ✓ P  ✗ F  skip S"
+    import re
+    m = re.search(r"Batch:\s*(\d+)\s*files\s*✓\s*(\d+)\s*✗\s*(\d+)\s*skip\s*(\d+)",
+                  output_text)
+    if m:
+        total, pcount, fcount, scount = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
+        if fcount == 0:
+            ok(f"All {pcount}/{total} specs passed ({scount} skipped)")
+        else:
+            fail(f"{fcount}/{total} specs FAILED ({pcount} passed, {scount} skipped)")
+        return pcount, fcount, scount
+    return 0, (1 if result.returncode != 0 else 0), 0
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="UTP end-to-end: synthesise spec, verify, check refinement"
     )
-    parser.add_argument("--file", required=True, help="Source file (any supported language)")
+    # Mutually exclusive modes: single function or batch directory
+    mode_group = parser.add_mutually_exclusive_group(required=True)
+    mode_group.add_argument("--file", default=None,
+                            help="Source file for single-function mode")
+    mode_group.add_argument("--spec-dir", default=None,
+                            help="Directory of pre-written JSON specs for batch mode")
     parser.add_argument("--lang", default="auto",
                         choices=["auto", "py", "ts", "go", "java", "cs", "c", "cpp", "verilog", "vhdl"],
                         help="Source language (default: auto-detect from extension)")
-    parser.add_argument("--func", required=True, help="Function name")
-    parser.add_argument("--req",  required=True, help="Natural-language requirement")
-    parser.add_argument("--impl", default="",    help="Optional: implementation Design JSON to refine-check")
+    parser.add_argument("--func", default=None,
+                        help="Function name (required for --file mode)")
+    parser.add_argument("--req",  default=None,
+                        help="Natural-language requirement (required for --file mode)")
+    parser.add_argument("--impl", default="",
+                        help="Optional: implementation Design JSON to refine-check")
     parser.add_argument("--keep-spec", action="store_true",
                         help="Save synthesised spec to <func>_spec.json")
     parser.add_argument("--no-lean", action="store_true",
                         help="Skip Lean certificate emission and re-check")
     parser.add_argument("--no-explain", action="store_true",
                         help="Skip LLM counterexample explanation (also set UTP_NO_EXPLAIN=1)")
+    # Batch-mode extras
+    parser.add_argument("--output", default="text",
+                        choices=["text", "json", "sarif"],
+                        help="Output format for batch mode")
+    parser.add_argument("--sarif-out", default=None,
+                        help="Write aggregated SARIF to this file (batch mode)")
+    parser.add_argument("--filter", default=None,
+                        help="Glob filter for batch mode (e.g. 'solidity_*')")
     args = parser.parse_args()
+
+    # ── Batch mode ───────────────────────────────────────────────────────────
+    if args.spec_dir:
+        print(f"\n{'='*55}")
+        print(f"  UTP Batch Verifier — {args.spec_dir}")
+        print(f"{'='*55}")
+        pcount, fcount, _skip = run_batch_dir(
+            args.spec_dir,
+            output=args.output,
+            sarif_out=args.sarif_out,
+            no_cache=True,
+            filter_pat=args.filter,
+        )
+        print(f"\n{'='*55}")
+        if fcount == 0:
+            print(f"  {PASS}  BATCH VERIFIED — {pcount} specs passed")
+        else:
+            print(f"  {FAIL}  BATCH FAILED   — {fcount} specs failed, {pcount} passed")
+        print(f"{'='*55}\n")
+        sys.exit(0 if fcount == 0 else 1)
+
+    # ── Single-function mode ─────────────────────────────────────────────────
+    if not args.func or not args.req:
+        parser.error("--func and --req are required when using --file")
 
     print(f"\n{'='*55}")
     print(f"  UTP Verifier — {args.func}  ({Path(args.file).name})")

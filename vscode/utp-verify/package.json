@@ -1,0 +1,74 @@
+{
+  "name": "utp-verify",
+  "displayName": "UTP Verify",
+  "description": "Formal verification for JSON specs and source files using UTP Verify — inline diagnostics, SARIF output, source-file watch.",
+  "version": "0.2.0",
+  "publisher": "utp-local",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Linters", "Other"],
+  "activationEvents": [
+    "onLanguage:json",
+    "onLanguage:python",
+    "onLanguage:typescript",
+    "onLanguage:javascript",
+    "onLanguage:solidity",
+    "onLanguage:go"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "utp-verify.checkSpec",
+        "title": "UTP: Verify current JSON spec"
+      },
+      {
+        "command": "utp-verify.sarif",
+        "title": "UTP: Produce SARIF for current spec"
+      },
+      {
+        "command": "utp-verify.batchDir",
+        "title": "UTP: Batch verify a spec directory"
+      },
+      {
+        "command": "utp-verify.openWatchConfig",
+        "title": "UTP: Open watch config (.utp-watch.json)"
+      },
+      {
+        "command": "utp-verify.repairFile",
+        "title": "UTP: Repair current source file (counterexample-driven)"
+      }
+    ],
+    "configuration": {
+      "title": "UTP Verify",
+      "properties": {
+        "utp-verify.exePath": {
+          "type": "string",
+          "default": "",
+          "description": "Absolute path to the utp-verify executable (e.g. E:\\Project\\UTP\\utp-verify\\target\\release\\utp-verify.exe)."
+        },
+        "utp-verify.z3Path": {
+          "type": "string",
+          "default": "",
+          "description": "Absolute path to the Z3 executable (sets UTP_Z3 env var, e.g. E:\\Project\\UTP\\tools\\z3-5.5.0-x64-win\\bin\\z3.exe)."
+        },
+        "utp-verify.autoVerify": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically verify JSON spec files on save (silent mode: results go to Problems panel and inline annotation, no pop-up)."
+        },
+        "utp-verify.pythonPath": {
+          "type": "string",
+          "default": "python",
+          "description": "Python executable to use for synth.py (e.g. python, python3, or an absolute path)."
+        },
+        "utp-verify.synthScript": {
+          "type": "string",
+          "default": "",
+          "description": "Absolute path to synth.py. Leave empty to auto-detect from utp-verify.exePath or the workspace root."
+        }
+      }
+    }
+  }
+}

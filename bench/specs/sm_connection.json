@@ -1,0 +1,27 @@
+{
+  "name": "tcp_connection",
+  "states": ["closed", "syn_sent", "established", "fin_wait", "time_wait"],
+  "initial": "closed",
+  "transitions": [
+    {"label": "connect",    "from": "closed",      "to": "syn_sent",
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "phase"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "phase"}, {"IntLit": 1}]}}}]},
+    {"label": "syn_ack",    "from": "syn_sent",    "to": "established",
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "phase"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "phase"}, {"IntLit": 1}]}}}]},
+    {"label": "close",      "from": "established", "to": "fin_wait",
+     "update": [{"Cmp": {"lhs": {"PrimedVar": "phase"}, "op": "Eq",
+                          "rhs": {"Add": [{"Var": "phase"}, {"IntLit": 1}]}}}]},
+    {"label": "fin_ack",    "from": "fin_wait",    "to": "time_wait"},
+    {"label": "timeout",    "from": "time_wait",   "to": "closed",
+     "guard": {"Cmp": {"lhs": {"Var": "phase"}, "op": "Ge", "rhs": {"IntLit": 3}}}},
+    {"label": "reset",      "from": "syn_sent",    "to": "closed",
+     "guard": {"Cmp": {"lhs": {"Var": "phase"}, "op": "Lt", "rhs": {"IntLit": 3}}}}
+  ],
+  "forbidden": [],
+  "reachable": ["established"],
+  "vars": [{"name": "phase", "ty": "Int"}],
+  "invariants": [
+    {"Cmp": {"lhs": {"Var": "phase"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

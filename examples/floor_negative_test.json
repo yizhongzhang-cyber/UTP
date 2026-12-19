@@ -1,0 +1,31 @@
+{
+  "name": "floor_negative_check",
+  "params": [
+    {"name": "x", "ty": "Float"}
+  ],
+  "returns": [
+    {"name": "r", "ty": "Float"}
+  ],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "x"}, "op": "Lt", "rhs": {"FloatLit": -0.0001}}},
+      {"Cmp": {"lhs": {"Var": "x"}, "op": "Gt", "rhs": {"FloatLit": -1.0}}}
+    ]
+  },
+  "post": {
+    "Cmp": {
+      "lhs": {"PrimedVar": "r"},
+      "op": "Eq",
+      "rhs": {"Floor": {"Var": "x"}}
+    }
+  },
+  "invariants": [
+    {
+      "Cmp": {
+        "lhs": {"PrimedVar": "r"},
+        "op": "Eq",
+        "rhs": {"FloatLit": -1.0}
+      }
+    }
+  ]
+}

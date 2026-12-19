@@ -1,0 +1,21 @@
+{
+  "name": "set_empty_test",
+  "params": [
+    {"name": "s", "ty": {"SetT": {"elem": "Int"}}},
+    {"name": "e", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "out", "ty": "Bool"}
+  ],
+  "pre": {
+    "SetEmpty": {"set": {"Var": "s"}}
+  },
+  "post": {
+    "Cmp": {
+      "lhs": {"PrimedVar": "out"},
+      "op": "Eq",
+      "rhs": {"BoolLit": false}
+    }
+  },
+  "invariants": []
+}

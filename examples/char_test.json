@@ -1,0 +1,16 @@
+{
+  "name": "first_char_check",
+  "params": [
+    {"name": "s", "ty": "Str"},
+    {"name": "expected", "ty": "Char"}
+  ],
+  "returns": [
+    {"name": "ok", "ty": "Bool"}
+  ],
+  "pre": {"Cmp": {"lhs": {"StrLen": {"Var": "s"}}, "op": "Gt", "rhs": {"IntLit": 0}}},
+  "post": {"Implies": [
+    {"Cmp": {"lhs": {"StrAt": {"s": {"Var": "s"}, "i": {"IntLit": 0}}}, "op": "Eq", "rhs": {"Var": "expected"}}},
+    {"Cmp": {"lhs": {"PrimedVar": "ok"}, "op": "Eq", "rhs": {"BoolLit": true}}}
+  ]},
+  "invariants": []
+}

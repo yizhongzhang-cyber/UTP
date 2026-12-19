@@ -1,0 +1,19 @@
+{
+  "name": "safe_divide",
+  "params": [
+    {"name": "a", "ty": "Int"},
+    {"name": "b", "ty": "Int"}
+  ],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre": {"True": null},
+  "post": {
+    "Or": [
+      {"And": [
+        {"Cmp": {"lhs": {"Var": "b"}, "op": "Eq", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Eq", "rhs": {"IntLit": 0}}}
+      ]},
+      {"Cmp": {"lhs": {"Var": "b"}, "op": "Ne", "rhs": {"IntLit": 0}}}
+    ]
+  },
+  "invariants": []
+}

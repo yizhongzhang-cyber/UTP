@@ -1,0 +1,25 @@
+{
+  "name": "fee_calculation",
+  "params": [
+    {"name": "amount",   "ty": "Int"},
+    {"name": "fee_bps",  "ty": "Int"}
+  ],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "amount"},  "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "fee_bps"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "fee_bps"}, "op": "Le", "rhs": {"IntLit": 10000}}}
+    ]
+  },
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Le", "rhs": {"Var": "amount"}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Le", "rhs": {"Var": "amount"}}}
+  ]
+}

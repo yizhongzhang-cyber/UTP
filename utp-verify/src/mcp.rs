@@ -19,6 +19,7 @@ use smt::SmtChecker;
 use smt::machine::SmMachineChecker;
 use smt::concurrent::ConcurrentChecker;
 use report::Report;
+use std::path::Path;
 
 // ---------------------------------------------------------------------------
 // Tool input schemas
@@ -56,6 +57,28 @@ struct ConcurrentInput {
     spec: String,
 }
 
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct CompleteInput {
+    /// UTP Design spec as a JSON string, or a path to a .json file
+    spec: String,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct BatchInput {
+    /// Directory path containing .json spec files to verify
+    dir: String,
+    /// Optional glob-style filter, e.g. "solidity_*" (prefix/suffix * supported)
+    filter: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct SpecDiffInput {
+    /// Requirement spec: JSON string or file path (the "old" / abstract spec)
+    spec: String,
+    /// Implementation spec: JSON string or file path (the "new" / concrete spec)
+    imp: String,
+}
+
 // ---------------------------------------------------------------------------
 // Server
 // ---------------------------------------------------------------------------
@@ -84,6 +107,14 @@ impl UtpServer {
                 .map_err(|e| format!("Cannot read file '{}': {e}", raw.trim()))?;
             serde_json::from_str(&s).map_err(|e| format!("JSON parse error in file: {e}"))
         }
+    }
+
+    fn detect_spec_type(val: &serde_json::Value) -> &'static str {
+        if val.get("components").is_some() { return "concurrent"; }
+        if val.get("producer").is_some() && val.get("consumer").is_some() { return "protocol"; }
+        if val.get("states").is_some() && val.get("transitions").is_some() { return "machine"; }
+        if val.get("pre").is_some() && val.get("post").is_some() { return "design"; }
+        "unknown"
     }
 }
 
@@ -159,6 +190,162 @@ impl UtpServer {
             Err(e) => format!("ERROR: concurrent check failed: {e}"),
         }
     }
+
+    /// Check spec completeness: detect pre too strong or post too weak.
+    #[tool(description = "Check a UTP Design spec for completeness: detects if the precondition is unnecessarily strong (a clause can be removed and the spec still holds) or if the postcondition is too weak (trivially satisfied or missing an invariant gap). Pass a JSON string or file path.")]
+    fn check_complete(&self, #[tool(aggr)] input: CompleteInput) -> String {
+        let design: Design = match Self::load_json(&input.spec) {
+            Ok(d) => d,
+            Err(e) => return format!("ERROR: {e}"),
+        };
+        match smt::check_completeness(&self.z3, &design) {
+            Ok(result) => Report::from_completeness(&design, &result).details.join("\n"),
+            Err(e) => format!("ERROR: completeness check failed: {e}"),
+        }
+    }
+
+    /// Batch-verify all JSON spec files in a directory.
+    #[tool(description = "Verify every .json spec file in a directory. Auto-detects spec type (design/machine/concurrent/protocol) for each file. Accepts an optional glob-style filter (prefix/suffix * supported, e.g. \"solidity_*\"). Returns a per-file pass/fail summary and a totals line.")]
+    fn batch_dir(&self, #[tool(aggr)] input: BatchInput) -> String {
+        let dir_path = Path::new(&input.dir);
+        let mut entries: Vec<_> = match std::fs::read_dir(dir_path) {
+            Ok(rd) => rd
+                .filter_map(|e| e.ok())
+                .filter(|e| {
+                    e.path().extension().and_then(|x| x.to_str()) == Some("json")
+                })
+                .map(|e| e.path())
+                .collect(),
+            Err(e) => return format!("ERROR: cannot read directory '{}': {e}", input.dir),
+        };
+        entries.sort();
+
+        // Apply optional filter
+        if let Some(ref pat) = input.filter {
+            let pat = pat.trim_matches('"');
+            entries.retain(|p| {
+                let fname = p.file_name().and_then(|f| f.to_str()).unwrap_or("");
+                if pat.starts_with('*') && pat.ends_with('*') {
+                    fname.contains(&pat[1..pat.len() - 1])
+                } else if pat.starts_with('*') {
+                    fname.ends_with(&pat[1..])
+                } else if pat.ends_with('*') {
+                    fname.starts_with(&pat[..pat.len() - 1])
+                } else {
+                    fname == pat
+                }
+            });
+        }
+
+        if entries.is_empty() {
+            return format!("No JSON spec files found in '{}'", input.dir);
+        }
+
+        let mc = SmMachineChecker::new(&self.z3);
+        let cc = ConcurrentChecker::new(&self.z3);
+        let mut lines: Vec<String> = Vec::new();
+        let (mut pass, mut fail, mut skip) = (0usize, 0usize, 0usize);
+
+        for path in &entries {
+            let fname = path.file_name().and_then(|f| f.to_str()).unwrap_or("?");
+            let raw = match std::fs::read_to_string(path) {
+                Ok(s) => s,
+                Err(e) => { lines.push(format!("skip {fname}: {e}")); skip += 1; continue; }
+            };
+            let val: serde_json::Value = match serde_json::from_str(&raw) {
+                Ok(v) => v,
+                Err(e) => { lines.push(format!("skip {fname}: JSON parse error: {e}")); skip += 1; continue; }
+            };
+
+            let kind = Self::detect_spec_type(&val);
+            let report: Report = match kind {
+                "design" => {
+                    let d: Design = match serde_json::from_value(val) {
+                        Ok(x) => x,
+                        Err(e) => { lines.push(format!("skip {fname}: {e}")); skip += 1; continue; }
+                    };
+                    match self.checker.check_design(&d) {
+                        Ok(r) => Report::from_check(&d, &r),
+                        Err(e) => { lines.push(format!("✗ {fname} [design] ERROR: {e}")); fail += 1; continue; }
+                    }
+                }
+                "machine" => {
+                    let m: StateMachine = match serde_json::from_value(val) {
+                        Ok(x) => x,
+                        Err(e) => { lines.push(format!("skip {fname}: {e}")); skip += 1; continue; }
+                    };
+                    match mc.check(&m) {
+                        Ok(r) => Report::from_machine(&r),
+                        Err(e) => { lines.push(format!("✗ {fname} [machine] ERROR: {e}")); fail += 1; continue; }
+                    }
+                }
+                "concurrent" => {
+                    let s: ConcurrentSystem = match serde_json::from_value(val) {
+                        Ok(x) => x,
+                        Err(e) => { lines.push(format!("skip {fname}: {e}")); skip += 1; continue; }
+                    };
+                    match cc.check(&s) {
+                        Ok(r) => Report::from_concurrent(&r),
+                        Err(e) => { lines.push(format!("✗ {fname} [concurrent] ERROR: {e}")); fail += 1; continue; }
+                    }
+                }
+                "protocol" => {
+                    let p: Protocol = match serde_json::from_value(val) {
+                        Ok(x) => x,
+                        Err(e) => { lines.push(format!("skip {fname}: {e}")); skip += 1; continue; }
+                    };
+                    match self.checker.check_protocol(&p) {
+                        Ok(r) => Report::from_protocol(&r),
+                        Err(e) => { lines.push(format!("✗ {fname} [protocol] ERROR: {e}")); fail += 1; continue; }
+                    }
+                }
+                _ => { lines.push(format!("skip {fname}: unrecognised spec type")); skip += 1; continue; }
+            };
+
+            let icon = if report.passed { pass += 1; "✓" } else { fail += 1; "✗" };
+            lines.push(format!("{icon} {fname} [{kind}]"));
+            if !report.passed {
+                for d in &report.details { lines.push(format!("    {d}")); }
+            }
+        }
+
+        let total = entries.len();
+        lines.push(format!("\nBatch: {total} files  ✓ {pass}  ✗ {fail}  skip {skip}"));
+        lines.join("\n")
+    }
+
+    /// Semantic diff between two Design specs: EQUIVALENT / STRENGTHENING / BREAKING / INCOMPATIBLE.
+    #[tool(description = "Compare two UTP Design specs semantically using bidirectional refinement. Returns EQUIVALENT (mutual refinement), STRENGTHENING (new refines old), BREAKING (old refines new, new is weaker), or INCOMPATIBLE (neither direction). Pass specs as JSON strings or file paths.")]
+    fn spec_diff(&self, #[tool(aggr)] input: SpecDiffInput) -> String {
+        let old_spec: Design = match Self::load_json(&input.spec) {
+            Ok(d) => d,
+            Err(e) => return format!("ERROR loading spec: {e}"),
+        };
+        let new_spec: Design = match Self::load_json(&input.imp) {
+            Ok(d) => d,
+            Err(e) => return format!("ERROR loading imp: {e}"),
+        };
+
+        let new_refines_old = self.checker.check_refinement(&old_spec, &new_spec)
+            .map(|r| r.is_valid())
+            .unwrap_or(false);
+        let old_refines_new = self.checker.check_refinement(&new_spec, &old_spec)
+            .map(|r| r.is_valid())
+            .unwrap_or(false);
+
+        let classification = match (new_refines_old, old_refines_new) {
+            (true,  true)  => "EQUIVALENT",
+            (true,  false) => "STRENGTHENING",
+            (false, true)  => "BREAKING",
+            (false, false) => "INCOMPATIBLE",
+        };
+        format!(
+            "New refines old: {}\nOld refines new: {}\nClassification: {}",
+            if new_refines_old { "✓" } else { "✗" },
+            if old_refines_new { "✓" } else { "✗" },
+            classification,
+        )
+    }
 }
 
 #[tool(tool_box)]
@@ -166,12 +353,15 @@ impl ServerHandler for UtpServer {
     fn get_info(&self) -> ServerInfo {
         ServerInfo {
             instructions: Some(
-                "UTP formal verifier with five tools:\n\
-                 • check_spec     — Design consistency (pre/post/invariants)\n\
+                "UTP formal verifier with eight tools:\n\
+                 • check_spec       — Design consistency (pre/post/invariants)\n\
                  • check_refinement — Implementation refines requirement spec\n\
-                 • check_machine  — StateMachine safety/liveness/invariants\n\
-                 • check_protocol — Two-service interface compatibility\n\
-                 • check_concurrent — Concurrent system joint invariants & deadlock"
+                 • check_machine    — StateMachine safety/liveness/invariants/LTL\n\
+                 • check_protocol   — Two-service interface compatibility\n\
+                 • check_concurrent — Concurrent system joint invariants & deadlock\n\
+                 • check_complete   — Spec completeness (pre too strong / post too weak)\n\
+                 • batch_dir        — Verify all JSON specs in a directory\n\
+                 • spec_diff        — Semantic diff: EQUIVALENT/STRENGTHENING/BREAKING/INCOMPATIBLE"
                     .into(),
             ),
             capabilities: ServerCapabilities::builder().enable_tools().build(),

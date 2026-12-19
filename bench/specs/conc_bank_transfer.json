@@ -1,0 +1,55 @@
+{
+  "name": "conc_bank_transfer",
+  "components": [
+    {
+      "name": "thread_A",
+      "machine": {
+        "name": "thread_A",
+        "states": ["idle", "transferring"],
+        "initial": "idle",
+        "transitions": [
+          {"label": "start_A", "from": "idle",        "to": "transferring",
+           "guard": {"Cmp": {"lhs": {"Var": "balance_a"}, "op": "Ge", "rhs": {"Var": "amount_a"}}},
+           "update": [
+             {"Cmp": {"lhs": {"PrimedVar": "balance_a"}, "op": "Eq",
+                       "rhs": {"Sub": [{"Var": "balance_a"}, {"Var": "amount_a"}]}}},
+             {"Cmp": {"lhs": {"PrimedVar": "balance_b"}, "op": "Eq",
+                       "rhs": {"Add": [{"Var": "balance_b"}, {"Var": "amount_a"}]}}}
+           ]},
+          {"label": "done_A", "from": "transferring", "to": "idle"}
+        ],
+        "forbidden": [], "reachable": [], "vars": [], "invariants": []
+      }
+    },
+    {
+      "name": "thread_B",
+      "machine": {
+        "name": "thread_B",
+        "states": ["idle", "transferring"],
+        "initial": "idle",
+        "transitions": [
+          {"label": "start_B", "from": "idle",        "to": "transferring",
+           "guard": {"Cmp": {"lhs": {"Var": "balance_b"}, "op": "Ge", "rhs": {"Var": "amount_b"}}},
+           "update": [
+             {"Cmp": {"lhs": {"PrimedVar": "balance_b"}, "op": "Eq",
+                       "rhs": {"Sub": [{"Var": "balance_b"}, {"Var": "amount_b"}]}}},
+             {"Cmp": {"lhs": {"PrimedVar": "balance_a"}, "op": "Eq",
+                       "rhs": {"Add": [{"Var": "balance_a"}, {"Var": "amount_b"}]}}}
+           ]},
+          {"label": "done_B", "from": "transferring", "to": "idle"}
+        ],
+        "forbidden": [], "reachable": [], "vars": [], "invariants": []
+      }
+    }
+  ],
+  "vars": [
+    {"name": "balance_a", "ty": "Int"},
+    {"name": "balance_b", "ty": "Int"},
+    {"name": "amount_a",  "ty": "Int"},
+    {"name": "amount_b",  "ty": "Int"}
+  ],
+  "joint_invariants": [
+    {"Cmp": {"lhs": {"Var": "balance_a"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+    {"Cmp": {"lhs": {"Var": "balance_b"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

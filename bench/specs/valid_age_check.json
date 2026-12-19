@@ -1,0 +1,8 @@
+{
+  "name": "is_valid_age",
+  "params": [{"name": "age", "ty": "Int"}],
+  "returns": [{"name": "result", "ty": "Bool"}],
+  "pre": {"True": null},
+  "post": {"True": null},
+  "invariants": []
+}

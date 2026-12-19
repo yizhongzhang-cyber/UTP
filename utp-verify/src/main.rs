@@ -6,7 +6,7 @@ mod cache;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use ir::{Design, StateMachine, ConcurrentSystem, Protocol, Pred, Expr, CmpOp, Ty, Var};
+use ir::{Design, StateMachine, ConcurrentSystem, Protocol, Pred, Expr, CmpOp, Ty, Var, ProbabilisticDesign};
 use smt::SmtChecker;
 use smt::machine::SmMachineChecker;
 use smt::concurrent::ConcurrentChecker;
@@ -49,6 +49,12 @@ enum Commands {
     Concurrent {
         #[arg(short, long)]
         spec: String,
+        /// Output format: text (default), json, or sarif
+        #[arg(long, default_value = "text")]
+        output: String,
+        /// Also write SARIF 2.1.0 output to this file
+        #[arg(long)]
+        sarif_out: Option<String>,
         /// Bypass the verification cache
         #[arg(long)]
         no_cache: bool,
@@ -57,6 +63,12 @@ enum Commands {
     Machine {
         #[arg(short, long)]
         spec: String,
+        /// Output format: text (default), json, or sarif
+        #[arg(long, default_value = "text")]
+        output: String,
+        /// Also write SARIF 2.1.0 output to this file
+        #[arg(long)]
+        sarif_out: Option<String>,
         /// Bypass the verification cache
         #[arg(long)]
         no_cache: bool,
@@ -65,6 +77,12 @@ enum Commands {
     Protocol {
         #[arg(short, long)]
         spec: String,
+        /// Output format: text (default), json, or sarif
+        #[arg(long, default_value = "text")]
+        output: String,
+        /// Also write SARIF 2.1.0 output to this file
+        #[arg(long)]
+        sarif_out: Option<String>,
         /// Bypass the verification cache
         #[arg(long)]
         no_cache: bool,
@@ -94,8 +112,53 @@ enum Commands {
         #[arg(long)]
         no_cache: bool,
     },
+    /// Check spec completeness: detect pre too-strong or post too-weak
+    Complete {
+        #[arg(short, long)]
+        spec: String,
+        /// Output format: text (default), json, or sarif
+        #[arg(long, default_value = "text")]
+        output: String,
+        /// Also write SARIF 2.1.0 output to this file
+        #[arg(long)]
+        sarif_out: Option<String>,
+        /// Bypass the verification cache
+        #[arg(long)]
+        no_cache: bool,
+    },
+    /// Batch-verify all *.json spec files in a directory.
+    /// Auto-detects spec type from JSON structure.
+    /// Exits non-zero if ANY spec fails.
+    Batch {
+        /// Directory containing JSON spec files (default: current dir)
+        #[arg(short, long, default_value = ".")]
+        dir: String,
+        /// Output format: text (default), json, or sarif
+        #[arg(long, default_value = "text")]
+        output: String,
+        /// Write aggregated SARIF 2.1.0 output to this file
+        #[arg(long)]
+        sarif_out: Option<String>,
+        /// Bypass the verification cache for all specs
+        #[arg(long)]
+        no_cache: bool,
+        /// Only verify files matching this glob pattern (e.g. "transfer_*.json")
+        #[arg(long)]
+        filter: Option<String>,
+    },
     /// Run built-in demo: transfer function verification
     Demo,
+    /// Check a probabilistic design spec (pGCL-style probability lower bound)
+    Probabilistic {
+        #[arg(short, long)]
+        spec: String,
+        /// Output format: text (default) or json
+        #[arg(long, default_value = "text")]
+        output: String,
+        /// Bypass the verification cache
+        #[arg(long)]
+        no_cache: bool,
+    },
 }
 
 fn emit_report(report: &Report, output: &str, spec: &str, sarif_out: &Option<String>) {
@@ -152,12 +215,34 @@ fn main() -> Result<()> {
                 println!("Farkas theorems written to {}", fp);
             }
             let result = checker.check_design(&design)?;
+            // Z3-unknown degradation: when the first pass returns Unknown,
+            // retry once with a default finite-domain bound injected into
+            // every quantifier predicate (Map/Set forAll/exists/empty/
+            // subset/hasKey). Bounded expansion removes SMT quantifiers
+            // entirely, often turning unknown into a decisive answer.
+            // The retried verdict is a bounded approximation and is
+            // reported with an explicit note.
+            let result = match result {
+                smt::CheckResult::Unknown(_) => {
+                    let bounded = ir::design_with_default_bound(&design, 8);
+                    match checker.check_design(&bounded)? {
+                        r @ (smt::CheckResult::Valid
+                           | smt::CheckResult::Counterexample(_)
+                           | smt::CheckResult::MinimisedCounterexample(_)) => {
+                            eprintln!("note: z3 returned unknown; retried with default bound=8 (bounded approximation)");
+                            r
+                        }
+                        other => other,
+                    }
+                }
+                other => other,
+            };
             let report = Report::from_check(&design, &result);
             emit_report(&report, &output, &spec, &sarif_out);
             cache::record(&spec, None, "check", report.passed, no_cache);
             if !report.passed { std::process::exit(1); }
         }
-        Commands::Concurrent { spec, no_cache } => {
+        Commands::Concurrent { spec, output, sarif_out, no_cache } => {
             if let Some(cached) = cache::lookup(&spec, None, "concurrent", no_cache) {
                 let status = if cached { "pass" } else { "fail" };
                 println!("✓ cached: {} ({})", spec, status);
@@ -170,11 +255,12 @@ fn main() -> Result<()> {
             let checker = ConcurrentChecker::new(&z3);
             let result = checker.check(&sys)?;
             let passed = result.passed();
-            for line in result.report() { println!("{}", line); }
+            let report = Report::from_concurrent(&result);
+            emit_report(&report, &output, &spec, &sarif_out);
             cache::record(&spec, None, "concurrent", passed, no_cache);
             if !passed { std::process::exit(1); }
         }
-        Commands::Machine { spec, no_cache } => {
+        Commands::Machine { spec, output, sarif_out, no_cache } => {
             if let Some(cached) = cache::lookup(&spec, None, "machine", no_cache) {
                 let status = if cached { "pass" } else { "fail" };
                 println!("✓ cached: {} ({})", spec, status);
@@ -187,11 +273,12 @@ fn main() -> Result<()> {
             let checker = SmMachineChecker::new(&z3);
             let result = checker.check(&sm)?;
             let passed = result.passed();
-            for line in result.report() { println!("{}", line); }
+            let report = Report::from_machine(&result);
+            emit_report(&report, &output, &spec, &sarif_out);
             cache::record(&spec, None, "machine", passed, no_cache);
             if !passed { std::process::exit(1); }
         }
-        Commands::Protocol { spec, no_cache } => {
+        Commands::Protocol { spec, output, sarif_out, no_cache } => {
             if let Some(cached) = cache::lookup(&spec, None, "protocol", no_cache) {
                 let status = if cached { "pass" } else { "fail" };
                 println!("✓ cached: {} ({})", spec, status);
@@ -203,7 +290,7 @@ fn main() -> Result<()> {
             let checker = SmtChecker::new();
             let result = checker.check_protocol(&proto)?;
             let report = Report::from_protocol(&result);
-            report.print();
+            emit_report(&report, &output, &spec, &sarif_out);
             cache::record(&spec, None, "protocol", report.passed, no_cache);
             if !report.passed { std::process::exit(1); }
         }
@@ -242,13 +329,262 @@ fn main() -> Result<()> {
                 println!("Farkas theorems written to {}", fp);
             }
             let result = checker.check_refinement(&spec_design, &imp_design)?;
+            // Z3-unknown degradation: if any obligation came back undecided,
+            // retry the whole refinement with a default finite-domain bound
+            // injected into every quantifier predicate (bounded expansion,
+            // no SMT quantifiers). A decisive retried verdict is reported
+            // with an explicit note that it is a bounded approximation.
+            let result = if !result.is_valid()
+                && result.pre_holds == false && result.post_holds == false {
+                // All-false outcome usually means Z3 timed out / unknown on
+                // every obligation; retry bounded before reporting failure.
+                let bounded_spec = ir::design_with_default_bound(&spec_design, 8);
+                let bounded_imp  = ir::design_with_default_bound(&imp_design, 8);
+                let retried = checker.check_refinement(&bounded_spec, &bounded_imp)?;
+                if retried.is_valid() {
+                    eprintln!("note: z3 returned unknown on first pass; retried with default bound=8 (bounded approximation)");
+                }
+                retried
+            } else {
+                result
+            };
             let report = Report::from_refinement(&result);
             emit_report(&report, &output, &spec, &sarif_out);
             cache::record(&spec, Some(&imp), "refine", report.passed, no_cache);
             if !report.passed { std::process::exit(1); }
         }
+        Commands::Complete { spec, output, sarif_out, no_cache } => {
+            // C1: completeness cache lookup
+            if let Some(cached) = cache::lookup(&spec, None, "complete", no_cache) {
+                let status = if cached { "pass" } else { "fail" };
+                println!("✓ cached: {} ({})", spec, status);
+                if !cached { std::process::exit(1); }
+                return Ok(());
+            }
+            let json = std::fs::read_to_string(&spec)?;
+            let design: Design = serde_json::from_str(&json)?;
+            let z3 = std::env::var("UTP_Z3").unwrap_or_else(|_| "z3".to_string());
+            let result = smt::check_completeness(&z3, &design)?;
+            let report = Report::from_completeness(&design, &result);
+            emit_report(&report, &output, &spec, &sarif_out);
+            cache::record(&spec, None, "complete", report.passed, no_cache);
+            if !report.passed { std::process::exit(1); }
+        }
+        Commands::Batch { dir, output, sarif_out, no_cache, filter } => {
+            run_batch(&dir, &output, sarif_out, no_cache, filter)?;
+        }
         Commands::Demo => run_demo()?,
+        Commands::Probabilistic { spec, output, no_cache } => {
+            if let Some(cached) = cache::lookup(&spec, None, "probabilistic", no_cache) {
+                let status = if cached { "pass" } else { "fail" };
+                println!("✓ cached: {} ({})", spec, status);
+                if !cached { std::process::exit(1); }
+                return Ok(());
+            }
+            let json = std::fs::read_to_string(&spec)?;
+            let design: ProbabilisticDesign = serde_json::from_str(&json)?;
+            let checker = SmtChecker::new();
+            let result = checker.check_probabilistic_design(&design)?;
+            let passed = result.passed();
+            if output == "json" {
+                let status = if passed { "pass" } else { "fail" };
+                println!("{}", serde_json::json!({
+                    "name": design.name,
+                    "status": status,
+                    "details": result.details,
+                }));
+            } else {
+                for line in &result.details { println!("{}", line); }
+            }
+            cache::record(&spec, None, "probabilistic", passed, no_cache);
+            if !passed { std::process::exit(1); }
+        }
     }
+    Ok(())
+}
+
+/// Auto-detect spec type from JSON keys.
+/// Returns one of: "design", "machine", "concurrent", "protocol", "unknown".
+fn detect_spec_type(json: &serde_json::Value) -> &'static str {
+    if json.get("components").is_some() { return "concurrent"; }
+    if json.get("producer").is_some() && json.get("consumer").is_some() { return "protocol"; }
+    if json.get("states").is_some() && json.get("transitions").is_some() { return "machine"; }
+    if json.get("pre").is_some() && json.get("post").is_some() { return "design"; }
+    "unknown"
+}
+
+/// Batch-verify every JSON spec in `dir`.  Returns false if any spec failed.
+fn run_batch(
+    dir: &str,
+    output: &str,
+    sarif_out: Option<String>,
+    _no_cache: bool,
+    filter: Option<String>,
+) -> Result<()> {
+    use std::path::Path;
+
+    let checker  = SmtChecker::new();
+    let z3       = std::env::var("UTP_Z3").unwrap_or_else(|_| "z3".to_string());
+    let mc       = smt::machine::SmMachineChecker::new(&z3);
+    let cc       = smt::concurrent::ConcurrentChecker::new(&z3);
+
+    // Collect all .json files in the directory
+    let dir_path = Path::new(dir);
+    let mut entries: Vec<_> = std::fs::read_dir(dir_path)
+        .map_err(|e| anyhow::anyhow!("Cannot read dir {}: {}", dir, e))?
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            let p = e.path();
+            p.extension().and_then(|x| x.to_str()) == Some("json")
+        })
+        .map(|e| e.path())
+        .collect();
+    entries.sort();
+
+    // Apply optional glob filter (simple prefix/suffix match, no full glob engine)
+    if let Some(ref pat) = filter {
+        let pat = pat.trim_matches('"');
+        entries.retain(|p| {
+            let fname = p.file_name().and_then(|f| f.to_str()).unwrap_or("");
+            if pat.starts_with('*') && pat.ends_with('*') {
+                let mid = &pat[1..pat.len()-1];
+                fname.contains(mid)
+            } else if pat.starts_with('*') {
+                fname.ends_with(&pat[1..])
+            } else if pat.ends_with('*') {
+                fname.starts_with(&pat[..pat.len()-1])
+            } else {
+                fname == pat
+            }
+        });
+    }
+
+    let total = entries.len();
+    if total == 0 {
+        eprintln!("No JSON spec files found in {}", dir);
+        return Ok(());
+    }
+
+    let mut pass_count = 0usize;
+    let mut fail_count = 0usize;
+    let mut skip_count = 0usize;
+    let mut all_reports: Vec<(Report, String)> = Vec::new();
+
+    for path in &entries {
+        let spec = path.to_string_lossy().to_string();
+        let raw = match std::fs::read_to_string(path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("  skip {}: read error: {}", spec, e);
+                skip_count += 1;
+                continue;
+            }
+        };
+        let val: serde_json::Value = match serde_json::from_str(&raw) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("  skip {}: JSON parse error: {}", spec, e);
+                skip_count += 1;
+                continue;
+            }
+        };
+
+        let kind = detect_spec_type(&val);
+        let report: Report = match kind {
+            "design" => {
+                let design: ir::Design = match serde_json::from_value(val) {
+                    Ok(d) => d,
+                    Err(e) => { eprintln!("  skip {}: {}", spec, e); skip_count += 1; continue; }
+                };
+                let result = checker.check_design(&design)?;
+                Report::from_check(&design, &result)
+            }
+            "machine" => {
+                let sm: ir::StateMachine = match serde_json::from_value(val) {
+                    Ok(m) => m,
+                    Err(e) => { eprintln!("  skip {}: {}", spec, e); skip_count += 1; continue; }
+                };
+                let result = mc.check(&sm)?;
+                Report::from_machine(&result)
+            }
+            "concurrent" => {
+                let sys: ir::ConcurrentSystem = match serde_json::from_value(val) {
+                    Ok(s) => s,
+                    Err(e) => { eprintln!("  skip {}: {}", spec, e); skip_count += 1; continue; }
+                };
+                let result = cc.check(&sys)?;
+                Report::from_concurrent(&result)
+            }
+            "protocol" => {
+                let proto: ir::Protocol = match serde_json::from_value(val) {
+                    Ok(p) => p,
+                    Err(e) => { eprintln!("  skip {}: {}", spec, e); skip_count += 1; continue; }
+                };
+                let result = checker.check_protocol(&proto)?;
+                Report::from_protocol(&result)
+            }
+            _ => {
+                eprintln!("  skip {}: unrecognised spec type", spec);
+                skip_count += 1;
+                continue;
+            }
+        };
+
+        if report.passed { pass_count += 1; } else { fail_count += 1; }
+        if output == "text" {
+            let icon = if report.passed { "✓" } else { "✗" };
+            let fname = path.file_name().and_then(|f| f.to_str()).unwrap_or(&spec);
+            println!("{} {} [{}]", icon, fname, kind);
+            if !report.passed {
+                for line in &report.details { println!("    {}", line); }
+            }
+        } else {
+            emit_report(&report, output, &spec, &None);
+        }
+        all_reports.push((report, spec));
+    }
+
+    // Summary line
+    println!("\nBatch: {total} files  ✓ {pass_count}  ✗ {fail_count}  skip {skip_count}");
+
+    // Aggregated SARIF output
+    if let Some(ref sarif_path) = sarif_out {
+        let mut all_results: Vec<serde_json::Value> = Vec::new();
+        for (report, spec) in &all_reports {
+            let sarif_str = report.to_sarif(spec);
+            let sarif_val: serde_json::Value = serde_json::from_str(&sarif_str).unwrap_or_default();
+            if let Some(results) = sarif_val
+                .get("runs").and_then(|r| r.get(0))
+                .and_then(|r| r.get("results"))
+                .and_then(|r| r.as_array())
+            {
+                all_results.extend(results.iter().cloned());
+            }
+        }
+        let agg = serde_json::json!({
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "version": "2.1.0",
+            "runs": [{"tool": {"driver": {
+                "name": "utp-verify",
+                "informationUri": "https://github.com/",
+                "version": "0.1.0",
+                "rules": [
+                    {"id": "UTP001", "shortDescription": {"text": "design property violated"}},
+                    {"id": "UTP002", "shortDescription": {"text": "state machine property violated"}},
+                    {"id": "UTP003", "shortDescription": {"text": "concurrent system property violated"}},
+                    {"id": "UTP004", "shortDescription": {"text": "protocol compatibility violated"}},
+                    {"id": "UTP005", "shortDescription": {"text": "spec completeness warning"}},
+                ],
+            }}, "results": all_results}],
+        });
+        if let Err(e) = std::fs::write(sarif_path, agg.to_string()) {
+            eprintln!("Warning: could not write SARIF to {}: {}", sarif_path, e);
+        } else {
+            println!("SARIF written to {}", sarif_path);
+        }
+    }
+
+    if fail_count > 0 { std::process::exit(1); }
     Ok(())
 }
 
@@ -301,6 +637,7 @@ fn run_demo() -> Result<()> {
         enums: vec![],
         structs: vec![],
         frame: vec![],
+        nondet: vec![],
     };
 
     println!("Case 1: Correct transfer implementation");

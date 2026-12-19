@@ -1,0 +1,1130 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc 3.10.1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>UTP Verify — 完整最终文档</title>
+  <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
+    html {
+      color: #1a1a1a;
+      background-color: #fdfdfd;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 36em;
+      padding-left: 50px;
+      padding-right: 50px;
+      padding-top: 50px;
+      padding-bottom: 50px;
+      hyphens: auto;
+      overflow-wrap: break-word;
+      text-rendering: optimizeLegibility;
+      font-kerning: normal;
+    }
+    @media (max-width: 600px) {
+      body {
+        font-size: 0.9em;
+        padding: 12px;
+      }
+      h1 {
+        font-size: 1.8em;
+      }
+    }
+    @media print {
+      html {
+        background-color: white;
+      }
+      body {
+        background-color: transparent;
+        color: black;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }
+    p {
+      margin: 1em 0;
+    }
+    a {
+      color: #1a1a1a;
+    }
+    a:visited {
+      color: #1a1a1a;
+    }
+    img {
+      max-width: 100%;
+    }
+    svg {
+      height: auto;
+      max-width: 100%;
+    }
+    h1, h2, h3, h4, h5, h6 {
+      margin-top: 1.4em;
+    }
+    h5, h6 {
+      font-size: 1em;
+      font-style: italic;
+    }
+    h6 {
+      font-weight: normal;
+    }
+    ol, ul {
+      padding-left: 1.7em;
+      margin-top: 1em;
+    }
+    li > ol, li > ul {
+      margin-top: 0;
+    }
+    blockquote {
+      margin: 1em 0 1em 1.7em;
+      padding-left: 1em;
+      border-left: 2px solid #e6e6e6;
+      color: #606060;
+    }
+    code {
+      white-space: pre-wrap;
+      font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
+      font-size: 85%;
+      margin: 0;
+      hyphens: manual;
+    }
+    pre {
+      margin: 1em 0;
+      overflow: auto;
+    }
+    pre code {
+      padding: 0;
+      overflow: visible;
+      overflow-wrap: normal;
+    }
+    .sourceCode {
+     background-color: transparent;
+     overflow: visible;
+    }
+    hr {
+      border: none;
+      border-top: 1px solid #1a1a1a;
+      height: 1px;
+      margin: 1em 0;
+    }
+    table {
+      margin: 1em 0;
+      border-collapse: collapse;
+      width: 100%;
+      overflow-x: auto;
+      display: block;
+      font-variant-numeric: lining-nums tabular-nums;
+    }
+    table caption {
+      margin-bottom: 0.75em;
+    }
+    tbody {
+      margin-top: 0.5em;
+      border-top: 1px solid #1a1a1a;
+      border-bottom: 1px solid #1a1a1a;
+    }
+    th {
+      border-top: 1px solid #1a1a1a;
+      padding: 0.25em 0.5em 0.25em 0.5em;
+    }
+    td {
+      padding: 0.125em 0.5em 0.25em 0.5em;
+    }
+    header {
+      margin-bottom: 4em;
+      text-align: center;
+    }
+    #TOC li {
+      list-style: none;
+    }
+    #TOC ul {
+      padding-left: 1.3em;
+    }
+    #TOC > ul {
+      padding-left: 0;
+    }
+    #TOC a:not(:hover) {
+      text-decoration: none;
+    }
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: 1.5em;}
+    div.column{flex: auto;}
+    @media screen {
+    div.columns{gap: min(4vw, 1.5em);}
+    div.column{overflow-x: auto;}
+    }
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+    /* CSS for syntax highlighting */
+    html { -webkit-text-size-adjust: 100%; }
+    pre > code.sourceCode { white-space: pre; position: relative; }
+    pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+    pre > code.sourceCode > span:empty { height: 1.2em; }
+    .sourceCode { overflow: visible; }
+    code.sourceCode > span { color: inherit; text-decoration: inherit; }
+    div.sourceCode { margin: 1em 0; }
+    pre.sourceCode { margin: 0; }
+    @media screen {
+    div.sourceCode { overflow: auto; }
+    }
+    @media print {
+    pre > code.sourceCode { white-space: pre-wrap; }
+    pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+    }
+    pre.numberSource code
+      { counter-reset: source-line 0; }
+    pre.numberSource code > span
+      { position: relative; left: -4em; counter-increment: source-line; }
+    pre.numberSource code > span > a:first-child::before
+      { content: counter(source-line);
+        position: relative; left: -1em; text-align: right; vertical-align: baseline;
+        border: none; display: inline-block;
+        -webkit-touch-callout: none; -webkit-user-select: none;
+        -khtml-user-select: none; -moz-user-select: none;
+        -ms-user-select: none; user-select: none;
+        padding: 0 4px; width: 4em;
+        color: #aaaaaa;
+      }
+    pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa;  padding-left: 4px; }
+    div.sourceCode
+      {   }
+    @media screen {
+    pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+    }
+    code span.al { color: #ff0000; font-weight: bold; } /* Alert */
+    code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } /* Annotation */
+    code span.at { color: #7d9029; } /* Attribute */
+    code span.bn { color: #40a070; } /* BaseN */
+    code span.bu { color: #008000; } /* BuiltIn */
+    code span.cf { color: #007020; font-weight: bold; } /* ControlFlow */
+    code span.ch { color: #4070a0; } /* Char */
+    code span.cn { color: #880000; } /* Constant */
+    code span.co { color: #60a0b0; font-style: italic; } /* Comment */
+    code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } /* CommentVar */
+    code span.do { color: #ba2121; font-style: italic; } /* Documentation */
+    code span.dt { color: #902000; } /* DataType */
+    code span.dv { color: #40a070; } /* DecVal */
+    code span.er { color: #ff0000; font-weight: bold; } /* Error */
+    code span.ex { } /* Extension */
+    code span.fl { color: #40a070; } /* Float */
+    code span.fu { color: #06287e; } /* Function */
+    code span.im { color: #008000; font-weight: bold; } /* Import */
+    code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } /* Information */
+    code span.kw { color: #007020; font-weight: bold; } /* Keyword */
+    code span.op { color: #666666; } /* Operator */
+    code span.ot { color: #007020; } /* Other */
+    code span.pp { color: #bc7a00; } /* Preprocessor */
+    code span.sc { color: #4070a0; } /* SpecialChar */
+    code span.ss { color: #bb6688; } /* SpecialString */
+    code span.st { color: #4070a0; } /* String */
+    code span.va { color: #19177c; } /* Variable */
+    code span.vs { color: #4070a0; } /* VerbatimString */
+    code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
+  </style>
+</head>
+<body>
+<header id="title-block-header">
+<h1 class="title">UTP Verify — 完整最终文档</h1>
+</header>
+<h1 id="utp-verify-项目完整最终文档">UTP Verify — 项目完整最终文档</h1>
+<p>基于何积丰（He Jifeng）与 Tony Hoare 的 <strong>UTP（Unifying
+Theories of Programming）理论</strong>构建的通用软件形式化验证工具。面向
+AI 生成代码（vibe
+coding）的验证场景：给定函数签名与自然语言需求，工具通过 LLM 合成 UTP
+规约，再用 Z3 SMT
+求解器做数学证明——要么证明代码满足需求，要么给出具体反例。</p>
+<blockquote>
+<p>定位：<strong>测试是抽样，本工具是对全部输入空间的证明。</strong>
+同时它本身可作为 MCP skill 被其它 AI agent（Cursor、Claude
+Code）调用。</p>
+</blockquote>
+<hr />
+<h2 id="目录">目录</h2>
+<ol type="1">
+<li><a href="#1-架构总览">架构总览</a></li>
+<li><a href="#2-支持的语言">支持的语言</a></li>
+<li><a href="#3-验证类型与命令">验证类型与命令</a></li>
+<li><a href="#4-规约-json-格式详解">规约 JSON 格式详解</a></li>
+<li><a href="#5-数据类型全集">数据类型全集</a></li>
+<li><a href="#6-谓词与表达式全集">谓词与表达式全集</a></li>
+<li><a href="#7-验证能力全集">验证能力全集</a></li>
+<li><a href="#8-输出格式">输出格式</a></li>
+<li><a href="#9-python-管线与-ai-功能">Python 管线与 AI 功能</a></li>
+<li><a href="#10-周边工具">周边工具</a></li>
+<li><a href="#11-测试矩阵与-ci">测试矩阵与 CI</a></li>
+<li><a href="#12-文件布局">文件布局</a></li>
+<li><a href="#13-已知局限">已知局限</a></li>
+</ol>
+<hr />
+<h2 id="架构总览">1. 架构总览</h2>
+<pre><code>源码 (任意语言) ──► 签名提取 ──► LLM 规约合成 ──► UTP Design/Machine JSON
+                                                     │
+                                    ┌────────────────┴────────────────┐
+                                    │   Rust 核心 utp-verify           │
+                                    │   IR 层 (ir/mod.rs)             │
+                                    │   SMT 层 (smt/*.rs) ──► Z3      │
+                                    │   Lean 证书 (lean_emit)          │
+                                    │   报告层 (report/mod.rs)         │
+                                    │   缓存 (cache.rs)               │
+                                    └────────────────┬────────────────┘
+                                                     │
+                          文本 / JSON / SARIF / HTML 审计报告 / 反例(最小化)</code></pre>
+<p>三层结构：</p>
+<ul>
+<li><strong>IR
+层</strong>（<code>utp-verify/src/ir/mod.rs</code>）：程序与规约统一表示为
+UTP 观测变量上的谓词（pre-state <code>x</code> / post-state
+<code>x'</code>）。核心类型
+<code>Pred</code>、<code>Expr</code>、<code>Ty</code>；核心结构
+<code>Design</code>（函数规约）、<code>StateMachine</code>（状态机）、<code>ConcurrentSystem</code>（并发系统）、<code>Protocol</code>（服务协议）。</li>
+<li><strong>SMT
+层</strong>（<code>smt/mod.rs</code>、<code>smt/machine.rs</code>、<code>smt/concurrent.rs</code>）：谓词翻译为
+SMT-LIB2，通过独立 Z3 5.5.0 进程求解。精化检查用 framed
+implication；状态机用有界可达性 + k-归纳；并发系统用 interleaving
+乘积构造。</li>
+<li><strong>LLM
+合成层</strong>（<code>synth.py</code>）：从源码提取函数签名，<strong>只发送签名与自然语言需求</strong>给
+LLM——函数体永不上传，避免把代码 bug 编码进规约。</li>
+</ul>
+<p>UTP 语义要点：</p>
+<ul>
+<li>Design = (pre, post) 精化单元：<code>pre</code>
+是入口假设，<code>post</code> 是出口保证，invariants
+是每次调用前后都必须成立的数据不变式。</li>
+<li>精化
+obligations：<code>spec.pre ⇒ impl.pre</code>（实现至少同样宽容）、<code>impl.post ⇒ spec.post</code>（实现至少同样强）、safety、invariants
+四条全部由 Z3 判定。</li>
+<li>状态机的 state 编码为整数 <code>__state</code>（取
+<code>states</code> 数组下标），使全部时序性质落在 Z3
+线性整数算术内。</li>
+</ul>
+<hr />
+<h2 id="支持的语言">2. 支持的语言</h2>
+<table>
+<thead>
+<tr>
+<th>语言</th>
+<th>扩展名</th>
+<th>提取方式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Python</td>
+<td><code>.py</code></td>
+<td>AST 精确解析</td>
+</tr>
+<tr>
+<td>TypeScript / JavaScript</td>
+<td><code>.ts</code> <code>.tsx</code> <code>.js</code></td>
+<td>正则</td>
+</tr>
+<tr>
+<td>Go</td>
+<td><code>.go</code></td>
+<td>正则</td>
+</tr>
+<tr>
+<td>Java / Kotlin</td>
+<td><code>.java</code> <code>.kt</code></td>
+<td>正则</td>
+</tr>
+<tr>
+<td>C#</td>
+<td><code>.cs</code></td>
+<td>正则（支持元组返回类型）</td>
+</tr>
+<tr>
+<td>C / C++</td>
+<td><code>.c</code> <code>.cpp</code> <code>.cc</code> <code>.h</code>
+<code>.hpp</code> 等</td>
+<td>正则</td>
+</tr>
+<tr>
+<td>Rust</td>
+<td><code>.rs</code></td>
+<td>正则</td>
+</tr>
+<tr>
+<td>Verilog / SystemVerilog</td>
+<td><code>.v</code> <code>.sv</code></td>
+<td>端口提取 → StateMachine</td>
+</tr>
+<tr>
+<td>VHDL</td>
+<td><code>.vhd</code> <code>.vhdl</code></td>
+<td>端口提取 → StateMachine</td>
+</tr>
+<tr>
+<td>Solidity</td>
+<td><code>.sol</code></td>
+<td>正则（含 mapping 类型、安全提示，见 §9.4）</td>
+</tr>
+</tbody>
+</table>
+<p><code>synth.py auto</code> 按扩展名自动分派（约 21 种扩展）。</p>
+<hr />
+<h2 id="验证类型与命令">3. 验证类型与命令</h2>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>类型</th>
+<th>检查内容</th>
+<th>命令</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>函数 Design</strong></td>
+<td>pre/post 一致性、数据不变式、vacuity、帧条件、非确定性安全</td>
+<td><code>check</code></td>
+</tr>
+<tr>
+<td><strong>精化</strong></td>
+<td>实现 Design 是否精化规约 Design（4 obligations）</td>
+<td><code>refine --spec --imp</code></td>
+</tr>
+<tr>
+<td><strong>状态机</strong></td>
+<td>safety（禁态不可达）、liveness（要求态可达）、invariants（有界 +
+k-归纳无界证明）、LTL（Always/Eventually/Until）、活锁检测</td>
+<td><code>machine</code></td>
+</tr>
+<tr>
+<td><strong>并发系统</strong></td>
+<td>interleaving 联合不变式、死锁、活锁</td>
+<td><code>concurrent</code></td>
+</tr>
+<tr>
+<td><strong>协议兼容</strong></td>
+<td>生产者 post ⇒ 消费者 pre（UTP 顺序组合）</td>
+<td><code>protocol</code></td>
+</tr>
+<tr>
+<td><strong>规约完备性</strong></td>
+<td>pre 过强（可移除子句）、post 过弱（trivial post、不变量缺口）</td>
+<td><code>complete</code></td>
+</tr>
+<tr>
+<td><strong>规约语义 diff</strong></td>
+<td>两版本规约双向精化 → EQUIVALENT / STRENGTHENING / BREAKING /
+INCOMPATIBLE</td>
+<td><code>python tools/spec_diff.py</code></td>
+</tr>
+</tbody>
+</table>
+<p>所有 Rust
+命令公共旗标：<code>--output text|json|sarif</code>、<code>--sarif-out &lt;file&gt;</code>、<code>--no-cache</code>。</p>
+<hr />
+<h2 id="规约-json-格式详解">4. 规约 JSON 格式详解</h2>
+<h3 id="design函数规约">4.1 Design（函数规约）</h3>
+<div class="sourceCode" id="cb2"><pre
+class="sourceCode json"><code class="sourceCode json"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;transfer&quot;</span><span class="fu">,</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;params&quot;</span><span class="fu">:</span>  <span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;from&quot;</span><span class="fu">,</span> <span class="dt">&quot;ty&quot;</span><span class="fu">:</span> <span class="st">&quot;Int&quot;</span><span class="fu">}</span><span class="ot">,</span> <span class="fu">{</span><span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;amount&quot;</span><span class="fu">,</span> <span class="dt">&quot;ty&quot;</span><span class="fu">:</span> <span class="st">&quot;Int&quot;</span><span class="fu">}</span><span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;returns&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;from&quot;</span><span class="fu">,</span> <span class="dt">&quot;ty&quot;</span><span class="fu">:</span> <span class="st">&quot;Int&quot;</span><span class="fu">}</span><span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;pre&quot;</span><span class="fu">:</span>  <span class="fu">{</span><span class="dt">&quot;And&quot;</span><span class="fu">:</span> <span class="ot">[</span> <span class="er">...</span> <span class="ot">]</span><span class="fu">},</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;post&quot;</span><span class="fu">:</span> <span class="fu">{</span><span class="dt">&quot;Implies&quot;</span><span class="fu">:</span> <span class="ot">[</span> <span class="er">...</span> <span class="ot">]</span><span class="fu">},</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;invariants&quot;</span><span class="fu">:</span> <span class="ot">[</span> <span class="er">...</span> <span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;frame&quot;</span><span class="fu">:</span>   <span class="ot">[</span><span class="st">&quot;result&quot;</span><span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;nondet&quot;</span><span class="fu">:</span>  <span class="ot">[</span><span class="st">&quot;task&quot;</span><span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;enums&quot;</span><span class="fu">:</span>   <span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;Status&quot;</span><span class="fu">,</span> <span class="dt">&quot;variants&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="st">&quot;Pending&quot;</span><span class="ot">,</span> <span class="st">&quot;Paid&quot;</span><span class="ot">,</span> <span class="st">&quot;Shipped&quot;</span><span class="ot">]</span><span class="fu">}</span><span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;structs&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;Account&quot;</span><span class="fu">,</span> <span class="dt">&quot;fields&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;balance&quot;</span><span class="fu">,</span> <span class="dt">&quot;ty&quot;</span><span class="fu">:</span> <span class="st">&quot;Int&quot;</span><span class="fu">}</span><span class="ot">]</span><span class="fu">}</span><span class="ot">]</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<p>字段说明：</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>字段</th>
+<th>必填</th>
+<th>语义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>✓</td>
+<td>规约名</td>
+</tr>
+<tr>
+<td><code>params</code> / <code>returns</code></td>
+<td>✓</td>
+<td>观测变量（含类型）</td>
+</tr>
+<tr>
+<td><code>pre</code></td>
+<td>✓</td>
+<td>前置条件（<code>Var</code> 引用 pre-state）</td>
+</tr>
+<tr>
+<td><code>post</code></td>
+<td>✓</td>
+<td>后置条件（<code>PrimedVar</code> 引用 post-state）</td>
+</tr>
+<tr>
+<td><code>invariants</code></td>
+<td>—</td>
+<td>数据不变式（pre 和 post 状态都必须满足）</td>
+</tr>
+<tr>
+<td><code>frame</code></td>
+<td>—</td>
+<td>允许修改的变量清单；未列入者的 primed 值自动加 <code>x' = x</code>
+约束，捕获未声明副作用</td>
+</tr>
+<tr>
+<td><code>nondet</code></td>
+<td>—</td>
+<td>非确定性返回变量；post 对这些变量做析取许可，同时做 demonic
+安全检查（所有合法输出都不得违反不变式）</td>
+</tr>
+<tr>
+<td><code>enums</code></td>
+<td>—</td>
+<td>命名枚举定义，编码为 SMT Int 常量</td>
+</tr>
+<tr>
+<td><code>structs</code></td>
+<td>—</td>
+<td>结构体定义，字段展平声明</td>
+</tr>
+</tbody>
+</table>
+<h3 id="statemachine">4.2 StateMachine</h3>
+<div class="sourceCode" id="cb3"><pre
+class="sourceCode json"><code class="sourceCode json"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;counter_inductive&quot;</span><span class="fu">,</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;states&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="st">&quot;ready&quot;</span><span class="ot">,</span> <span class="st">&quot;counting&quot;</span><span class="ot">,</span> <span class="st">&quot;done&quot;</span><span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;initial&quot;</span><span class="fu">:</span> <span class="st">&quot;ready&quot;</span><span class="fu">,</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;transitions&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span><span class="dt">&quot;label&quot;</span><span class="fu">:</span> <span class="st">&quot;inc&quot;</span><span class="fu">,</span> <span class="dt">&quot;from&quot;</span><span class="fu">:</span> <span class="st">&quot;ready&quot;</span><span class="fu">,</span> <span class="dt">&quot;to&quot;</span><span class="fu">:</span> <span class="st">&quot;counting&quot;</span><span class="fu">,</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>     <span class="dt">&quot;guard&quot;</span><span class="fu">:</span> <span class="fu">{</span><span class="dt">&quot;Cmp&quot;</span><span class="fu">:</span> <span class="fu">{</span><span class="dt">&quot;lhs&quot;</span><span class="fu">:</span> <span class="fu">{</span><span class="dt">&quot;Var&quot;</span><span class="fu">:</span> <span class="st">&quot;counter&quot;</span><span class="fu">},</span> <span class="dt">&quot;op&quot;</span><span class="fu">:</span> <span class="st">&quot;Lt&quot;</span><span class="fu">,</span> <span class="dt">&quot;rhs&quot;</span><span class="fu">:</span> <span class="fu">{</span><span class="dt">&quot;IntLit&quot;</span><span class="fu">:</span> <span class="dv">100</span><span class="fu">}}},</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>     <span class="dt">&quot;update&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;Cmp&quot;</span><span class="fu">:</span> <span class="fu">{</span><span class="dt">&quot;lhs&quot;</span><span class="fu">:</span> <span class="fu">{</span><span class="dt">&quot;PrimedVar&quot;</span><span class="fu">:</span> <span class="st">&quot;counter&quot;</span><span class="fu">},</span> <span class="dt">&quot;op&quot;</span><span class="fu">:</span> <span class="st">&quot;Eq&quot;</span><span class="fu">,</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>                         <span class="dt">&quot;rhs&quot;</span><span class="fu">:</span> <span class="fu">{</span><span class="dt">&quot;Add&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;Var&quot;</span><span class="fu">:</span> <span class="st">&quot;counter&quot;</span><span class="fu">}</span><span class="ot">,</span> <span class="fu">{</span><span class="dt">&quot;IntLit&quot;</span><span class="fu">:</span> <span class="dv">1</span><span class="fu">}</span><span class="ot">]</span><span class="fu">}}}</span><span class="ot">]</span><span class="fu">}</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>  <span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;forbidden&quot;</span><span class="fu">:</span> <span class="ot">[]</span><span class="fu">,</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;reachable&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="st">&quot;counting&quot;</span><span class="ot">,</span> <span class="st">&quot;done&quot;</span><span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;vars&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;counter&quot;</span><span class="fu">,</span> <span class="dt">&quot;ty&quot;</span><span class="fu">:</span> <span class="st">&quot;Int&quot;</span><span class="fu">}</span><span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;invariants&quot;</span><span class="fu">:</span> <span class="ot">[</span> <span class="er">...</span> <span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;ltl&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;label&quot;</span><span class="fu">:</span> <span class="st">&quot;counter_bounded&quot;</span><span class="fu">,</span> <span class="dt">&quot;formula&quot;</span><span class="fu">:</span> <span class="fu">{</span><span class="dt">&quot;Always&quot;</span><span class="fu">:</span> <span class="fu">{</span> <span class="er">...</span> <span class="fu">}}}</span><span class="ot">]</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<ul>
+<li><code>forbidden</code>：安全属性——永不可达的状态。</li>
+<li><code>reachable</code>：活性属性——有界内必须可达。</li>
+<li><code>ltl</code>：时序属性，三种算子
+<code>{"Always": pred}</code>、<code>{"Eventually": pred}</code>、<code>{"Until": {"hold": p, "until": q}}</code>，均有界（≤10
+步）。</li>
+<li>未被转移赋值的数据变量自动
+stutter（<code>v_next = v_cur</code>）。</li>
+<li>不变量验证：有界 BFS +
+<strong>k-归纳</strong>（1-induction，成功时报
+<code>proven inductive (unbounded)</code>）。</li>
+<li>活锁检测：搜索 <code>update==[]</code>
+的无进展环（<code>s_k == s_0 ∧ ∀v: v_k == v_0</code>）。</li>
+</ul>
+<h3 id="concurrentsystem">4.3 ConcurrentSystem</h3>
+<div class="sourceCode" id="cb4"><pre
+class="sourceCode json"><code class="sourceCode json"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;train_gate_safe&quot;</span><span class="fu">,</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;components&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="fu">{</span><span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;train&quot;</span><span class="fu">,</span> <span class="dt">&quot;machine&quot;</span><span class="fu">:</span> <span class="fu">{</span> <span class="er">...StateMachine...</span> <span class="fu">}}</span><span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;vars&quot;</span><span class="fu">:</span> <span class="ot">[]</span><span class="fu">,</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;joint_invariants&quot;</span><span class="fu">:</span> <span class="ot">[</span> <span class="er">...</span> <span class="ot">]</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<p>每步恰一个组件发射一条转移，其余
+stutter；共享变量未更新则保持。<code>MachineRef("gate")</code> /
+<code>StateRef{machine, state}</code>
+引用组件当前状态槽。检查：联合不变式（≤12
+步）、死锁、活锁（自环无更新转移）。</p>
+<h3 id="protocol">4.4 Protocol</h3>
+<div class="sourceCode" id="cb5"><pre
+class="sourceCode json"><code class="sourceCode json"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;name&quot;</span><span class="fu">:</span> <span class="st">&quot;payment_to_fulfilment&quot;</span><span class="fu">,</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;producer&quot;</span><span class="fu">:</span> <span class="fu">{</span> <span class="er">...Design...</span> <span class="fu">},</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;consumer&quot;</span><span class="fu">:</span> <span class="fu">{</span> <span class="er">...Design...</span> <span class="fu">},</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;interface_vars&quot;</span><span class="fu">:</span> <span class="ot">[</span><span class="st">&quot;amount&quot;</span><span class="ot">,</span> <span class="st">&quot;currency&quot;</span><span class="ot">]</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<p>编码为前缀变量（<code>P_in_x</code> / <code>P_out_x</code> /
+<code>C_in_x</code> / <code>C_out_x</code>）， obligation 为生产者 post
+⇒ 消费者 pre。</p>
+<hr />
+<h2 id="数据类型全集">5. 数据类型全集</h2>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr>
+<th>类型</th>
+<th>JSON 写法</th>
+<th>Z3 sort</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Int</code></td>
+<td><code>"Int"</code></td>
+<td>Int</td>
+<td>无界整数</td>
+</tr>
+<tr>
+<td><code>Bool</code></td>
+<td><code>"Bool"</code></td>
+<td>Bool</td>
+<td></td>
+</tr>
+<tr>
+<td><code>Float</code></td>
+<td><code>"Float"</code></td>
+<td>Real</td>
+<td><code>Abs/Floor/Ceil</code> 仅对 Float 有效；<code>Floor</code>
+截断取整（非负实数下正确）</td>
+</tr>
+<tr>
+<td><code>Str</code></td>
+<td><code>"Str"</code></td>
+<td>String</td>
+<td></td>
+</tr>
+<tr>
+<td><code>Char</code></td>
+<td><code>"Char"</code></td>
+<td>String（长度 1）</td>
+<td><code>CharLit</code> 编码为单字符字符串</td>
+</tr>
+<tr>
+<td><code>List(T)</code></td>
+<td><code>{"List": "Int"}</code></td>
+<td><code>(Seq T)</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>Option(T)</code></td>
+<td><code>{"Option": "Int"}</code></td>
+<td>双变量：<code>x__some</code>(Bool) + <code>x</code>(T)</td>
+<td></td>
+</tr>
+<tr>
+<td><code>WInt{w}</code></td>
+<td><code>{"WInt": {"width": 8}}</code></td>
+<td><code>(_ BitVec w)</code></td>
+<td>环绕算术</td>
+</tr>
+<tr>
+<td><code>Tuple</code></td>
+<td><code>{"Tuple": {"fields": ["Int","Bool"]}}</code></td>
+<td>展平：<code>t__0</code>, <code>t__1</code></td>
+<td><code>TupleGet{tup, index}</code> 取分量；元组相等按分量展开（arity
+≤ 4）</td>
+</tr>
+<tr>
+<td><code>Result&lt;T,E&gt;</code></td>
+<td><code>{"ResultT": {"ok": "Int", "err": "Int"}}</code></td>
+<td>双变量：<code>r__ok</code>(Bool) + <code>r__val</code></td>
+<td><code>IsOk</code> / <code>IsErr</code> / <code>OkVal</code> /
+<code>ErrVal</code></td>
+</tr>
+<tr>
+<td><code>Map&lt;K,V&gt;</code></td>
+<td><code>{"MapT": {"key": "Int", "val": "Int"}}</code></td>
+<td><code>(Array K V)</code></td>
+<td><code>MapGet</code> → <code>(select)</code>、<code>MapSet</code> →
+<code>(store)</code></td>
+</tr>
+<tr>
+<td><code>Set&lt;T&gt;</code></td>
+<td><code>{"SetT": {"elem": "Int"}}</code></td>
+<td><code>(Array T Bool)</code></td>
+<td><code>SetContains</code> →
+<code>(select)</code>、<code>SetAdd</code> →
+<code>(store ... true)</code></td>
+</tr>
+<tr>
+<td><code>Enum</code></td>
+<td><code>{"EnumT": {"name": "Status"}}</code></td>
+<td>Int + 命名常量</td>
+<td>变体声明为 <code>&lt;Enum&gt;_&lt;variant&gt;</code> Int 常量</td>
+</tr>
+<tr>
+<td><code>Struct</code></td>
+<td><code>{"StructT": {"name": "Account"}}</code></td>
+<td>展平字段</td>
+<td><code>FieldGet{rec, field}</code> →
+<code>s__&lt;field&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="谓词与表达式全集">6. 谓词与表达式全集</h2>
+<h3 id="pred">Pred</h3>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>谓词</th>
+<th>JSON 键</th>
+<th>语义 / 编码</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>比较</td>
+<td><code>Cmp</code></td>
+<td><code>Eq/Ne/Lt/Le/Gt/Ge</code></td>
+</tr>
+<tr>
+<td>逻辑</td>
+<td><code>And</code> / <code>Or</code> / <code>Not</code> /
+<code>Implies</code></td>
+<td></td>
+</tr>
+<tr>
+<td>常量</td>
+<td><code>"True"</code> / <code>"False"</code></td>
+<td></td>
+</tr>
+<tr>
+<td>字符串</td>
+<td><code>StrContains</code> / <code>StrPrefix</code> /
+<code>StrSuffix</code></td>
+<td><code>str.contains/prefixof/suffixof</code></td>
+</tr>
+<tr>
+<td>序列</td>
+<td><code>SeqContains</code></td>
+<td><code>seq.contains (seq.unit e)</code></td>
+</tr>
+<tr>
+<td>Option</td>
+<td><code>IsSome</code> / <code>IsNone</code></td>
+<td><code>x__some</code></td>
+</tr>
+<tr>
+<td>Result</td>
+<td><code>IsOk</code> / <code>IsErr</code></td>
+<td><code>r__ok</code></td>
+</tr>
+<tr>
+<td>Map</td>
+<td><code>MapHasKey{map,key,sentinel}</code></td>
+<td><code>(distinct (select m k) sentinel)</code>（Z3
+数组全函数，用哨兵近似）</td>
+</tr>
+<tr>
+<td>Set</td>
+<td><code>SetContains{set,elem}</code></td>
+<td><code>(select s e)</code></td>
+</tr>
+<tr>
+<td>Set</td>
+<td><code>SetSubset{sub,sup}</code></td>
+<td><code>(forall ((__k Int)) (=&gt; (select sub __k) (select sup __k)))</code></td>
+</tr>
+<tr>
+<td>量词</td>
+<td><code>ForAll{var,bound,body}</code> / <code>Exists</code></td>
+<td>编码期展开为有限 And/Or（bound ≤ 64）</td>
+</tr>
+</tbody>
+</table>
+<h3 id="expr算术与数据运算">Expr（算术与数据运算）</h3>
+<ul>
+<li>基础：<code>Var</code> / <code>PrimedVar</code> /
+<code>IntLit</code> / <code>FloatLit</code> / <code>BoolLit</code> /
+<code>StrLit</code> / <code>CharLit</code></li>
+<li>算术：<code>Add</code> <code>Sub</code> <code>Mul</code>
+<code>Div</code> <code>Mod</code> <code>Neg</code>（Int 与 Real
+通用；<code>Div</code> 编码为 <code>(/ a b)</code>）</li>
+<li>浮点：<code>Abs</code> / <code>Floor</code> / <code>Ceil</code></li>
+<li>位运算：<code>BitAnd</code> <code>BitOr</code> <code>BitXor</code>
+<code>Shl</code> <code>Shr</code>（64 位 int2bv 往返）</li>
+<li>字符串：<code>StrLen</code> <code>StrConcat</code>
+<code>StrIndexOf</code> <code>StrSubstr</code> <code>StrReplace</code>
+<code>StrAt{s,i}</code>（<code>(str.at)</code>）</li>
+<li>序列：<code>SeqLen</code> <code>SeqNth</code>
+<code>SeqConcat</code></li>
+<li>Map/Set：<code>MapGet{map,key}</code>
+<code>MapSet{map,key,val}</code> <code>SetAdd{set,elem}</code></li>
+<li>Tuple/Struct/Enum/Result：<code>TupleGet{tup,index}</code>
+<code>FieldGet{rec,field}</code> <code>EnumVal{ty,variant}</code>
+<code>OkVal</code> <code>ErrVal</code></li>
+<li>并发：<code>MachineRef(name)</code>
+<code>StateRef{machine,state}</code></li>
+</ul>
+<hr />
+<h2 id="验证能力全集">7. 验证能力全集</h2>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr>
+<th>能力</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>函数验证</strong></td>
+<td>pre/post 一致性（sat 查询）、不变式</td>
+</tr>
+<tr>
+<td><strong>精化验证</strong></td>
+<td>pre 放宽、post 增强、safety、invariants 四 obligations</td>
+</tr>
+<tr>
+<td><strong>vacuity 检查</strong></td>
+<td>pre 不可满足 →
+<code>Vacuous specification</code>（规约永不可能触发）</td>
+</tr>
+<tr>
+<td><strong>帧条件</strong></td>
+<td><code>frame</code> 字段外的 primed 变量自动 <code>x' = x</code></td>
+</tr>
+<tr>
+<td><strong>非确定性安全</strong></td>
+<td><code>nondet</code> 变量的 demonic 查询：迭代加宽（≤3
+轮）找违反不变式的合法输出</td>
+</tr>
+<tr>
+<td><strong>反例最小化</strong></td>
+<td>整数反例值二分收敛到最小违反值，输出标注
+<code>(minimised)</code>；<code>UTP_NO_MINIMISE=1</code> 旁路</td>
+</tr>
+<tr>
+<td><strong>状态机有界验证</strong></td>
+<td>safety/liveness/invariants，≤10 步 BFS 符号编码</td>
+</tr>
+<tr>
+<td><strong>k-归纳</strong></td>
+<td>1-induction：假设不变式于 s0、发射一条转移、证 s1
+不变式不可假——unsat 即无界证明</td>
+</tr>
+<tr>
+<td><strong>LTL</strong></td>
+<td><code>Always</code> / <code>Eventually</code> / <code>Until</code>
+有界编码</td>
+</tr>
+<tr>
+<td><strong>活锁检测</strong></td>
+<td>无数据进展的状态环（机器）与自环无更新转移（并发）</td>
+</tr>
+<tr>
+<td><strong>并发验证</strong></td>
+<td>interleaving 乘积、联合不变式、死锁</td>
+</tr>
+<tr>
+<td><strong>协议兼容</strong></td>
+<td>生产者输出 ⊑ 消费者前置（接口变量前缀编码）</td>
+</tr>
+<tr>
+<td><strong>规约完备性</strong></td>
+<td>pre 过强（子句可移除启发式）、post 过弱（trivial post /
+不变量缺口）</td>
+</tr>
+<tr>
+<td><strong>规约语义 diff</strong></td>
+<td>双向 refine → EQUIVALENT / STRENGTHENING / BREAKING /
+INCOMPATIBLE</td>
+</tr>
+<tr>
+<td><strong>Lean 证书</strong></td>
+<td>check/refine 可产出 Lean 4 义务文件（omega
+再证明，<code>lean file.lean</code> 退出码 0 即成功）</td>
+</tr>
+<tr>
+<td><strong>Z3 证明捕获</strong></td>
+<td><code>--proof-out</code> 输出原始证明项、规则计数、Farkas
+系数；<code>--farkas-out</code> 自动生成 Lean 定理</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="输出格式">8. 输出格式</h2>
+<div class="sourceCode" id="cb6"><pre
+class="sourceCode powershell"><code class="sourceCode powershell"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 文本（默认）</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>utp-verify check <span class="op">--</span>spec spec<span class="op">.</span><span class="fu">json</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="co"># JSON（机器可读 / MCP）</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>utp-verify check <span class="op">--</span>spec spec<span class="op">.</span><span class="fu">json</span> <span class="op">--</span>output json</span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a><span class="co"># SARIF 2.1.0（GitHub Code Scanning）—— 全部命令均支持</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>utp-verify check     <span class="op">--</span>spec spec<span class="op">.</span><span class="fu">json</span> <span class="op">--</span>output sarif</span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>utp-verify machine   <span class="op">--</span>spec sm<span class="op">.</span><span class="fu">json</span>    <span class="op">--</span>output sarif   <span class="co"># UTP002</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>utp-verify concurrent <span class="op">--</span>spec sys<span class="op">.</span><span class="fu">json</span>  <span class="op">--</span>output sarif   <span class="co"># UTP003</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>utp-verify protocol  <span class="op">--</span>spec proto<span class="op">.</span><span class="fu">json</span> <span class="op">--</span>output sarif   <span class="co"># UTP004</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>utp-verify complete  <span class="op">--</span>spec spec<span class="op">.</span><span class="fu">json</span> <span class="op">--</span>output sarif   <span class="co"># UTP005</span></span></code></pre></div>
+<p>SARIF 规则编号：<code>UTP001</code> check/refine、<code>UTP002</code>
+machine、<code>UTP003</code> concurrent、<code>UTP004</code>
+protocol、<code>UTP005</code> completeness。通过时单条
+<code>level:"none"</code> 结果；失败时每条违规细节一个
+<code>level:"error"</code> 结果。</p>
+<p><strong>结果缓存（D2）</strong>：以 spec（+imp）内容 SHA-256 +
+命令为键，命中时直接输出 <code>✓ cached: &lt;spec&gt; (pass|fail)</code>
+并复用退出码，不启动 Z3。缓存文件
+<code>.utp-cache.json</code>；<code>--no-cache</code> 或
+<code>UTP_NO_CACHE=1</code> 旁路。<strong>注意</strong>：SARIF 输出需加
+<code>--no-cache</code>，否则被缓存命中短路。</p>
+<p><strong>HTML 审计报告</strong>：<code>tools/report_gen.py</code>
+生成含 spec SHA-256、Z3 版本、UTC 时间戳、逐属性裁决与证据链的报告，满足
+ISO 26262 / EU AI Act 式审计留痕要求。</p>
+<hr />
+<h2 id="python-管线与-ai-功能">9. Python 管线与 AI 功能</h2>
+<h3 id="一键管线">9.1 一键管线</h3>
+<div class="sourceCode" id="cb7"><pre
+class="sourceCode powershell"><code class="sourceCode powershell"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>python run<span class="op">.</span><span class="fu">py</span> <span class="op">--</span>file examples\banking<span class="op">.</span><span class="fu">py</span> <span class="op">--</span>func transfer `</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>  <span class="op">--</span>req <span class="st">&quot;moves amount from fromBalance to toBalance, neither balance goes negative&quot;</span></span></code></pre></div>
+<p>流程：签名提取 → LLM 规约合成 → Z3 验证 → 精化检查 → LLM
+修复建议。失败时自动调用反例解释（可用 <code>--no-explain</code> 或
+<code>UTP_NO_EXPLAIN=1</code> 关闭）。</p>
+<h3 id="规约合成模式">9.2 规约合成模式</h3>
+<div class="sourceCode" id="cb8"><pre
+class="sourceCode powershell"><code class="sourceCode powershell"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>python synth<span class="op">.</span><span class="fu">py</span> auto       <span class="op">--</span>file src<span class="op">.</span><span class="fu">py</span>      <span class="op">--</span>func f <span class="op">--</span>req <span class="st">&quot;...&quot;</span>   <span class="co"># 语言自动检测</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>python synth<span class="op">.</span><span class="fu">py</span> <span class="kw">function</span>   <span class="op">--</span>file src<span class="op">.</span><span class="fu">py</span>      <span class="op">--</span>func f <span class="op">--</span>req <span class="st">&quot;...&quot;</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>python synth<span class="op">.</span><span class="fu">py</span> typescript <span class="op">--</span>file src<span class="op">.</span><span class="fu">ts</span>      <span class="op">--</span>func f <span class="op">--</span>req <span class="st">&quot;...&quot;</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>python synth<span class="op">.</span><span class="fu">py</span> solidity   <span class="op">--</span>file contract<span class="op">.</span><span class="fu">sol</span> <span class="op">--</span>func f <span class="op">--</span>req <span class="st">&quot;...&quot;</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>python synth<span class="op">.</span><span class="fu">py</span> machine    <span class="op">--</span>desc <span class="st">&quot;订单状态机描述...&quot;</span> <span class="op">--</span>out sm<span class="op">.</span><span class="fu">json</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>python synth<span class="op">.</span><span class="fu">py</span> verilog    <span class="op">--</span>file rtl<span class="op">.</span><span class="fu">v</span> <span class="op">--</span>module uart_rx <span class="op">--</span>desc <span class="st">&quot;...&quot;</span> <span class="op">--</span>out hw<span class="op">.</span><span class="fu">json</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>python synth<span class="op">.</span><span class="fu">py</span> concurrent <span class="op">--</span>desc <span class="st">&quot;两个线程共享互斥区...&quot;</span> <span class="op">--</span>out sys<span class="op">.</span><span class="fu">json</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>python synth<span class="op">.</span><span class="fu">py</span> from-tests <span class="op">--</span>tests cases<span class="op">.</span><span class="fu">json</span> <span class="op">--</span>func f <span class="op">--</span>out spec<span class="op">.</span><span class="fu">json</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>python synth<span class="op">.</span><span class="fu">py</span> voted      <span class="op">--</span>file src<span class="op">.</span><span class="fu">py</span> <span class="op">--</span>func f <span class="op">--</span>req <span class="st">&quot;...&quot;</span>          <span class="co"># 多模型投票</span></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>python synth<span class="op">.</span><span class="fu">py</span> refine-loop <span class="op">--</span>file src<span class="op">.</span><span class="fu">py</span> <span class="op">--</span>func f <span class="op">--</span>req <span class="st">&quot;...&quot;</span>         <span class="co"># 多轮交互精化</span></span></code></pre></div>
+<ul>
+<li><strong>合成安全准则</strong>：LLM
+只见签名与需求，<strong>函数体永不上传</strong>。</li>
+<li><strong>验证闭环</strong>：<code>synthesize_spec_verified</code> 将
+Z3 失败细节回喂 LLM 续写对话，最多 3 轮。</li>
+<li><strong>多模型投票</strong>：<code>UTP_MODELS=m1,m2,m3</code>
+环境变量；候选按规范签名分组，优先选取通过 Z3 验证的多数组；返回
+<code>_verified</code> 与 <code>_vote</code> 审计字段。</li>
+<li><strong>多轮交互精化（refine-loop）</strong>：循环「合成 → 验证 →
+展示结果 → 用户追加一条自然语言约束 → 再合成」，Enter 接受、q 退出、上限
+10 轮；<code>--batch "c1|c2"</code>
+支持离线批处理，<code>UTP_FAKE_LLM=1</code> 使用内置 canned
+规约完全离线演练。</li>
+<li><strong>docstring 需求提取</strong>：<code>--req-from-doc</code>
+自动取函数 docstring / 签名前注释作为需求（显式 <code>--req</code>
+优先）。</li>
+<li><strong>反例解释</strong>：验证失败时 LLM
+用自然语言说明触发值与失败义务。</li>
+</ul>
+<h3 id="测试推断">9.3 测试推断</h3>
+<p><code>from-tests</code> 从 <code>{inputs, outputs}</code> 用例对推断
+Design 规约（示例 <code>examples/transfer_tests.json</code>）。</p>
+<h3 id="solidity-安全增强">9.4 Solidity 安全增强</h3>
+<p>类型映射（<code>uint*/int*/address → Int</code>、<code>bool → Bool</code>、<code>string/bytes → Str</code>、<code>bytes32 → WInt(256)</code>、<code>mapping(K=&gt;V) → MapT</code>），并自动生成安全提示附入
+LLM 请求：public/external 暴露面、payable 转账、uint
+减法下溢风险——促使合成规约包含非负前置与不变式。</p>
+<p><strong>API key 约定</strong>：密钥只存
+<code>.anthropic-key</code>（仓库根或用户主目录），或
+<code>UTP_KEY_FILE</code> 指定路径；绝不进 CLI
+参数或代码。中转端点与模型由 <code>UTP_API_BASE</code> /
+<code>UTP_MODEL</code> 配置。</p>
+<hr />
+<h2 id="周边工具">10. 周边工具</h2>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr>
+<th>工具</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tools/spec_diff.py</code></td>
+<td>规约语义版本管理：双向 refine 分类变更（支持
+<code>--json</code>、<code>--watch</code> 轮询重跑）</td>
+</tr>
+<tr>
+<td><code>tools/report_gen.py</code></td>
+<td>HTML 审计报告（SHA-256、Z3 版本、UTC 时间戳、证据链）</td>
+</tr>
+<tr>
+<td><code>vscode/utp-verify/</code></td>
+<td>轻量 VS Code 扩展：<code>UTP: Verify current JSON spec</code> 与
+<code>UTP: Produce SARIF</code> 命令、✗ 行映射为 Problems
+面板诊断；<code>code --extensionDevelopmentPath=vscode\utp-verify</code>
+本地安装</td>
+</tr>
+<tr>
+<td><code>utp-mcp.exe</code></td>
+<td>MCP 服务器（stdio），暴露 <code>check_spec</code> /
+<code>check_refinement</code> 工具；接入 Cursor / Claude
+Desktop（<code>mcp-config.json</code>）</td>
+</tr>
+<tr>
+<td><code>setup.ps1</code></td>
+<td>Windows 自动安装（Rust、Z3 5.5.0、环境变量）</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="测试矩阵与-ci">11. 测试矩阵与 CI</h2>
+<p>本地完整回归覆盖 <strong>60+ 规约文件、约 40
+个方向断言</strong>（PASS
+类与”必须失败”类各半）。方向断言是核心设计：<strong>有缺陷的规约必须被拒绝</strong>（exit
+1），防止验证器假阳性。</p>
+<p>代表性矩阵（完整清单见
+<code>.github/workflows/verify.yml</code>）：</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>类别</th>
+<th>PASS 方向</th>
+<th>FAIL 方向（必须拒绝）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>函数</td>
+<td>transfer/discount
+需求规约；float/tuple/result/map/set/subset/enum/struct/char/frame/nondet-safe；append/truncate</td>
+<td>vacuous、frame_violation、subset_fail、nondet_violation、quantifier_fail</td>
+</tr>
+<tr>
+<td>精化</td>
+<td>transfer/discount/append/truncate correct 实现</td>
+<td>各自 buggy 实现</td>
+</tr>
+<tr>
+<td>状态机</td>
+<td>order_flow_correct、counter_inductive（归纳证明）、vending、counter_sm、traffic_hw、order_llm、LTL
+三例、livelock_safe</td>
+<td>order_flow_buggy、ltl_fail、livelock_buggy</td>
+</tr>
+<tr>
+<td>并发</td>
+<td>mutex_correct、train_gate_safe、producer_consumer、mutex_llm</td>
+<td>mutex_buggy、train_gate_unsafe</td>
+</tr>
+<tr>
+<td>协议</td>
+<td>protocol_compatible、api_protocol</td>
+<td>protocol_incompatible</td>
+</tr>
+<tr>
+<td>完备性</td>
+<td>complete_good</td>
+<td>complete_weak_post、complete_strong_pre</td>
+</tr>
+</tbody>
+</table>
+<p>CI（GitHub Actions，Windows runner）：Rust 构建 → demo 回归 →
+全矩阵方向断言 → Lean 证书再证明（对已提交的 <code>.lean</code> 文件重新
+<code>lean</code> 核验）→ Python 合成冒烟（含 spec_diff）。</p>
+<hr />
+<h2 id="文件布局">12. 文件布局</h2>
+<pre><code>utp-verify/            Rust 核心
+  src/main.rs          CLI：check/refine/machine/concurrent/protocol/complete/demo
+  src/mcp.rs           MCP 服务器
+  src/ir/mod.rs        UTP 谓词 IR（Ty/Expr/Pred/Design/StateMachine/ConcurrentSystem/Protocol/LTL）
+  src/smt/mod.rs       Design/精化/协议编码、完备性、非确定性安全、反例最小化
+  src/smt/machine.rs   状态机：有界验证、k-归纳、LTL、活锁
+  src/smt/concurrent.rs 并发：interleaving、死锁、活锁
+  src/smt/proof.rs     Z3 证明捕获与 Farkas→Lean
+  src/lean_emit.rs     Lean 4 义务文件生成
+  src/report/mod.rs    文本/JSON/SARIF 报告（ruleId UTP001–005）
+  src/cache.rs         SHA-256 结果缓存
+synth.py               LLM 规约合成（签名提取 ×11 语言、投票、闭环、refine-loop、docstring）
+run.py                 端到端管线 + 反例解释
+tools/spec_diff.py     规约语义 diff
+tools/report_gen.py    HTML 审计报告
+vscode/utp-verify/     VS Code 扩展
+lean/                  已提交的 Lean 证书
+examples/              60+ 规约与源码示例（含 banking.sol）
+.github/workflows/verify.yml  CI
+docs/                  本文档
+.anthropic-key         API 密钥（.gitignore，不入库）</code></pre>
+<hr />
+<h2 id="已知局限">13. 已知局限</h2>
+<ol type="1">
+<li><strong>Floor/Ceil/Abs</strong> 仅对 Float（Real
+sort）表达式正确；用于 Int 变量会产生 Z3 sort 错误。<code>Floor</code>
+为趋零截断，负实数下与数学 floor 有偏差（代码注释已标明）。</li>
+<li><strong>Div</strong> 统一编码为 <code>(/ a b)</code>；对 Int 操作数
+Z3 容忍但语义偏向实数除法。需要欧几里得整除的规约应避免 <code>Div</code>
+或待引入 IntDiv/RealDiv 拆分。</li>
+<li><strong>TupleLit</strong> 不能脱离比较上下文独立编码；元组相等仅展开
+arity ≤ 4。状态机 guard/update 编码器对 Tuple/Result
+变量组合不支持（声明层已展平，无测试触及）。</li>
+<li><strong>ErrVal</strong> 与 OkVal 共享 <code>__val</code>
+槽；需要单独检查错误载荷时应增加 <code>__errval</code> 展平槽。</li>
+<li><strong>MapHasKey</strong> 以哨兵近似（Z3
+数组是全函数）；<strong>SetSubset</strong> 用单键型 forall（元素 sort
+固定 Int 推断）。</li>
+<li><strong>Struct</strong> 变量在状态机/并发上下文中回落 Int
+占位（机器变量实际只支持数值型）。</li>
+<li><strong>量词</strong>：ForAll/Exists 编码期有限展开（bound ≤
+64）；协议编码路径不支持显式量词。</li>
+<li><strong>LTL/活锁均有界</strong>（≤10/12 步）：活锁只检测纯
+stuttering
+环（<code>update==[]</code>），数据先增后复位净变化为零的环不报警；并发活锁只覆盖自环无更新转移。Until
+未单独检查”ψ 触发前 hold 曾为假”的形状。</li>
+<li><strong>反例最小化</strong> 仅作用于 check_design
+整数反例；refine/protocol 反例与 Bool/String/数组分量不最小化。</li>
+<li><strong>SARIF</strong> 与缓存交互：缓存命中时短路 SARIF 输出，需
+<code>--no-cache</code>。complete 之外新命令的 Lean 证书路径未覆盖
+Char/StrAt（静默省略 Char 相关谓词）。</li>
+<li><strong>非确定性安全</strong> 为迭代加宽的有界近似（每变量 ≤3
+轮），非完备的 demonic 量词消去。</li>
+<li><strong>规约完备性</strong> 为启发式：pre
+子句”可移除”警告在多数含独立子句的一致规约上都会触发，应读作”建议人工复核”而非缺陷证明。</li>
+<li><strong>Solidity</strong>
+解析不覆盖参数位置的元组/struct/数组类型（回落 Int）；mapping
+类型正则要求单行书写。</li>
+<li><strong>多模型投票 / refine-loop</strong>
+依赖网络与中转可用性；离线演练走 <code>UTP_FAKE_LLM=1</code> canned
+规约。</li>
+<li><strong>spec_diff –watch</strong> 为 2 秒 mtime 轮询；pre 同为
+True、仅 post 变弱的场景才分类为 BREAKING，pre 同时放宽时判为
+INCOMPATIBLE。</li>
+</ol>
+<hr />
+<p><em>本文档随实现同步更新；命令与字段以仓库内 README.md 与 CI
+矩阵为准。</em></p>
+</body>
+</html>

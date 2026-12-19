@@ -1,0 +1,49 @@
+{
+  "name": "rest_api",
+  "producer": {
+    "name": "api_server",
+    "params": [
+      {"name": "request_id", "ty": "Int"},
+      {"name": "payload",    "ty": "Int"}
+    ],
+    "returns": [
+      {"name": "request_id", "ty": "Int"},
+      {"name": "status",     "ty": "Int"},
+      {"name": "body",       "ty": "Int"}
+    ],
+    "pre": {
+      "And": [
+        {"Cmp": {"lhs": {"Var": "request_id"}, "op": "Gt", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "payload"},    "op": "Ge", "rhs": {"IntLit": 0}}}
+      ]
+    },
+    "post": {
+      "And": [
+        {"Cmp": {"lhs": {"PrimedVar": "status"}, "op": "Ge", "rhs": {"IntLit": 200}}},
+        {"Cmp": {"lhs": {"PrimedVar": "status"}, "op": "Le", "rhs": {"IntLit": 599}}},
+        {"Cmp": {"lhs": {"PrimedVar": "request_id"}, "op": "Eq", "rhs": {"Var": "request_id"}}}
+      ]
+    },
+    "invariants": []
+  },
+  "consumer": {
+    "name": "api_client",
+    "params": [
+      {"name": "request_id", "ty": "Int"},
+      {"name": "status",     "ty": "Int"},
+      {"name": "body",       "ty": "Int"}
+    ],
+    "returns": [
+      {"name": "processed", "ty": "Bool"}
+    ],
+    "pre": {
+      "And": [
+        {"Cmp": {"lhs": {"Var": "request_id"}, "op": "Gt", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "status"},     "op": "Ge", "rhs": {"IntLit": 200}}}
+      ]
+    },
+    "post": "True",
+    "invariants": []
+  },
+  "interface_vars": ["request_id", "status"]
+}

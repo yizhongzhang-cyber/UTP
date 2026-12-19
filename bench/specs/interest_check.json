@@ -1,0 +1,27 @@
+{
+  "name": "compound_interest",
+  "params": [
+    {"name": "principal", "ty": "Int"},
+    {"name": "rate_pct",  "ty": "Int"},
+    {"name": "periods",   "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "result", "ty": "Int"}
+  ],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "principal"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "rate_pct"},  "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "periods"},   "op": "Ge", "rhs": {"IntLit": 0}}}
+    ]
+  },
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"Var": "principal"}}},
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

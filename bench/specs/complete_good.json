@@ -1,0 +1,16 @@
+{
+  "name": "square_bound",
+  "params": [{"name": "x", "ty": "Int"}],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre": {"Cmp": {"lhs": {"Var": "x"}, "op": "Ge", "rhs": {"IntLit": 10}}},
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Eq",
+               "rhs": {"Mul": [{"Var": "x"}, {"Var": "x"}]}}},
+      {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 100}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 100}}}
+  ]
+}

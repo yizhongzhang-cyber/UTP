@@ -1,0 +1,14 @@
+{
+  "name": "set_subset_buggy",
+  "params": [
+    {"name": "allowed", "ty": {"SetT": {"elem": "Int"}}},
+    {"name": "request", "ty": {"SetT": {"elem": "Int"}}}
+  ],
+  "returns": [{"name": "ok", "ty": "Bool"}],
+  "pre": "True",
+  "post": {"And": [
+    {"SetSubset": {"sub": {"Var": "request"}, "sup": {"Var": "allowed"}}},
+    {"Not": {"SetSubset": {"sub": {"Var": "request"}, "sup": {"Var": "request"}}}}
+  ]},
+  "invariants": []
+}

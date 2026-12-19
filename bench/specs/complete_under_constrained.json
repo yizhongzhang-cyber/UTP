@@ -1,0 +1,10 @@
+{
+  "name": "complete_under_constrained",
+  "params": [
+    {"name": "x", "ty": "Int"}
+  ],
+  "returns": [{"name": "result", "ty": "Int"}],
+  "pre": {"Cmp": {"lhs": {"Var": "x"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+  "post": {"True": null},
+  "invariants": []
+}

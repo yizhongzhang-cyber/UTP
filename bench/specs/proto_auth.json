@@ -1,0 +1,46 @@
+{
+  "name": "auth_protocol",
+  "producer": {
+    "name": "auth_service",
+    "params": [
+      {"name": "user_id",  "ty": "Int"},
+      {"name": "password", "ty": "Int"}
+    ],
+    "returns": [
+      {"name": "user_id", "ty": "Int"},
+      {"name": "token",   "ty": "Int"},
+      {"name": "valid",   "ty": "Int"}
+    ],
+    "pre": {
+      "Cmp": {"lhs": {"Var": "user_id"}, "op": "Gt", "rhs": {"IntLit": 0}}
+    },
+    "post": {
+      "And": [
+        {"Cmp": {"lhs": {"PrimedVar": "user_id"}, "op": "Eq", "rhs": {"Var": "user_id"}}},
+        {"Cmp": {"lhs": {"PrimedVar": "valid"},   "op": "Ge", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"PrimedVar": "valid"},   "op": "Le", "rhs": {"IntLit": 1}}}
+      ]
+    },
+    "invariants": []
+  },
+  "consumer": {
+    "name": "resource_server",
+    "params": [
+      {"name": "user_id", "ty": "Int"},
+      {"name": "token",   "ty": "Int"},
+      {"name": "valid",   "ty": "Int"}
+    ],
+    "returns": [
+      {"name": "access_granted", "ty": "Bool"}
+    ],
+    "pre": {
+      "And": [
+        {"Cmp": {"lhs": {"Var": "user_id"}, "op": "Gt", "rhs": {"IntLit": 0}}},
+        {"Cmp": {"lhs": {"Var": "valid"},   "op": "Ge", "rhs": {"IntLit": 0}}}
+      ]
+    },
+    "post": "True",
+    "invariants": []
+  },
+  "interface_vars": ["user_id", "token", "valid"]
+}

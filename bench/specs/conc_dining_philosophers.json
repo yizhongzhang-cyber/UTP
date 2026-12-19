@@ -1,0 +1,69 @@
+{
+  "name": "dining_philosophers_2",
+  "components": [
+    {
+      "name": "phil_0",
+      "machine": {
+        "name": "phil_0",
+        "states": ["thinking", "hungry", "eating"],
+        "initial": "thinking",
+        "transitions": [
+          {"label": "get_hungry_0", "from": "thinking", "to": "hungry"},
+          {"label": "eat_0",        "from": "hungry",   "to": "eating",
+           "guard": {"And": [
+             {"Cmp": {"lhs": {"Var": "fork0"}, "op": "Eq", "rhs": {"IntLit": 0}}},
+             {"Cmp": {"lhs": {"Var": "fork1"}, "op": "Eq", "rhs": {"IntLit": 0}}}
+           ]},
+           "update": [
+             {"Cmp": {"lhs": {"PrimedVar": "fork0"}, "op": "Eq", "rhs": {"IntLit": 1}}},
+             {"Cmp": {"lhs": {"PrimedVar": "fork1"}, "op": "Eq", "rhs": {"IntLit": 1}}}
+           ]},
+          {"label": "done_0",       "from": "eating",   "to": "thinking",
+           "update": [
+             {"Cmp": {"lhs": {"PrimedVar": "fork0"}, "op": "Eq", "rhs": {"IntLit": 0}}},
+             {"Cmp": {"lhs": {"PrimedVar": "fork1"}, "op": "Eq", "rhs": {"IntLit": 0}}}
+           ]}
+        ],
+        "forbidden": [], "reachable": [], "vars": [], "invariants": []
+      }
+    },
+    {
+      "name": "phil_1",
+      "machine": {
+        "name": "phil_1",
+        "states": ["thinking", "hungry", "eating"],
+        "initial": "thinking",
+        "transitions": [
+          {"label": "get_hungry_1", "from": "thinking", "to": "hungry"},
+          {"label": "eat_1",        "from": "hungry",   "to": "eating",
+           "guard": {"And": [
+             {"Cmp": {"lhs": {"Var": "fork0"}, "op": "Eq", "rhs": {"IntLit": 0}}},
+             {"Cmp": {"lhs": {"Var": "fork1"}, "op": "Eq", "rhs": {"IntLit": 0}}}
+           ]},
+           "update": [
+             {"Cmp": {"lhs": {"PrimedVar": "fork0"}, "op": "Eq", "rhs": {"IntLit": 1}}},
+             {"Cmp": {"lhs": {"PrimedVar": "fork1"}, "op": "Eq", "rhs": {"IntLit": 1}}}
+           ]},
+          {"label": "done_1",       "from": "eating",   "to": "thinking",
+           "update": [
+             {"Cmp": {"lhs": {"PrimedVar": "fork0"}, "op": "Eq", "rhs": {"IntLit": 0}}},
+             {"Cmp": {"lhs": {"PrimedVar": "fork1"}, "op": "Eq", "rhs": {"IntLit": 0}}}
+           ]}
+        ],
+        "forbidden": [], "reachable": [], "vars": [], "invariants": []
+      }
+    }
+  ],
+  "vars": [
+    {"name": "fork0", "ty": "Int"},
+    {"name": "fork1", "ty": "Int"}
+  ],
+  "joint_invariants": [
+    {"Not": {"And": [
+      {"Cmp": {"lhs": {"MachineRef": "phil_0"}, "op": "Eq",
+               "rhs": {"StateRef": {"machine": "phil_0", "state": "eating"}}}},
+      {"Cmp": {"lhs": {"MachineRef": "phil_1"}, "op": "Eq",
+               "rhs": {"StateRef": {"machine": "phil_1", "state": "eating"}}}}
+    ]}}
+  ]
+}

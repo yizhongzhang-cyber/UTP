@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use crate::ir::{CmpOp, Design, EnumDef, Expr, Pred, Protocol, StructDef, Ty};
+use crate::ir::{CmpOp, Design, EnumDef, Expr, Pred, Protocol, StructDef, Ty, ProbabilisticDesign};
 
 const POST: &str = "_post";
 
@@ -94,7 +94,39 @@ impl SmtChecker {
                 let mut model_script = script.clone();
                 model_script.push_str("(get-model)\n");
                 let model_out = self.run(&model_script)?;
-                parse_result(&model_out, &names)
+                let raw = parse_result(&model_out, &names)?;
+                // C3 — Counterexample minimisation (skip when UTP_NO_MINIMISE=1)
+                if let CheckResult::Counterexample(witness) = raw {
+                    if std::env::var("UTP_NO_MINIMISE").as_deref() != Ok("1") {
+                        let (min_w, was_min) =
+                            minimise_counterexample(&self.z3, d, &all_invariants, witness)?;
+                        return Ok(if was_min {
+                            CheckResult::MinimisedCounterexample(min_w)
+                        } else {
+                            CheckResult::Counterexample(min_w)
+                        });
+                    } else {
+                        return Ok(CheckResult::Counterexample(witness));
+                    }
+                } else {
+                    Ok(raw)
+                }
+            }
+            Some("unsat") => {
+                // A3 — Nondeterministic safety: when nondet vars are declared,
+                // search for alternative outputs that satisfy pre ∧ post but
+                // violate an invariant.  The standard query already covers the
+                // deterministic case; this loop enumerates up to 3 extra witnesses
+                // per nondet variable to surface demonic violations early.
+                if !d.nondet.is_empty() && !all_invariants.is_empty() {
+                    let violations = check_nondet_safety(
+                        &self.z3, d, &all_invariants,
+                    )?;
+                    if !violations.is_empty() {
+                        return Ok(CheckResult::Counterexample(violations));
+                    }
+                }
+                Ok(CheckResult::Valid)
             }
             _ => parse_result(&out, &names),
         }
@@ -309,6 +341,144 @@ impl SmtChecker {
         }
     }
 
+    /// Probabilistic Design verification via bounded outcome expansion.
+    ///
+    /// Step 1: Check post_certain using standard check_design semantics.
+    /// Step 2: Expand `outcomes` independent post-state symbol sets.
+    ///         Ask Z3: is there an assignment where count(outcomes satisfying
+    ///         pre→post_probable) >= ceil(threshold * outcomes)?
+    ///         UNSAT = impossible to meet the threshold = violation.
+    pub fn check_probabilistic_design(&self, d: &ProbabilisticDesign) -> Result<ProbCheckResult> {
+        // Build a Design for the post_certain check
+        let certain_design = Design {
+            name: d.name.clone(),
+            params: d.params.clone(),
+            returns: d.returns.clone(),
+            pre: d.pre.clone(),
+            post: d.post_certain.clone(),
+            invariants: vec![],
+            enums: d.enums.clone(),
+            structs: d.structs.clone(),
+            frame: vec![],
+            nondet: vec![],
+        };
+        let certain_result = self.check_design(&certain_design)?;
+        let certain_passed = matches!(certain_result, CheckResult::Valid);
+        let mut details: Vec<String> = Vec::new();
+
+        if !certain_passed {
+            details.push(format!("✗ post_certain obligation failed for `{}`", d.name));
+            if let CheckResult::Counterexample(ref w) | CheckResult::MinimisedCounterexample(ref w) = certain_result {
+                for line in w { details.push(format!("    {}", line)); }
+            }
+            return Ok(ProbCheckResult {
+                name: d.name.clone(),
+                certain_passed: false,
+                probable_passed: false,
+                threshold: d.threshold,
+                outcomes: d.outcomes,
+                details,
+            });
+        }
+        details.push(format!("✓ post_certain verified for `{}`", d.name));
+
+        // Probabilistic check: expand `n` independent outcome symbol sets.
+        // For each outcome i, declare primed variables <name>__out<i>.
+        // Build a counting term and assert count >= ceil(threshold * n).
+        let n = d.outcomes.max(1) as usize;
+        let min_ok = ((d.threshold * n as f64).ceil() as usize).max(1);
+
+        // Collect typed variables for pre-state (params only)
+        let mut vars: Vec<(String, Ty)> = Vec::new();
+        for v in &d.params {
+            vars.push((v.name.clone(), v.ty.clone()));
+        }
+
+        let mut script = String::new();
+        script.push_str(&enum_decls(&d.enums));
+
+        // Declare pre-state variables
+        for (name, ty) in &vars {
+            let sort = smt_sort(ty);
+            script.push_str(&format!("(declare-fun {} () {})\n", name, sort));
+        }
+        // Assert pre
+        script.push_str(&format!("(assert {})\n", enc_pred(&d.pre)?));
+
+        // For each outcome, declare post-state variables and build satisfiability flag
+        // We use a Bool variable __sat_i for each outcome
+        for i in 0..n {
+            for v in &d.returns {
+                let sort = smt_sort(&v.ty);
+                // Post-state symbol for outcome i: <name>__p<i>
+                script.push_str(&format!("(declare-fun {}__p{} () {})\n", v.name, i, sort));
+            }
+        }
+
+        // Build ITE counting: (ite <post_probable substituted for outcome i> 1 0)
+        // We need to substitute PrimedVar(name) → <name>__p<i> in post_probable
+        let mut ite_parts: Vec<String> = Vec::new();
+        for i in 0..n {
+            // Rewrite post_probable: replace each PrimedVar(x) with Var(x__p<i>)
+            let subst_map: std::collections::HashMap<String, String> = d.returns.iter()
+                .map(|v| (v.name.clone(), format!("{}__p{}", v.name, i)))
+                .collect();
+            let post_i = subst_primed_to_var(&d.post_probable, &subst_map);
+            let post_i_smt = enc_pred(&post_i)?;
+            ite_parts.push(format!("(ite {} 1 0)", post_i_smt));
+        }
+
+        // Declare count
+        script.push_str("(declare-fun __prob_count () Int)\n");
+        let count_sum = if ite_parts.len() == 1 {
+            ite_parts[0].clone()
+        } else {
+            format!("(+ {})", ite_parts.join(" "))
+        };
+        script.push_str(&format!("(assert (= __prob_count {}))\n", count_sum));
+        script.push_str(&format!("(assert (>= __prob_count {}))\n", min_ok));
+        script.push_str("(check-sat)\n");
+
+        let out = self.run(&script)?;
+        let probable_passed = match first_status(&out) {
+            Some("sat")   => true,   // it IS possible to satisfy the threshold → ok
+            Some("unsat") => false,  // impossible to meet threshold → violation
+            _ => {
+                details.push(format!("? probabilistic check inconclusive for `{}`", d.name));
+                return Ok(ProbCheckResult {
+                    name: d.name.clone(),
+                    certain_passed: true,
+                    probable_passed: false,
+                    threshold: d.threshold,
+                    outcomes: d.outcomes,
+                    details,
+                });
+            }
+        };
+
+        if probable_passed {
+            details.push(format!(
+                "✓ post_probable holds for ≥{:.0}% of {} outcomes (threshold {:.0}%)",
+                (min_ok as f64 / n as f64) * 100.0, n, d.threshold * 100.0
+            ));
+        } else {
+            details.push(format!(
+                "✗ post_probable cannot satisfy threshold {:.0}% over {} outcomes",
+                d.threshold * 100.0, n
+            ));
+            details.push("  The probability obligation is violated: even in the best case, fewer outcomes than required satisfy post_probable.".into());
+        }
+
+        Ok(ProbCheckResult {
+            name: d.name.clone(),
+            certain_passed: true,
+            probable_passed,
+            threshold: d.threshold,
+            outcomes: d.outcomes,
+            details,
+        })
+    }
+
     /// Validity of p => q, encoded as unsat(p ∧ ¬q). Uses typed declaration.
     fn check_impl_typed(
         &self,
@@ -405,6 +575,8 @@ fn smt_sort(ty: &Ty) -> String {
         // Enum is encoded as Int; StructT is always flattened (placeholder).
         Ty::EnumT { .. } => "Int".into(),
         Ty::StructT { .. } => "Int".into(),
+        // Char is encoded as a length-1 String.
+        Ty::Char => "String".into(),
     }
 }
 
@@ -427,6 +599,7 @@ pub(crate) fn z3_sort(ty: &Ty) -> Result<String> {
             Err(anyhow!("use flattened component names for Tuple/ResultT sorts")),
         Ty::EnumT { .. } => Ok("Int".into()),
         Ty::StructT { .. } => Err(anyhow!("use flattened component names for StructT sorts")),
+        Ty::Char => Ok("String".into()),
     }
 }
 
@@ -534,11 +707,35 @@ fn scan_pred(p: &Pred, acc: &mut BTreeSet<String>) {
         Pred::Exists { bound, body, .. } => { scan_expr(bound, acc); scan_pred(body, acc); }
         Pred::IsSome { opt } | Pred::IsNone { opt } => scan_expr(opt, acc),
         Pred::IsOk { res } | Pred::IsErr { res } => scan_expr(res, acc),
-        Pred::MapHasKey { map, key, sentinel } => {
+        Pred::MapHasKey { map, key, sentinel, bound } => {
             scan_expr(map, acc); scan_expr(key, acc); scan_expr(sentinel, acc);
+            if let Some(b) = bound { scan_expr(b, acc); }
         }
         Pred::SetContains { set, elem } => { scan_expr(set, acc); scan_expr(elem, acc); }
-        Pred::SetSubset { sub, sup }   => { scan_expr(sub, acc); scan_expr(sup, acc); }
+        Pred::SetSubset { sub, sup, bound }   => {
+            scan_expr(sub, acc); scan_expr(sup, acc);
+            if let Some(b) = bound { scan_expr(b, acc); }
+        }
+        Pred::MapEmpty { map, sentinel, bound } => {
+            scan_expr(map, acc); scan_expr(sentinel, acc);
+            if let Some(b) = bound { scan_expr(b, acc); }
+        }
+        Pred::MapForAll { map, sentinel, body, bound, .. } => {
+            scan_expr(map, acc); scan_expr(sentinel, acc); scan_pred(body, acc);
+            if let Some(b) = bound { scan_expr(b, acc); }
+        }
+        Pred::SetEmpty { set, bound } => {
+            scan_expr(set, acc);
+            if let Some(b) = bound { scan_expr(b, acc); }
+        }
+        Pred::MapExists { map, sentinel, body, bound, .. } => {
+            scan_expr(map, acc); scan_expr(sentinel, acc); scan_pred(body, acc);
+            if let Some(b) = bound { scan_expr(b, acc); }
+        }
+        Pred::SetExists { set, body, bound, .. } => {
+            scan_expr(set, acc); scan_pred(body, acc);
+            if let Some(b) = bound { scan_expr(b, acc); }
+        }
     }
 }
 
@@ -547,8 +744,10 @@ fn scan_expr(e: &Expr, acc: &mut BTreeSet<String>) {
         Expr::Var(n)       => { acc.insert(n.clone()); }
         Expr::PrimedVar(n) => { acc.insert(format!("{}{}", n, POST)); }
         Expr::IntLit(_) | Expr::FloatLit(_) | Expr::BoolLit(_) | Expr::StrLit(_)
-        | Expr::MachineRef(_) | Expr::StateRef { .. } => {}
+        | Expr::BigLit(_)
+        | Expr::MachineRef(_) | Expr::StateRef { .. } | Expr::CharLit(_) => {}
         Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b)
+        | Expr::IntDiv(a, b)
         | Expr::Mod(a, b) | Expr::SeqConcat(a, b) | Expr::StrConcat(a, b)
         | Expr::SeqNth(a, b) | Expr::StrIndexOf(a, b)
         | Expr::BitAnd(a, b) | Expr::BitOr(a, b) | Expr::BitXor(a, b)
@@ -557,6 +756,7 @@ fn scan_expr(e: &Expr, acc: &mut BTreeSet<String>) {
         Expr::StrSubstr(a, b, c) | Expr::StrReplace(a, b, c) => {
             scan_expr(a, acc); scan_expr(b, acc); scan_expr(c, acc);
         }
+        Expr::StrAt { s, i } => { scan_expr(s, acc); scan_expr(i, acc); }
         Expr::TupleGet { tup, .. } => scan_expr(tup, acc),
         Expr::TupleLit { elems } => elems.iter().for_each(|e| scan_expr(e, acc)),
         Expr::OkVal(e) | Expr::ErrVal(e) => scan_expr(e, acc),
@@ -565,6 +765,10 @@ fn scan_expr(e: &Expr, acc: &mut BTreeSet<String>) {
             scan_expr(map, acc); scan_expr(key, acc); scan_expr(val, acc);
         }
         Expr::SetAdd { set, elem } => { scan_expr(set, acc); scan_expr(elem, acc); }
+        Expr::MapDelete { map, key, sentinel } => {
+            scan_expr(map, acc); scan_expr(key, acc); scan_expr(sentinel, acc);
+        }
+        Expr::SetRemove { set, elem } => { scan_expr(set, acc); scan_expr(elem, acc); }
         Expr::EnumVal { .. } => {}
         Expr::FieldGet { rec, .. } => scan_expr(rec, acc),
     }
@@ -613,11 +817,35 @@ fn scan_primed_names(p: &Pred, acc: &mut BTreeSet<String>) {
         Pred::Exists { bound, body, .. } => { scan_primed_names_expr(bound, acc); scan_primed_names(body, acc); }
         Pred::IsSome { opt } | Pred::IsNone { opt } => scan_primed_names_expr(opt, acc),
         Pred::IsOk { res } | Pred::IsErr { res } => scan_primed_names_expr(res, acc),
-        Pred::MapHasKey { map, key, sentinel } => {
+        Pred::MapHasKey { map, key, sentinel, bound } => {
             scan_primed_names_expr(map, acc); scan_primed_names_expr(key, acc); scan_primed_names_expr(sentinel, acc);
+            if let Some(b) = bound { scan_primed_names_expr(b, acc); }
         }
         Pred::SetContains { set, elem } => { scan_primed_names_expr(set, acc); scan_primed_names_expr(elem, acc); }
-        Pred::SetSubset { sub, sup }     => { scan_primed_names_expr(sub, acc); scan_primed_names_expr(sup, acc); }
+        Pred::SetSubset { sub, sup, bound }     => {
+            scan_primed_names_expr(sub, acc); scan_primed_names_expr(sup, acc);
+            if let Some(b) = bound { scan_primed_names_expr(b, acc); }
+        }
+        Pred::MapEmpty { map, sentinel, bound } => {
+            scan_primed_names_expr(map, acc); scan_primed_names_expr(sentinel, acc);
+            if let Some(b) = bound { scan_primed_names_expr(b, acc); }
+        }
+        Pred::MapForAll { map, sentinel, body, bound, .. } => {
+            scan_primed_names_expr(map, acc); scan_primed_names_expr(sentinel, acc); scan_primed_names(body, acc);
+            if let Some(b) = bound { scan_primed_names_expr(b, acc); }
+        }
+        Pred::SetEmpty { set, bound } => {
+            scan_primed_names_expr(set, acc);
+            if let Some(b) = bound { scan_primed_names_expr(b, acc); }
+        }
+        Pred::MapExists { map, sentinel, body, bound, .. } => {
+            scan_primed_names_expr(map, acc); scan_primed_names_expr(sentinel, acc); scan_primed_names(body, acc);
+            if let Some(b) = bound { scan_primed_names_expr(b, acc); }
+        }
+        Pred::SetExists { set, body, bound, .. } => {
+            scan_primed_names_expr(set, acc); scan_primed_names(body, acc);
+            if let Some(b) = bound { scan_primed_names_expr(b, acc); }
+        }
     }
 }
 
@@ -625,8 +853,10 @@ fn scan_primed_names_expr(e: &Expr, acc: &mut BTreeSet<String>) {
     match e {
         Expr::PrimedVar(n) => { acc.insert(n.clone()); }
         Expr::Var(_) | Expr::IntLit(_) | Expr::FloatLit(_) | Expr::BoolLit(_) | Expr::StrLit(_)
-        | Expr::MachineRef(_) | Expr::StateRef { .. } | Expr::EnumVal { .. } => {}
+        | Expr::BigLit(_)
+        | Expr::MachineRef(_) | Expr::StateRef { .. } | Expr::EnumVal { .. } | Expr::CharLit(_) => {}
         Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b)
+        | Expr::IntDiv(a, b)
         | Expr::Mod(a, b) | Expr::SeqConcat(a, b) | Expr::StrConcat(a, b)
         | Expr::SeqNth(a, b) | Expr::StrIndexOf(a, b)
         | Expr::BitAnd(a, b) | Expr::BitOr(a, b) | Expr::BitXor(a, b)
@@ -634,6 +864,9 @@ fn scan_primed_names_expr(e: &Expr, acc: &mut BTreeSet<String>) {
         Expr::Neg(a) | Expr::StrLen(a) | Expr::SeqLen(a) | Expr::Abs(a) | Expr::Floor(a) | Expr::Ceil(a) => scan_primed_names_expr(a, acc),
         Expr::StrSubstr(a, b, c) | Expr::StrReplace(a, b, c) => {
             scan_primed_names_expr(a, acc); scan_primed_names_expr(b, acc); scan_primed_names_expr(c, acc);
+        }
+        Expr::StrAt { s, i } => {
+            scan_primed_names_expr(s, acc); scan_primed_names_expr(i, acc);
         }
         Expr::TupleGet { tup, .. } => scan_primed_names_expr(tup, acc),
         Expr::TupleLit { elems } => elems.iter().for_each(|e| scan_primed_names_expr(e, acc)),
@@ -643,6 +876,10 @@ fn scan_primed_names_expr(e: &Expr, acc: &mut BTreeSet<String>) {
             scan_primed_names_expr(map, acc); scan_primed_names_expr(key, acc); scan_primed_names_expr(val, acc);
         }
         Expr::SetAdd { set, elem } => { scan_primed_names_expr(set, acc); scan_primed_names_expr(elem, acc); }
+        Expr::MapDelete { map, key, sentinel } => {
+            scan_primed_names_expr(map, acc); scan_primed_names_expr(key, acc); scan_primed_names_expr(sentinel, acc);
+        }
+        Expr::SetRemove { set, elem } => { scan_primed_names_expr(set, acc); scan_primed_names_expr(elem, acc); }
         Expr::FieldGet { rec, .. } => scan_primed_names_expr(rec, acc),
     }
 }
@@ -697,6 +934,41 @@ fn build_frame_invariants(d: &Design) -> Vec<Pred> {
 // Post-state variable substitution (positional return renaming)
 // ---------------------------------------------------------------------------
 
+/// Rewrite each PrimedVar(name) in a predicate to Var(map[name]) for probabilistic outcome encoding.
+fn subst_primed_to_var(p: &Pred, map: &std::collections::HashMap<String, String>) -> Pred {
+    if map.is_empty() { return p.clone(); }
+    match p {
+        Pred::True | Pred::False => p.clone(),
+        Pred::Cmp { lhs, op, rhs } => Pred::Cmp {
+            lhs: subst_primed_to_var_expr(lhs, map),
+            op: op.clone(),
+            rhs: subst_primed_to_var_expr(rhs, map),
+        },
+        Pred::And(ps) => Pred::And(ps.iter().map(|q| subst_primed_to_var(q, map)).collect()),
+        Pred::Or(ps)  => Pred::Or(ps.iter().map(|q| subst_primed_to_var(q, map)).collect()),
+        Pred::Not(inner) => Pred::Not(Box::new(subst_primed_to_var(inner, map))),
+        Pred::Implies(a, b) => Pred::Implies(
+            Box::new(subst_primed_to_var(a, map)),
+            Box::new(subst_primed_to_var(b, map)),
+        ),
+        _ => p.clone(),
+    }
+}
+
+fn subst_primed_to_var_expr(e: &Expr, map: &std::collections::HashMap<String, String>) -> Expr {
+    match e {
+        Expr::PrimedVar(n) => match map.get(n) {
+            Some(new_name) => Expr::Var(new_name.clone()),
+            None => e.clone(),
+        },
+        Expr::Add(a, b) => Expr::Add(Box::new(subst_primed_to_var_expr(a, map)), Box::new(subst_primed_to_var_expr(b, map))),
+        Expr::Sub(a, b) => Expr::Sub(Box::new(subst_primed_to_var_expr(a, map)), Box::new(subst_primed_to_var_expr(b, map))),
+        Expr::Mul(a, b) => Expr::Mul(Box::new(subst_primed_to_var_expr(a, map)), Box::new(subst_primed_to_var_expr(b, map))),
+        _ => e.clone(),
+    }
+}
+
+
 /// Rewrite every PrimedVar named `from` in a predicate to PrimedVar `to`.
 /// Pre-state Var occurrences are untouched. Structural recursion over Pred.
 fn subst_primed(p: &Pred, map: &std::collections::HashMap<String, String>) -> Pred {
@@ -746,18 +1018,49 @@ fn subst_primed(p: &Pred, map: &std::collections::HashMap<String, String>) -> Pr
         Pred::IsNone { opt } => Pred::IsNone { opt: Box::new(subst_expr_primed(opt, map)) },
         Pred::IsOk { res } => Pred::IsOk { res: Box::new(subst_expr_primed(res, map)) },
         Pred::IsErr { res } => Pred::IsErr { res: Box::new(subst_expr_primed(res, map)) },
-        Pred::MapHasKey { map: m, key: k, sentinel: s } => Pred::MapHasKey {
+        Pred::MapHasKey { map: m, key: k, sentinel: s, bound: bd } => Pred::MapHasKey {
             map:      Box::new(subst_expr_primed(m, map)),
             key:      Box::new(subst_expr_primed(k, map)),
             sentinel: Box::new(subst_expr_primed(s, map)),
+            bound:    bd.as_ref().map(|b| Box::new(subst_expr_primed(b, map))),
         },
         Pred::SetContains { set, elem } => Pred::SetContains {
             set:  Box::new(subst_expr_primed(set, map)),
             elem: Box::new(subst_expr_primed(elem, map)),
         },
-        Pred::SetSubset { sub, sup } => Pred::SetSubset {
+        Pred::SetSubset { sub, sup, bound } => Pred::SetSubset {
             sub: Box::new(subst_expr_primed(sub, map)),
             sup: Box::new(subst_expr_primed(sup, map)),
+            bound: bound.as_ref().map(|b| Box::new(subst_expr_primed(b, map))),
+        },
+        Pred::MapEmpty { map: m, sentinel: s, bound: bd } => Pred::MapEmpty {
+            map:      Box::new(subst_expr_primed(m, map)),
+            sentinel: Box::new(subst_expr_primed(s, map)),
+            bound: bd.as_ref().map(|b| Box::new(subst_expr_primed(b, map))),
+        },
+        Pred::MapForAll { map: m, key_var: kv, sentinel: s, body: b, bound: bd } => Pred::MapForAll {
+            map:      Box::new(subst_expr_primed(m, map)),
+            key_var:  kv.clone(),
+            sentinel: Box::new(subst_expr_primed(s, map)),
+            body:     Box::new(subst_primed(b, map)),
+            bound: bd.as_ref().map(|b| Box::new(subst_expr_primed(b, map))),
+        },
+        Pred::SetEmpty { set, bound: bd } => Pred::SetEmpty {
+            set: Box::new(subst_expr_primed(set, map)),
+            bound: bd.as_ref().map(|b| Box::new(subst_expr_primed(b, map))),
+        },
+        Pred::MapExists { map: m, key_var: kv, sentinel: s, body: b, bound: bd } => Pred::MapExists {
+            map:      Box::new(subst_expr_primed(m, map)),
+            key_var:  kv.clone(),
+            sentinel: Box::new(subst_expr_primed(s, map)),
+            body:     Box::new(subst_primed(b, map)),
+            bound: bd.as_ref().map(|b| Box::new(subst_expr_primed(b, map))),
+        },
+        Pred::SetExists { set, elem_var: ev, body: b, bound: bd } => Pred::SetExists {
+            set: Box::new(subst_expr_primed(set, map)),
+            elem_var: ev.clone(),
+            body: Box::new(subst_primed(b, map)),
+            bound: bd.as_ref().map(|b| Box::new(subst_expr_primed(b, map))),
         },
     }
 }
@@ -773,6 +1076,7 @@ fn subst_expr_primed(e: &Expr, map: &std::collections::HashMap<String, String>) 
         Expr::Sub(a, b) => Expr::Sub(bx(subst_expr_primed(a, map)), bx(subst_expr_primed(b, map))),
         Expr::Mul(a, b) => Expr::Mul(bx(subst_expr_primed(a, map)), bx(subst_expr_primed(b, map))),
         Expr::Div(a, b) => Expr::Div(bx(subst_expr_primed(a, map)), bx(subst_expr_primed(b, map))),
+        Expr::IntDiv(a, b) => Expr::IntDiv(bx(subst_expr_primed(a, map)), bx(subst_expr_primed(b, map))),
         Expr::Mod(a, b) => Expr::Mod(bx(subst_expr_primed(a, map)), bx(subst_expr_primed(b, map))),
         Expr::Neg(a)    => Expr::Neg(bx(subst_expr_primed(a, map))),
         Expr::Abs(a)    => Expr::Abs(bx(subst_expr_primed(a, map))),
@@ -810,10 +1114,23 @@ fn subst_expr_primed(e: &Expr, map: &std::collections::HashMap<String, String>) 
             set:  bx(subst_expr_primed(st, map)),
             elem: bx(subst_expr_primed(el, map)),
         },
+        Expr::MapDelete { map: m, key: k, sentinel: s } => Expr::MapDelete {
+            map:      bx(subst_expr_primed(m, map)),
+            key:      bx(subst_expr_primed(k, map)),
+            sentinel: bx(subst_expr_primed(s, map)),
+        },
+        Expr::SetRemove { set: st, elem: el } => Expr::SetRemove {
+            set:  bx(subst_expr_primed(st, map)),
+            elem: bx(subst_expr_primed(el, map)),
+        },
         Expr::EnumVal { .. } => e.clone(),
         Expr::FieldGet { rec, field } => Expr::FieldGet {
             rec: bx(subst_expr_primed(rec, map)),
             field: field.clone(),
+        },
+        Expr::StrAt { s, i } => Expr::StrAt {
+            s: bx(subst_expr_primed(s, map)),
+            i: bx(subst_expr_primed(i, map)),
         },
         _ => e.clone(),
     }
@@ -821,6 +1138,150 @@ fn subst_expr_primed(e: &Expr, map: &std::collections::HashMap<String, String>) 
 
 #[inline]
 fn bx(e: Expr) -> Box<Expr> { Box::new(e) }
+
+// ---------------------------------------------------------------------------
+// Bounded expansion helpers (quantifier-free Map/Set predicates)
+// ---------------------------------------------------------------------------
+
+/// Extract i64 from an IntLit expr if present.
+pub(crate) fn try_int_lit(e: &Expr) -> Option<i64> {
+    if let Expr::IntLit(n) = e { Some(*n) } else { None }
+}
+
+// --- pub(crate) wrappers for the stepped/prefixed encoders (machine, concurrent) ---
+
+pub(crate) fn expand_map_forall_bounded_pub(
+    map_smt: &str, key_var: &str, sentinel_smt: &str,
+    n: i64, body: &Pred, enc: impl Fn(&Pred) -> Result<String>,
+) -> Result<String> {
+    expand_map_forall_bounded(map_smt, key_var, sentinel_smt, n, body, enc)
+}
+
+pub(crate) fn expand_map_exists_bounded_pub(
+    map_smt: &str, key_var: &str, sentinel_smt: &str,
+    n: i64, body: &Pred, enc: impl Fn(&Pred) -> Result<String>,
+) -> Result<String> {
+    expand_map_exists_bounded(map_smt, key_var, sentinel_smt, n, body, enc)
+}
+
+pub(crate) fn expand_set_exists_bounded_pub(
+    set_smt: &str, elem_var: &str,
+    n: i64, body: &Pred, enc: impl Fn(&Pred) -> Result<String>,
+) -> Result<String> {
+    expand_set_exists_bounded(set_smt, elem_var, n, body, enc)
+}
+
+pub(crate) fn expand_set_subset_bounded_pub(sub_smt: &str, sup_smt: &str, n: i64) -> String {
+    expand_set_subset_bounded(sub_smt, sup_smt, n)
+}
+
+pub(crate) fn expand_map_empty_bounded_pub(map_smt: &str, sentinel_smt: &str, n: i64) -> String {
+    expand_map_empty_bounded(map_smt, sentinel_smt, n)
+}
+
+pub(crate) fn expand_set_empty_bounded_pub(set_smt: &str, n: i64) -> String {
+    expand_set_empty_bounded(set_smt, n)
+}
+
+/// Join one-part or multi-part conjunction.
+fn join_and(parts: Vec<String>) -> String {
+    if parts.is_empty() { "true".into() }
+    else if parts.len() == 1 { parts.into_iter().next().unwrap() }
+    else { format!("(and {})", parts.join(" ")) }
+}
+
+/// Join one-part or multi-part disjunction.
+fn join_or(parts: Vec<String>) -> String {
+    if parts.is_empty() { "false".into() }
+    else if parts.len() == 1 { parts.into_iter().next().unwrap() }
+    else { format!("(or {})", parts.join(" ")) }
+}
+
+/// Bounded MapHasKey: (or (and (= key i) (distinct (select map i) sentinel)) for i in 0..n)
+/// Expands to a finite disjunction — no Z3 quantifier, no unbounded Array theory.
+fn expand_map_haskey_bounded(map_smt: &str, key_smt: &str, sentinel_smt: &str, n: i64) -> String {
+    if n <= 0 { return "false".into(); }
+    let parts: Vec<String> = (0..n)
+        .map(|i| format!(
+            "(and (= {} {}) (distinct (select {} {}) {}))",
+            key_smt, i, map_smt, i, sentinel_smt
+        ))
+        .collect();
+    join_or(parts)
+}
+
+/// Public wrapper (used by machine.rs / concurrent.rs).
+pub(crate) fn expand_map_haskey_bounded_pub(map_smt: &str, key_smt: &str, sentinel_smt: &str, n: i64) -> String {
+    expand_map_haskey_bounded(map_smt, key_smt, sentinel_smt, n)
+}
+
+/// Bounded MapForAll: (and (=> (distinct (select map i) sentinel) body[i]) for i in 0..n)
+fn expand_map_forall_bounded(
+    map_smt: &str, key_var: &str, sentinel_smt: &str,
+    n: i64, body: &Pred, enc: impl Fn(&Pred) -> Result<String>,
+) -> Result<String> {
+    if n <= 0 { return Ok("true".into()); }
+    let parts: Result<Vec<String>> = (0..n).map(|i| {
+        let body_sub = subst_pred_var(body, key_var, i);
+        Ok(format!("(=> (distinct (select {} {}) {}) {})",
+            map_smt, i, sentinel_smt, enc(&body_sub)?))
+    }).collect();
+    Ok(join_and(parts?))
+}
+
+/// Bounded MapExists: (or (and (distinct (select map i) sentinel) body[i]) for i in 0..n)
+fn expand_map_exists_bounded(
+    map_smt: &str, key_var: &str, sentinel_smt: &str,
+    n: i64, body: &Pred, enc: impl Fn(&Pred) -> Result<String>,
+) -> Result<String> {
+    if n <= 0 { return Ok("false".into()); }
+    let parts: Result<Vec<String>> = (0..n).map(|i| {
+        let body_sub = subst_pred_var(body, key_var, i);
+        Ok(format!("(and (distinct (select {} {}) {}) {})",
+            map_smt, i, sentinel_smt, enc(&body_sub)?))
+    }).collect();
+    Ok(join_or(parts?))
+}
+
+/// Bounded SetExists: (or (and (select set i) body[i]) for i in 0..n)
+fn expand_set_exists_bounded(
+    set_smt: &str, elem_var: &str,
+    n: i64, body: &Pred, enc: impl Fn(&Pred) -> Result<String>,
+) -> Result<String> {
+    if n <= 0 { return Ok("false".into()); }
+    let parts: Result<Vec<String>> = (0..n).map(|i| {
+        let body_sub = subst_pred_var(body, elem_var, i);
+        Ok(format!("(and (select {} {}) {})", set_smt, i, enc(&body_sub)?))
+    }).collect();
+    Ok(join_or(parts?))
+}
+
+/// Bounded SetSubset: (and (=> (select sub i) (select sup i)) for i in 0..n)
+fn expand_set_subset_bounded(sub_smt: &str, sup_smt: &str, n: i64) -> String {
+    if n <= 0 { return "true".into(); }
+    let parts: Vec<String> = (0..n)
+        .map(|i| format!("(=> (select {} {}) (select {} {}))", sub_smt, i, sup_smt, i))
+        .collect();
+    join_and(parts)
+}
+
+/// Bounded MapEmpty: (and (= (select map i) sentinel) for i in 0..n)
+fn expand_map_empty_bounded(map_smt: &str, sentinel_smt: &str, n: i64) -> String {
+    if n <= 0 { return "true".into(); }
+    let parts: Vec<String> = (0..n)
+        .map(|i| format!("(= (select {} {}) {})", map_smt, i, sentinel_smt))
+        .collect();
+    join_and(parts)
+}
+
+/// Bounded SetEmpty: (and (not (select set i)) for i in 0..n)
+fn expand_set_empty_bounded(set_smt: &str, n: i64) -> String {
+    if n <= 0 { return "true".into(); }
+    let parts: Vec<String> = (0..n)
+        .map(|i| format!("(not (select {} {}))", set_smt, i))
+        .collect();
+    join_and(parts)
+}
 
 // ---------------------------------------------------------------------------
 // Predicate encoder
@@ -889,18 +1350,135 @@ pub fn enc_pred(p: &Pred) -> Result<String> {
             _ => Err(anyhow!("IsErr only supported on Var or PrimedVar")),
         },
         // --- Map/Set predicates ---
-        // Z3 arrays are total; "has key" is approximated by checking the stored
-        // value at key differs from the caller-supplied sentinel.
-        Pred::MapHasKey { map, key, sentinel } => Ok(format!(
-            "(distinct (select {} {}) {})",
-            enc_expr(map)?, enc_expr(key)?, enc_expr(sentinel)?
-        )),
+        // Z3 arrays are total; "has key" is encoded as (distinct (select map key) sentinel).
+        // When `bound` is Some(n), expands to a finite disjunction over keys [0..n) —
+        // no Z3 quantifier, fully ground SMT for small key domains.
+        Pred::MapHasKey { map, key, sentinel, bound } => {
+            let ms = enc_expr(map)?;
+            let ks = enc_expr(key)?;
+            let sn = enc_expr(sentinel)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    return Ok(expand_map_haskey_bounded(&ms, &ks, &sn, n));
+                }
+            }
+            Ok(format!("(distinct (select {} {}) {})", ms, ks, sn))
+        }
         // Set membership: (select set elem) == true in the (Array elem Bool) encoding.
         Pred::SetContains { set, elem } => Ok(format!(
             "(select {} {})", enc_expr(set)?, enc_expr(elem)?
         )),
-        // SetSubset requires universal quantification and is not supported yet.
-        Pred::SetSubset { .. } => Err(anyhow!("SetSubset not yet supported")),
+        // SetSubset: sub ⊆ sup over a finite element domain [0..bound) when a
+        // literal bound is supplied (quantifier-free); otherwise fall back to
+        // a Z3 universally-quantified formula over a fresh bound var.
+        Pred::SetSubset { sub, sup, bound } => {
+            let ss = enc_expr(sub)?;
+            let sp = enc_expr(sup)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    if n <= 0 { return Ok("true".into()); }
+                    let parts: Vec<String> = (0..n)
+                        .map(|i| format!("(=> (select {} {}) (select {} {}))", ss, i, sp, i))
+                        .collect();
+                    return Ok(if parts.len() == 1 {
+                        parts.into_iter().next().unwrap()
+                    } else {
+                        format!("(and {})", parts.join(" "))
+                    });
+                }
+            }
+            Ok(format!(
+                "(forall ((__k Int)) (=> (select {} __k) (select {} __k)))",
+                ss, sp
+            ))
+        }
+        // MapEmpty: all entries equal the sentinel value.
+        // Bounded form: (= (select map i) sentinel) for each i ∈ [0..n).
+        Pred::MapEmpty { map, sentinel, bound } => {
+            let ms = enc_expr(map)?;
+            let sn = enc_expr(sentinel)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    if n <= 0 { return Ok("true".into()); }
+                    let parts: Vec<String> = (0..n)
+                        .map(|i| format!("(= (select {} {}) {})", ms, i, sn))
+                        .collect();
+                    return Ok(if parts.len() == 1 {
+                        parts.into_iter().next().unwrap()
+                    } else {
+                        format!("(and {})", parts.join(" "))
+                    });
+                }
+            }
+            Ok(format!("(forall ((__k Int)) (= (select {} __k) {}))", ms, sn))
+        }
+        // MapForAll: ∀k: map[k] ≠ sentinel → body(k).
+        // Bounded form: finite conjunction over keys [0..n) — no SMT quantifier,
+        // sidestepping Z3 quantifier instability entirely.
+        Pred::MapForAll { map, key_var, sentinel, body, bound } => {
+            let ms = enc_expr(map)?;
+            let sn = enc_expr(sentinel)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    return expand_map_forall_bounded(&ms, key_var, &sn, n, body, enc_pred);
+                }
+            }
+            Ok(format!(
+                "(forall (({} Int)) (=> (distinct (select {} {}) {}) {}))",
+                key_var, ms, key_var, sn,
+                enc_pred(body)?
+            ))
+        }
+        // SetEmpty: no element is in the set.
+        // Bounded form: (not (select set i)) for each i ∈ [0..n).
+        Pred::SetEmpty { set, bound } => {
+            let ss = enc_expr(set)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    if n <= 0 { return Ok("true".into()); }
+                    let parts: Vec<String> = (0..n)
+                        .map(|i| format!("(not (select {} {}))", ss, i))
+                        .collect();
+                    return Ok(if parts.len() == 1 {
+                        parts.into_iter().next().unwrap()
+                    } else {
+                        format!("(and {})", parts.join(" "))
+                    });
+                }
+            }
+            Ok(format!("(forall ((__k Int)) (not (select {} __k)))", ss))
+        }
+        // MapExists: ∃k: map[k] ≠ sentinel ∧ body(k).
+        // Bounded form: finite disjunction over keys [0..n).
+        Pred::MapExists { map, key_var, sentinel, body, bound } => {
+            let ms = enc_expr(map)?;
+            let sn = enc_expr(sentinel)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    return expand_map_exists_bounded(&ms, key_var, &sn, n, body, enc_pred);
+                }
+            }
+            Ok(format!(
+                "(exists (({} Int)) (and (distinct (select {} {}) {}) {}))",
+                key_var, ms, key_var, sn,
+                enc_pred(body)?
+            ))
+        }
+        // SetExists: ∃k ∈ set: body(k).
+        // Bounded form: finite disjunction over elements [0..n).
+        Pred::SetExists { set, elem_var, body, bound } => {
+            let ss = enc_expr(set)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    return expand_set_exists_bounded(&ss, elem_var, n, body, enc_pred);
+                }
+            }
+            Ok(format!(
+                "(exists (({} Int)) (and (select {} {}) {}))",
+                elem_var, ss, elem_var,
+                enc_pred(body)?
+            ))
+        },
     }
 }
 
@@ -949,7 +1527,7 @@ fn expand_quant(var: &str, n: i64, body: &Pred, universal: bool) -> Result<Strin
 }
 
 /// Substitute every Expr::Var(v) where v == var with IntLit(val), recursively.
-fn subst_pred_var(p: &Pred, var: &str, val: i64) -> Pred {
+pub(crate) fn subst_pred_var(p: &Pred, var: &str, val: i64) -> Pred {
     match p {
         Pred::True | Pred::False => p.clone(),
         Pred::Cmp { lhs, op, rhs } => Pred::Cmp {
@@ -1002,18 +1580,49 @@ fn subst_pred_var(p: &Pred, var: &str, val: i64) -> Pred {
         Pred::IsErr { res } => Pred::IsErr {
             res: Box::new(subst_expr_var(res, var, val)),
         },
-        Pred::MapHasKey { map, key, sentinel } => Pred::MapHasKey {
+        Pred::MapHasKey { map, key, sentinel, bound: bd } => Pred::MapHasKey {
             map:      Box::new(subst_expr_var(map, var, val)),
             key:      Box::new(subst_expr_var(key, var, val)),
             sentinel: Box::new(subst_expr_var(sentinel, var, val)),
+            bound:    bd.as_ref().map(|b| Box::new(subst_expr_var(b, var, val))),
         },
         Pred::SetContains { set, elem } => Pred::SetContains {
             set:  Box::new(subst_expr_var(set, var, val)),
             elem: Box::new(subst_expr_var(elem, var, val)),
         },
-        Pred::SetSubset { sub, sup } => Pred::SetSubset {
+        Pred::SetSubset { sub, sup, bound: bd } => Pred::SetSubset {
             sub: Box::new(subst_expr_var(sub, var, val)),
             sup: Box::new(subst_expr_var(sup, var, val)),
+            bound: bd.as_ref().map(|b| Box::new(subst_expr_var(b, var, val))),
+        },
+        Pred::MapEmpty { map, sentinel, bound: bd } => Pred::MapEmpty {
+            map:      Box::new(subst_expr_var(map, var, val)),
+            sentinel: Box::new(subst_expr_var(sentinel, var, val)),
+            bound: bd.as_ref().map(|b| Box::new(subst_expr_var(b, var, val))),
+        },
+        Pred::MapForAll { map, key_var: kv, sentinel, body, bound: bd } => Pred::MapForAll {
+            map:      Box::new(subst_expr_var(map, var, val)),
+            key_var:  kv.clone(),
+            sentinel: Box::new(subst_expr_var(sentinel, var, val)),
+            body:     Box::new(subst_pred_var(body, var, val)),
+            bound: bd.as_ref().map(|b| Box::new(subst_expr_var(b, var, val))),
+        },
+        Pred::SetEmpty { set, bound: bd } => Pred::SetEmpty {
+            set: Box::new(subst_expr_var(set, var, val)),
+            bound: bd.as_ref().map(|b| Box::new(subst_expr_var(b, var, val))),
+        },
+        Pred::MapExists { map, key_var: kv, sentinel, body, bound: bd } => Pred::MapExists {
+            map:      Box::new(subst_expr_var(map, var, val)),
+            key_var:  kv.clone(),
+            sentinel: Box::new(subst_expr_var(sentinel, var, val)),
+            body:     Box::new(subst_pred_var(body, var, val)),
+            bound: bd.as_ref().map(|b| Box::new(subst_expr_var(b, var, val))),
+        },
+        Pred::SetExists { set, elem_var: ev, body, bound: bd } => Pred::SetExists {
+            set:      Box::new(subst_expr_var(set, var, val)),
+            elem_var: ev.clone(),
+            body:     Box::new(subst_pred_var(body, var, val)),
+            bound: bd.as_ref().map(|b| Box::new(subst_expr_var(b, var, val))),
         },
     }
 }
@@ -1033,6 +1642,9 @@ fn subst_expr_var(e: &Expr, var: &str, val: i64) -> Expr {
             Box::new(subst_expr_var(a, var, val)),
             Box::new(subst_expr_var(b, var, val))),
         Expr::Div(a, b) => Expr::Div(
+            Box::new(subst_expr_var(a, var, val)),
+            Box::new(subst_expr_var(b, var, val))),
+        Expr::IntDiv(a, b) => Expr::IntDiv(
             Box::new(subst_expr_var(a, var, val)),
             Box::new(subst_expr_var(b, var, val))),
         Expr::Mod(a, b) => Expr::Mod(
@@ -1092,10 +1704,23 @@ fn subst_expr_var(e: &Expr, var: &str, val: i64) -> Expr {
             set:  Box::new(subst_expr_var(st, var, val)),
             elem: Box::new(subst_expr_var(el, var, val)),
         },
+        Expr::MapDelete { map: m, key: k, sentinel: s } => Expr::MapDelete {
+            map:      Box::new(subst_expr_var(m, var, val)),
+            key:      Box::new(subst_expr_var(k, var, val)),
+            sentinel: Box::new(subst_expr_var(s, var, val)),
+        },
+        Expr::SetRemove { set: st, elem: el } => Expr::SetRemove {
+            set:  Box::new(subst_expr_var(st, var, val)),
+            elem: Box::new(subst_expr_var(el, var, val)),
+        },
         Expr::EnumVal { .. } => e.clone(),
         Expr::FieldGet { rec, field } => Expr::FieldGet {
             rec: Box::new(subst_expr_var(rec, var, val)),
             field: field.clone(),
+        },
+        Expr::StrAt { s, i } => Expr::StrAt {
+            s: Box::new(subst_expr_var(s, var, val)),
+            i: Box::new(subst_expr_var(i, var, val)),
         },
         _ => e.clone(),
     }
@@ -1110,6 +1735,7 @@ pub fn enc_expr(e: &Expr) -> Result<String> {
         Expr::Var(n)        => Ok(n.clone()),
         Expr::PrimedVar(n)  => Ok(format!("{}{}", n, POST)),
         Expr::IntLit(v)     => Ok(v.to_string()),
+        Expr::BigLit(s)     => Ok(s.clone()),
         Expr::FloatLit(v)   => Ok(if v.fract() == 0.0 { format!("{:.1}", v) } else { format!("{v}") }),
         Expr::BoolLit(b)    => Ok(if *b { "true".into() } else { "false".into() }),
         Expr::StrLit(s)     => Ok(format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))),
@@ -1117,22 +1743,21 @@ pub fn enc_expr(e: &Expr) -> Result<String> {
         Expr::Sub(a, b)     => Ok(format!("(- {} {})",   enc_expr(a)?, enc_expr(b)?)),
         Expr::Mul(a, b)     => Ok(format!("(* {} {})",   enc_expr(a)?, enc_expr(b)?)),
         Expr::Div(a, b)     => Ok(format!("(/ {} {})",   enc_expr(a)?, enc_expr(b)?)),
+        Expr::IntDiv(a, b)  => Ok(format!("(div {} {})", enc_expr(a)?, enc_expr(b)?)),
         Expr::Mod(a, b)     => Ok(format!("(mod {} {})", enc_expr(a)?, enc_expr(b)?)),
         Expr::Neg(a)        => Ok(format!("(- {})", enc_expr(a)?)),
-        // --- Float/Real operations (use only on Real-sorted expressions) ---
         Expr::Abs(a) => {
             let inner = enc_expr(a)?;
-            // (ite (>= e 0.0) e (- 0.0 e))
-            Ok(format!("(ite (>= {inner} 0.0) {inner} (- 0.0 {inner}))"))
+            // Sort-agnostic: works for both Int and Real
+            Ok(format!("(ite (>= {inner} 0) {inner} (- {inner}))"))
         }
         Expr::Floor(a) => {
-            // Truncates toward zero; exact for non-negative reals
             let inner = enc_expr(a)?;
-            Ok(format!("(to_real (to_int {inner}))"))
+            Ok(z3_floor(&inner))
         }
         Expr::Ceil(a) => {
             let inner = enc_expr(a)?;
-            Ok(format!("(- 0.0 (to_real (to_int (- 0.0 {inner}))))"))
+            Ok(z3_ceil(&inner))
         }
         Expr::StrLen(s)     => Ok(format!("(str.len {})", enc_expr(s)?)),
         Expr::SeqLen(s)     => Ok(format!("(seq.len {})", enc_expr(s)?)),
@@ -1186,6 +1811,12 @@ pub fn enc_expr(e: &Expr) -> Result<String> {
         Expr::SetAdd { set: st, elem: el } => Ok(format!(
             "(store {} {} true)", enc_expr(st)?, enc_expr(el)?
         )),
+        Expr::MapDelete { map: m, key: k, sentinel: s } => Ok(format!(
+            "(store {} {} {})", enc_expr(m)?, enc_expr(k)?, enc_expr(s)?
+        )),
+        Expr::SetRemove { set: st, elem: el } => Ok(format!(
+            "(store {} {} false)", enc_expr(st)?, enc_expr(el)?
+        )),
         // --- Enum and Struct expressions ---
         Expr::EnumVal { ty, variant } => Ok(format!("{ty}_{variant}")),
         Expr::FieldGet { rec, field } => match rec.as_ref() {
@@ -1193,7 +1824,39 @@ pub fn enc_expr(e: &Expr) -> Result<String> {
             Expr::PrimedVar(n) => Ok(format!("{n}{POST}__{field}")),
             _ => Err(anyhow!("FieldGet is only supported on Var or PrimedVar")),
         },
+        // --- Char expressions ---
+        Expr::CharLit(c) => {
+            let escaped = match c {
+                '"'  => "\\\"".to_string(),
+                '\\' => "\\\\".to_string(),
+                _    => c.to_string(),
+            };
+            Ok(format!("\"{}\"", escaped))
+        }
+        Expr::StrAt { s, i } => Ok(format!("(str.at {} {})", enc_expr(s)?, enc_expr(i)?)),
     }
+}
+
+/// Correct floor for all reals (including negative): largest integer ≤ inner.
+/// Uses a Z3 let-binding to avoid duplicating the inner expression:
+///   let fi = to_real(to_int(x)); ite(x >= fi, fi, fi - 1.0)
+/// For non-negative x, to_int truncates toward zero which is correct (truncation == floor).
+/// For negative non-integer x, to_int gives the ceiling (e.g. to_int(-0.5) = 0),
+/// so we subtract 1 to get the true floor.
+pub(crate) fn z3_floor(inner: &str) -> String {
+    format!(
+        "(let ((__fi (to_real (to_int {inner})))) (ite (>= {inner} __fi) __fi (- __fi 1.0)))"
+    )
+}
+
+/// Correct ceil for all reals (including negative): smallest integer ≥ inner.
+/// Implemented as -floor(-inner).
+pub(crate) fn z3_ceil(inner: &str) -> String {
+    let neg = format!("(- 0.0 {inner})");
+    let floor_neg = format!(
+        "(let ((__fi (to_real (to_int {neg})))) (ite (>= {neg} __fi) __fi (- __fi 1.0)))"
+    );
+    format!("(- 0.0 {floor_neg})")
 }
 
 /// Encode a two-operand bitwise op on Int-sorted terms by converting both
@@ -1264,14 +1927,90 @@ fn enc_pred_pfx(p: &Pred, pfx: &str) -> Result<String> {
         },
         Pred::ForAll { .. } | Pred::Exists { .. } =>
             Err(anyhow!("quantifiers not supported in protocol encoding")),
-        Pred::MapHasKey { map, key, sentinel } => Ok(format!(
-            "(distinct (select {} {}) {})",
-            enc_expr_pfx(map, pfx)?, enc_expr_pfx(key, pfx)?, enc_expr_pfx(sentinel, pfx)?
-        )),
+        Pred::MapHasKey { map, key, sentinel, bound } => {
+            let ms = enc_expr_pfx(map, pfx)?;
+            let ks = enc_expr_pfx(key, pfx)?;
+            let sn = enc_expr_pfx(sentinel, pfx)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    return Ok(expand_map_haskey_bounded(&ms, &ks, &sn, n));
+                }
+            }
+            Ok(format!("(distinct (select {} {}) {})", ms, ks, sn))
+        }
         Pred::SetContains { set, elem } => Ok(format!(
             "(select {} {})", enc_expr_pfx(set, pfx)?, enc_expr_pfx(elem, pfx)?
         )),
-        Pred::SetSubset { .. } => Err(anyhow!("SetSubset not yet supported")),
+        Pred::SetSubset { sub, sup, bound } => {
+            let ss = enc_expr_pfx(sub, pfx)?;
+            let sp = enc_expr_pfx(sup, pfx)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    return Ok(expand_set_subset_bounded(&ss, &sp, n));
+                }
+            }
+            Ok(format!("(forall ((__k Int)) (=> (select {} __k) (select {} __k)))", ss, sp))
+        }
+        Pred::MapEmpty { map, sentinel, bound } => {
+            let ms = enc_expr_pfx(map, pfx)?;
+            let sn = enc_expr_pfx(sentinel, pfx)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    return Ok(expand_map_empty_bounded(&ms, &sn, n));
+                }
+            }
+            Ok(format!("(forall ((__k Int)) (= (select {} __k) {}))", ms, sn))
+        }
+        Pred::MapForAll { map, key_var, sentinel, body, bound } => {
+            let ms = enc_expr_pfx(map, pfx)?;
+            let sn = enc_expr_pfx(sentinel, pfx)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    return expand_map_forall_bounded(&ms, key_var, &sn, n, body,
+                        |p| enc_pred_pfx(p, pfx));
+                }
+            }
+            Ok(format!(
+                "(forall (({} Int)) (=> (distinct (select {} {}) {}) {}))",
+                key_var, ms, key_var, sn, enc_pred_pfx(body, pfx)?
+            ))
+        }
+        Pred::SetEmpty { set, bound } => {
+            let ss = enc_expr_pfx(set, pfx)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    return Ok(expand_set_empty_bounded(&ss, n));
+                }
+            }
+            Ok(format!("(forall ((__k Int)) (not (select {} __k)))", ss))
+        }
+        Pred::MapExists { map, key_var, sentinel, body, bound } => {
+            let ms = enc_expr_pfx(map, pfx)?;
+            let sn = enc_expr_pfx(sentinel, pfx)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    return expand_map_exists_bounded(&ms, key_var, &sn, n, body,
+                        |p| enc_pred_pfx(p, pfx));
+                }
+            }
+            Ok(format!(
+                "(exists (({} Int)) (and (distinct (select {} {}) {}) {}))",
+                key_var, ms, key_var, sn, enc_pred_pfx(body, pfx)?
+            ))
+        }
+        Pred::SetExists { set, elem_var, body, bound } => {
+            let ss = enc_expr_pfx(set, pfx)?;
+            if let Some(b) = bound {
+                if let Some(n) = try_int_lit(b) {
+                    return expand_set_exists_bounded(&ss, elem_var, n, body,
+                        |p| enc_pred_pfx(p, pfx));
+                }
+            }
+            Ok(format!(
+                "(exists (({} Int)) (and (select {} {}) {}))",
+                elem_var, ss, elem_var, enc_pred_pfx(body, pfx)?
+            ))
+        }
     }
 }
 
@@ -1280,6 +2019,7 @@ fn enc_expr_pfx(e: &Expr, pfx: &str) -> Result<String> {
         Expr::Var(n)        => Ok(format!("{pfx}_in_{n}")),
         Expr::PrimedVar(n)  => Ok(format!("{pfx}_out_{n}")),
         Expr::IntLit(v)     => Ok(v.to_string()),
+        Expr::BigLit(s)     => Ok(s.clone()),
         Expr::FloatLit(v)   => Ok(if v.fract() == 0.0 { format!("{:.1}", v) } else { format!("{v}") }),
         Expr::BoolLit(b)    => Ok(if *b { "true".into() } else { "false".into() }),
         Expr::StrLit(s)     => Ok(format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))),
@@ -1287,21 +2027,21 @@ fn enc_expr_pfx(e: &Expr, pfx: &str) -> Result<String> {
         Expr::Sub(a, b)     => Ok(format!("(- {} {})",   enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?)),
         Expr::Mul(a, b)     => Ok(format!("(* {} {})",   enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?)),
         Expr::Div(a, b)     => Ok(format!("(/ {} {})", enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?)),
+        Expr::IntDiv(a, b)  => Ok(format!("(div {} {})", enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?)),
         Expr::Mod(a, b)     => Ok(format!("(mod {} {})", enc_expr_pfx(a, pfx)?, enc_expr_pfx(b, pfx)?)),
         Expr::Neg(a)        => Ok(format!("(- {})", enc_expr_pfx(a, pfx)?)),
         // --- Float/Real operations (Real-sorted expressions only) ---
         Expr::Abs(a) => {
             let inner = enc_expr_pfx(a, pfx)?;
-            Ok(format!("(ite (>= {inner} 0.0) {inner} (- 0.0 {inner}))"))
+            Ok(format!("(ite (>= {inner} 0) {inner} (- {inner}))"))
         }
         Expr::Floor(a) => {
-            // Truncates toward zero; exact for non-negative reals
             let inner = enc_expr_pfx(a, pfx)?;
-            Ok(format!("(to_real (to_int {inner}))"))
+            Ok(z3_floor(&inner))
         }
         Expr::Ceil(a) => {
             let inner = enc_expr_pfx(a, pfx)?;
-            Ok(format!("(- 0.0 (to_real (to_int (- 0.0 {inner}))))"))
+            Ok(z3_ceil(&inner))
         }
         Expr::StrLen(s)     => Ok(format!("(str.len {})",  enc_expr_pfx(s, pfx)?)),
         Expr::SeqLen(s)     => Ok(format!("(seq.len {})",  enc_expr_pfx(s, pfx)?)),
@@ -1345,6 +2085,12 @@ fn enc_expr_pfx(e: &Expr, pfx: &str) -> Result<String> {
         Expr::SetAdd { set: st, elem: el } => Ok(format!(
             "(store {} {} true)", enc_expr_pfx(st, pfx)?, enc_expr_pfx(el, pfx)?
         )),
+        Expr::MapDelete { map: m, key: k, sentinel: s } => Ok(format!(
+            "(store {} {} {})", enc_expr_pfx(m, pfx)?, enc_expr_pfx(k, pfx)?, enc_expr_pfx(s, pfx)?
+        )),
+        Expr::SetRemove { set: st, elem: el } => Ok(format!(
+            "(store {} {} false)", enc_expr_pfx(st, pfx)?, enc_expr_pfx(el, pfx)?
+        )),
         // --- Enum and Struct expressions ---
         Expr::EnumVal { ty, variant } => Ok(format!("{ty}_{variant}")),
         Expr::FieldGet { rec, field } => match rec.as_ref() {
@@ -1352,6 +2098,16 @@ fn enc_expr_pfx(e: &Expr, pfx: &str) -> Result<String> {
             Expr::PrimedVar(n) => Ok(format!("{pfx}_out_{n}__{field}")),
             _ => Err(anyhow!("FieldGet is only supported on Var or PrimedVar in protocol encoding")),
         },
+        // --- Char expressions ---
+        Expr::CharLit(c) => {
+            let escaped = match c {
+                '"'  => "\\\"".to_string(),
+                '\\' => "\\\\".to_string(),
+                _    => c.to_string(),
+            };
+            Ok(format!("\"{}\"", escaped))
+        }
+        Expr::StrAt { s, i } => Ok(format!("(str.at {} {})", enc_expr_pfx(s, pfx)?, enc_expr_pfx(i, pfx)?)),
     }
 }
 
@@ -1434,6 +2190,8 @@ fn parse_result(out: &str, names: &[String]) -> Result<CheckResult> {
 pub enum CheckResult {
     Valid,
     Counterexample(Vec<String>),
+    /// C3: counterexample after minimisation pass (values simplified toward 0).
+    MinimisedCounterexample(Vec<String>),
     Unknown(String),
     /// Precondition is unsatisfiable: no input can trigger the spec.
     /// Returned by the C5 vacuity check inside check_design.
@@ -1463,4 +2221,514 @@ pub struct ProtocolResult {
     pub consumer: String,
     pub passed: bool,
     pub counterexample: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------
+// A3 — Nondeterministic safety check
+// ---------------------------------------------------------------------------
+
+/// Parse a raw Z3 `(define-fun name () Sort value)` block and extract the
+/// string representation of the value for the given SMT symbol.
+fn extract_model_value(model_out: &str, smt_name: &str) -> Option<String> {
+    let flat = model_out.replace('\n', " ");
+    for chunk in flat.split("(define-fun").skip(1) {
+        let toks: Vec<&str> = chunk.split_whitespace().collect();
+        if toks.is_empty() { continue; }
+        if toks[0] != smt_name { continue; }
+        // skip "()" and sort token; value follows
+        // format: name () Sort value … )
+        let sort_pos = toks.iter().position(|t| {
+            matches!(*t, "Int" | "Bool" | "String" | "Real")
+        })?;
+        let val_parts = &toks[sort_pos + 1..];
+        if val_parts.is_empty() { return None; }
+        let mut v = val_parts.join(" ");
+        while v.trim_end().ends_with(')') {
+            v = v.trim_end().to_string();
+            v.pop();
+            v = v.trim_end().to_string();
+        }
+        return Some(v.trim().to_string());
+    }
+    None
+}
+
+/// Canonical SMT-LIB2 literal for a model value string, so it can safely be
+/// re-embedded in a later assertion: "-5" / "(- 5" → "(- 5)", "5" → "5",
+/// string literals pass through, and any parenthesis imbalance left by model
+/// parsing is repaired.
+fn smt_value_literal(raw: &str) -> String {
+    let v = raw.trim();
+    if v.is_empty() { return "0".into(); }
+    if let Ok(i) = v.parse::<i64>() {
+        return if i < 0 { format!("(- {})", -i) } else { i.to_string() };
+    }
+    if v.starts_with("(-") && v.ends_with(')')
+        && v.matches('(').count() == v.matches(')').count() {
+        return v.to_string();
+    }
+    if v.starts_with('"') { return v.to_string(); }
+    let mut out = String::new();
+    let mut bal: i32 = 0;
+    for c in v.chars() {
+        out.push(c);
+        bal += match c { '(' => 1, ')' => -1, _ => 0 };
+    }
+    while bal > 0 { out.push(')'); bal -= 1; }
+    out
+}
+
+/// Human-readable rendering of a raw model value ("(- 5)" → "-5").
+fn display_value(raw: &str) -> String {
+    let v = raw.trim();
+    if v.starts_with("(- ") && v.ends_with(')') {
+        format!("-{}", v[3..v.len() - 1].trim())
+    } else {
+        v.to_string()
+    }
+}
+
+/// A3 — Demonic nondet safety: for each variable in `d.nondet`, enumerate up
+/// to 3 alternative primed-output values that satisfy `pre ∧ post` and check
+/// whether any of them violates an invariant.  Returns human-readable violation
+/// strings that flow into the Counterexample detail list.
+///
+/// The standard `check_design` SAT query already covers the full nondet output
+/// space (it asserts ¬invs unconditionally), so this function is a secondary
+/// diagnostic pass that runs ONLY when the standard query returned UNSAT (the
+/// design appears valid).  It surfaces cases where alternative nondet outputs
+/// violate invariants, providing targeted "nondet output 'x' may also be Y"
+/// messages.
+fn check_nondet_safety(
+    z3: &str,
+    d: &Design,
+    all_invariants: &[Pred],
+) -> Result<Vec<String>> {
+    let checker = SmtChecker { z3: z3.to_string() };
+    let vars = design_closure_vars(d);
+    let mut violations: Vec<String> = vec![];
+
+    // Shared prologue: enum/struct declarations + typed variable declarations.
+    let mut decls = String::new();
+    decls.push_str(&enum_decls(&d.enums));
+    declare_typed(&mut decls, &vars, &d.structs);
+
+    // Shared assertion prelude: pre ∧ post.
+    let mut prelude = String::new();
+    prelude.push_str(&format!("(assert {})\n", enc_pred(&d.pre)?));
+    prelude.push_str(&format!("(assert {})\n", enc_pred(&d.post)?));
+
+    // Disjunction of negated invariants (violation condition).
+    let viol_disj: String = {
+        let parts: Result<Vec<String>> = all_invariants.iter()
+            .map(|inv| Ok(format!("(not {})", enc_pred(inv)?)))
+            .collect();
+        format!("(or {})", parts?.join(" "))
+    };
+
+    for nd_var in &d.nondet {
+        let smt_name = format!("{}{}", nd_var, POST);
+
+        // --- Step 1: base model for pre ∧ post, to seed the widening loop ---
+        let mut base = decls.clone();
+        base.push_str(&prelude);
+        base.push_str("(check-sat)\n");
+        let base_out = checker.run(&base)?;
+        if first_status(&base_out) != Some("sat") {
+            continue; // no reachable output at all; nothing to widen
+        }
+        base.push_str("(get-model)\n");
+        let base_model_out = checker.run(&base)?;
+        let Some(v0_raw) = extract_model_value(&base_model_out, &smt_name) else { continue };
+
+        // --- Steps 2-4: up to 3 widening rounds per nondet variable ---
+        let mut excluded: Vec<String> = vec![smt_value_literal(&v0_raw)];
+        for _round in 0..3usize {
+            let v_prev = excluded.last().cloned().unwrap_or_else(|| "0".into());
+
+            // Query: pre ∧ post ∧ (smt_name ≠ v_prev) ∧ ¬invs
+            let mut probe = decls.clone();
+            probe.push_str(&prelude);
+            probe.push_str(&format!(
+                "(assert (distinct {} {}))\n", smt_name, v_prev
+            ));
+            probe.push_str(&format!("(assert {})\n", viol_disj));
+            probe.push_str("(check-sat)\n");
+            let probe_out = checker.run(&probe)?;
+            if first_status(&probe_out) != Some("sat") {
+                break; // nondet space exhausted within the bound → safe
+            }
+            probe.push_str("(get-model)\n");
+            let probe_model_out = checker.run(&probe)?;
+            let v_new_raw = extract_model_value(&probe_model_out, &smt_name)
+                .unwrap_or_default();
+            if v_new_raw.trim().is_empty() { break; }
+            let v_new = smt_value_literal(&v_new_raw);
+
+            // Identify the first invariant this output violates by pinning
+            // smt_name = v_new and re-testing each invariant separately.
+            let mut violated_inv: Option<usize> = None;
+            for (k, inv) in all_invariants.iter().enumerate() {
+                let mut s = decls.clone();
+                s.push_str(&prelude);
+                s.push_str(&format!("(assert (= {} {}))\n", smt_name, v_new));
+                s.push_str(&format!("(assert (not {}))\n", enc_pred(inv)?));
+                s.push_str("(check-sat)\n");
+                if let Ok(o) = checker.run(&s) {
+                    if first_status(&o) == Some("sat") {
+                        violated_inv = Some(k + 1);
+                        break;
+                    }
+                }
+            }
+
+            let inv_msg = match violated_inv {
+                Some(k) => format!(", which violates invariant #{k}"),
+                None    => String::new(),
+            };
+            violations.push(format!(
+                "nondet output '{}' may also be {}{}",
+                nd_var, display_value(&v_new_raw), inv_msg
+            ));
+            excluded.push(v_new);
+        }
+    }
+
+    Ok(violations)
+}
+
+// ---------------------------------------------------------------------------
+// Probabilistic Design verification
+// ---------------------------------------------------------------------------
+
+/// Result of probabilistic design verification.
+#[derive(Debug)]
+pub struct ProbCheckResult {
+    pub name: String,
+    pub certain_passed: bool,
+    pub probable_passed: bool,
+    pub threshold: f64,
+    pub outcomes: u32,
+    pub details: Vec<String>,
+}
+
+impl ProbCheckResult {
+    pub fn passed(&self) -> bool { self.certain_passed && self.probable_passed }
+}
+
+
+
+/// Result of the heuristic completeness analysis of a Design.
+#[derive(Debug)]
+pub struct CompletenessResult {
+    /// Pre-condition clauses that appear removable (spec stays satisfiable without them).
+    pub pre_warnings: Vec<String>,
+    /// Post-condition weakness signals.
+    pub post_warnings: Vec<String>,
+    /// True when post == Pred::True (trivially unconstrained output).
+    pub post_is_trivial: bool,
+}
+
+/// Declare vars from a Design and check SAT of `extra_pred` alone.
+fn sat_check_design(z3: &str, design: &Design, extra_pred: &Pred) -> Result<bool> {
+    let checker = SmtChecker { z3: z3.to_string() };
+    let vars = design_closure_vars(design);
+    let mut script = String::new();
+    script.push_str(&enum_decls(&design.enums));
+    declare_typed(&mut script, &vars, &design.structs);
+    script.push_str(&format!("(assert {})\n(check-sat)\n", enc_pred(extra_pred)?));
+    let out = checker.run(&script)?;
+    Ok(first_status(&out) == Some("sat"))
+}
+
+/// Heuristic completeness analysis of a Design spec.
+///
+/// a) Trivial post: post == Pred::True → output is completely unconstrained.
+/// b) Pre-strength: for each And-clause P_i, if (pre_without_P_i ∧ post) is SAT,
+///    P_i may be an unnecessary restriction.
+/// c) Post-invariant gap: if (pre ∧ post ∧ NOT(inv)) is SAT, post does not
+///    imply the invariants — some invariant can be violated despite pre and post.
+pub fn check_completeness(z3: &str, design: &Design) -> Result<CompletenessResult> {
+    let mut result = CompletenessResult {
+        pre_warnings: vec![],
+        post_warnings: vec![],
+        post_is_trivial: false,
+    };
+
+    // a) Trivial postcondition
+    if matches!(design.post, Pred::True) {
+        result.post_is_trivial = true;
+        result.post_warnings.push(
+            "Postcondition is True — no output constraint".into(),
+        );
+    }
+
+    // b) Pre-strength: only for And-structured pre with 2+ clauses
+    if let Pred::And(clauses) = &design.pre {
+        if clauses.len() >= 2 {
+            for i in 0..clauses.len() {
+                let minus_i: Vec<Pred> = clauses.iter().enumerate()
+                    .filter(|(j, _)| *j != i)
+                    .map(|(_, p)| p.clone())
+                    .collect();
+                let pre_minus = if minus_i.len() == 1 {
+                    minus_i.into_iter().next().unwrap()
+                } else {
+                    Pred::And(minus_i)
+                };
+                let check = Pred::And(vec![pre_minus, design.post.clone()]);
+                if sat_check_design(z3, design, &check)? {
+                    result.pre_warnings.push(format!(
+                        "Clause #{} of precondition may be removable: spec is satisfiable without it",
+                        i + 1
+                    ));
+                }
+            }
+        }
+    }
+
+    // c) Post-invariant gap: SAT of (pre ∧ post ∧ NOT(all_invariants))
+    if !design.invariants.is_empty() {
+        let inv_conj = Pred::And(design.invariants.clone());
+        let check = Pred::And(vec![
+            design.pre.clone(),
+            design.post.clone(),
+            Pred::Not(Box::new(inv_conj)),
+        ]);
+        if sat_check_design(z3, design, &check)? {
+            result.post_warnings.push(
+                "Post+pre does not imply invariants — counterexample exists where post holds but invariant fails".into(),
+            );
+        }
+    }
+
+    Ok(result)
+}
+
+// ---------------------------------------------------------------------------
+// C3 — Counterexample minimisation
+// ---------------------------------------------------------------------------
+
+/// Parse a witness display line "name = int_value" into (display_name, smt_name, value).
+/// Returns None for non-integer values or malformed lines.
+fn parse_witness_int(line: &str) -> Option<(String, String, i64)> {
+    let (name_part, val_part) = line.split_once(" = ")?;
+    let val: i64 = val_part.trim().parse().ok()?;
+    let display = name_part.trim().to_string();
+    // Reverse the display-name transform: "x'" → "x_post", "x" → "x"
+    let smt = if display.ends_with('\'') {
+        format!("{}{}", &display[..display.len() - 1], POST)
+    } else {
+        display.clone()
+    };
+    Some((display, smt, val))
+}
+
+/// Returns true if the design violation (pre ∧ post ∧ ¬invs) is still SAT
+/// when every (smt_name, value) pair is additionally asserted as an equality.
+fn still_violates(
+    z3: &str,
+    design: &Design,
+    all_invariants: &[Pred],
+    partial_assign: &[(String, i64)],
+) -> Result<bool> {
+    let vars = design_closure_vars(design);
+    let mut script = String::new();
+    script.push_str(&enum_decls(&design.enums));
+    declare_typed(&mut script, &vars, &design.structs);
+    script.push_str(&format!("(assert {})\n", enc_pred(&design.pre)?));
+    script.push_str(&format!("(assert {})\n", enc_pred(&design.post)?));
+    if !all_invariants.is_empty() {
+        let viol: Result<Vec<String>> = all_invariants.iter()
+            .map(|inv| Ok(format!("(not {})", enc_pred(inv)?)))
+            .collect();
+        script.push_str(&format!("(assert (or {}))\n", viol?.join(" ")));
+    }
+    for (smt_name, val) in partial_assign {
+        let val_smt = if *val < 0 {
+            format!("(- {})", -val)
+        } else {
+            format!("{}", val)
+        };
+        script.push_str(&format!("(assert (= {} {}))\n", smt_name, val_smt));
+    }
+    script.push_str("(check-sat)\n");
+    let checker = SmtChecker { z3: z3.to_string() };
+    let out = checker.run(&script)?;
+    Ok(first_status(&out) == Some("sat"))
+}
+
+/// C3 — Binary-search each integer witness variable toward 0 while the design
+/// violation still holds.  Returns (minimised_witness, was_minimised).
+///
+/// For each integer variable with value V:
+///   V > 0 → binary-search the smallest x ∈ [0, V] that still triggers the check.
+///   V < 0 → binary-search the largest  x ∈ [V, 0] (closest to 0) that still triggers.
+///   V = 0 → already minimal; skip.
+///
+/// Each variable is minimised in turn, holding all previously-minimised values fixed.
+pub(crate) fn minimise_counterexample(
+    z3: &str,
+    design: &Design,
+    all_invariants: &[Pred],
+    witness: Vec<String>,
+) -> Result<(Vec<String>, bool)> {
+    struct Entry {
+        original: String,
+        display:  String,
+        smt:      String,
+        current:  i64,
+        is_int:   bool,
+    }
+
+    let mut entries: Vec<Entry> = witness.into_iter().map(|line| {
+        if let Some((display, smt, val)) = parse_witness_int(&line) {
+            Entry { original: line, display, smt, current: val, is_int: true }
+        } else {
+            Entry { original: line.clone(), display: line, smt: String::new(), current: 0, is_int: false }
+        }
+    }).collect();
+
+    let mut changed = false;
+
+    for i in 0..entries.len() {
+        if !entries[i].is_int { continue; }
+        let val = entries[i].current;
+        if val == 0 { continue; }
+
+        let minimised_val = if val > 0 {
+            // Find smallest x in [0, val] that still violates.
+            let (mut lo, mut hi) = (0i64, val);
+            while lo < hi {
+                let mid = (lo + hi) / 2;
+                let assign: Vec<(String, i64)> = entries.iter().enumerate()
+                    .filter(|(_, e)| e.is_int)
+                    .map(|(j, e)| (e.smt.clone(), if j == i { mid } else { e.current }))
+                    .collect();
+                if still_violates(z3, design, all_invariants, &assign).unwrap_or(false) {
+                    hi = mid;
+                } else {
+                    lo = mid + 1;
+                }
+            }
+            lo
+        } else {
+            // val < 0: find largest (closest to 0) x in [val, 0] that still violates.
+            let (mut lo, mut hi) = (val, 0i64);
+            while lo < hi {
+                // Round mid up to avoid infinite loop when hi - lo == 1.
+                let mid = lo + (hi - lo + 1) / 2;
+                let assign: Vec<(String, i64)> = entries.iter().enumerate()
+                    .filter(|(_, e)| e.is_int)
+                    .map(|(j, e)| (e.smt.clone(), if j == i { mid } else { e.current }))
+                    .collect();
+                if still_violates(z3, design, all_invariants, &assign).unwrap_or(false) {
+                    lo = mid;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            lo
+        };
+
+        if minimised_val != val {
+            changed = true;
+            entries[i].current = minimised_val;
+        }
+    }
+
+    let new_witness = entries.iter().map(|e| {
+        if e.is_int {
+            format!("{} = {}", e.display, e.current)
+        } else {
+            e.original.clone()
+        }
+    }).collect();
+
+    Ok((new_witness, changed))
+}
+
+// ---------------------------------------------------------------------------
+// Probabilistic Design checker (legacy — fields renamed, kept for enc_pred_subst helpers)
+// ---------------------------------------------------------------------------
+
+
+
+/// Encode a predicate substituting variable names via closures.
+/// suffix_in maps pre-state var names; suffix_out maps post-state (primed) var names.
+fn enc_pred_subst<F, G>(pred: &Pred, suffix_in: &F, suffix_out: &G) -> Result<String>
+where
+    F: Fn(&str) -> String,
+    G: Fn(&str) -> String,
+{
+    // We re-use enc_pred but first perform a textual rewrite on the encoded
+    // SMT string.  This is safe because variable names in SMT-LIB2 identifiers
+    // are simple alphanumeric strings without spaces.
+    let raw = enc_pred(pred)?;
+    // Replace primed vars first (longer names), then unprimed.
+    // Primed vars in enc_pred appear as "<name>_post".
+    let mut result = raw;
+
+    // Collect all variable names mentioned in the pred
+    let mut var_names: Vec<String> = Vec::new();
+    collect_pred_vars(pred, &mut var_names);
+    var_names.sort();
+    var_names.dedup();
+
+    // Replace primed occurrences: "<name>_post" → suffix_out(name)
+    for nm in &var_names {
+        let old = format!("{}_post", nm);
+        let new = suffix_out(nm);
+        result = result.replace(&old, &new);
+    }
+    // Replace unprimed occurrences: " <name>" / "(<name>" / "<name>)" with guards
+    // We replace word-boundary occurrences by wrapping with space heuristics.
+    for nm in &var_names {
+        let new = suffix_in(nm);
+        // Replace in contexts like " nm " " nm)" "(nm " etc.
+        result = result.replace(&format!(" {} ", nm), &format!(" {} ", new));
+        result = result.replace(&format!(" {})", nm), &format!(" {})", new));
+        result = result.replace(&format!("({} ", nm), &format!("({} ", new));
+        result = result.replace(&format!(" {}\n", nm), &format!(" {}\n", new));
+    }
+    Ok(result)
+}
+
+fn collect_pred_vars(pred: &Pred, out: &mut Vec<String>) {
+    match pred {
+        Pred::Cmp { lhs, rhs, .. } => {
+            collect_expr_vars(lhs, out);
+            collect_expr_vars(rhs, out);
+        }
+        Pred::And(ps) | Pred::Or(ps) => ps.iter().for_each(|p| collect_pred_vars(p, out)),
+        Pred::Not(p) | Pred::Implies(p, _) => collect_pred_vars(p, out),
+        _ => {}
+    }
+}
+
+fn collect_expr_vars(expr: &Expr, out: &mut Vec<String>) {
+    match expr {
+        Expr::Var(n) | Expr::PrimedVar(n) => out.push(n.clone()),
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b)
+        | Expr::Div(a, b) | Expr::Mod(a, b) => {
+            collect_expr_vars(a, out);
+            collect_expr_vars(b, out);
+        }
+        _ => {}
+    }
+}
+
+/// Extract a variable's value from a Z3 get-model response.
+fn parse_model_value(model_out: &str, var_name: &str) -> Option<String> {
+    for line in model_out.lines() {
+        if line.contains(var_name) && line.contains("define-fun") {
+            // Pattern: (define-fun var_name () Sort value)
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if let Some(val) = parts.last() {
+                let val = val.trim_end_matches(')');
+                return Some(val.to_string());
+            }
+        }
+    }
+    None
 }

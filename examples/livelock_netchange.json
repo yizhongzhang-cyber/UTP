@@ -1,0 +1,32 @@
+{
+  "name": "livelock_netchange",
+  "states": ["idle", "running"],
+  "initial": "idle",
+  "transitions": [
+    {
+      "label": "increment",
+      "from": "idle",
+      "to": "running",
+      "guard": "True",
+      "update": [
+        {"Cmp": {"lhs": {"PrimedVar": "counter"}, "op": "Eq",
+                 "rhs": {"Add": [{"Var": "counter"}, {"IntLit": 1}]}}}
+      ]
+    },
+    {
+      "label": "decrement",
+      "from": "running",
+      "to": "idle",
+      "guard": "True",
+      "update": [
+        {"Cmp": {"lhs": {"PrimedVar": "counter"}, "op": "Eq",
+                 "rhs": {"Sub": [{"Var": "counter"}, {"IntLit": 1}]}}}
+      ]
+    }
+  ],
+  "forbidden": [],
+  "reachable": ["running"],
+  "vars": [{"name": "counter", "ty": "Int"}],
+  "invariants": [],
+  "ltl": []
+}
