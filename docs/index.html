@@ -312,6 +312,7 @@ body.lang-zh .flex-zh{display:flex}
   <div class="nav-inner">
     <a class="nav-logo" href="#"><span class="nav-logo-dot"></span>UTP Verify</a>
     <div class="nav-links">
+      <a href="#install"><span data-en>Install</span><span data-zh>安装</span></a>
       <a href="#features"><span data-en>Features</span><span data-zh>功能</span></a>
       <a href="#quickstart"><span data-en>Quick Start</span><span data-zh>快速上手</span></a>
       <a href="#verify-types"><span data-en>Commands</span><span data-zh>命令</span></a>
@@ -338,8 +339,8 @@ body.lang-zh .flex-zh{display:flex}
       <span data-zh><em>机器核查</em> AI 生成代码的正确性</span>
     </h1>
     <p class="hero-sub">
-      <span data-en>UTP Verify turns plain-English requirements into formal UTP Design specs, discharges refinement obligations with Z3, and cross-checks every proof with Lean 4. Tests sample — this tool proves.</span>
-      <span data-zh>UTP Verify 将自然语言需求转化为 UTP Design 规格，由 Z3 自动放电精化义务，再由 Lean 4 交叉核查。测试是抽样——这个工具是证明。</span>
+      <span data-en>UTP Verify is a formal verification tool for AI-generated code. You vibe-code in seconds — but how do you know it actually does what you said? UTP Verify turns your plain-English requirement into a UTP Design spec, discharges every refinement obligation with Z3, and cross-checks with Lean 4. <strong>Tests sample — this tool proves.</strong></span>
+      <span data-zh>UTP Verify 是一个面向 AI 生成代码的自动化形式化验证工具。你用 Vibe-Coding 几秒钟生成了代码——但你怎么知道它真的做了你说的事？UTP Verify 将自然语言需求转化为 UTP Design 规格，由 Z3 自动放电精化义务，再由 Lean 4 交叉核查。<strong>测试是抽样——这个工具是证明。</strong></span>
     </p>
     <div class="hero-actions flex-en">
       <a class="btn-primary" href="#quickstart">Get started</a>
@@ -385,6 +386,222 @@ python synth.py repair <span class="str">--file</span> bad.py \
     <div class="stat"><div class="stat-num">0</div><div class="stat-label"><span data-en>sorry in proofs</span><span data-zh>证明中 sorry</span></div></div>
   </div>
 </div>
+
+
+
+
+<!-- INSTALL -->
+<section id="install" style="background:var(--bg2);max-width:100%;padding-block:4rem">
+<div style="max-width:1100px;margin:0 auto">
+  <div class="section-eyebrow">Install</div>
+  <h2 class="section-title"><span data-en>Get started in one command</span><span data-zh>一条命令完成安装</span></h2>
+  <p class="section-sub"><span data-en>Prerequisites: Git, Python 3.10+. Everything else (Rust, Z3) is downloaded automatically by the setup script.</span><span data-zh>前置条件：Git、Python 3.10+。其余依赖（Rust、Z3）由安装脚本自动下载。</span></p>
+
+  <div style="border:1px solid var(--rule);border-radius:8px;overflow:hidden;margin-bottom:2rem">
+    <div class="qs-tabs" id="installTabs">
+      <button class="qs-tab active" data-instab="windows">Windows</button>
+      <button class="qs-tab" data-instab="unix">Linux / macOS</button>
+    </div>
+
+    <div class="qs-pane active" id="instab-windows">
+      <div class="qs-block">
+        <pre><span class="cm2"># Step 1 — Clone</span>
+git clone https://github.com/utp-verify/utp-verify
+cd utp-verify
+
+<span class="cm2"># Step 2 — One-click setup (Rust + Z3 + build + smoke test)</span>
+.\setup.ps1
+
+<span class="cm2"># Step 3 — Configure your LLM</span>
+<span class="cm2"># Edit .utp-config.json (created automatically by setup.ps1)</span>
+{
+  <span class="str">"llm"</span>: {
+    <span class="str">"api_base"</span>: <span class="str">"https://api.openai.com/v1/chat/completions"</span>,
+    <span class="str">"api_key"</span>:  <span class="str">"sk-..."</span>,
+    <span class="str">"model"</span>:    <span class="str">"gpt-4o"</span>
+  }
+}
+
+<span class="cm2"># Step 4 — Verify your first function</span>
+python run.py --file examples\banking.py <span class="str">\</span>
+  --func transfer --req <span class="str">"balances stay non-negative"</span></pre>
+        <div class="qs-desc"><span data-en><code>setup.ps1</code> installs Rust (via rustup), downloads Z3 5.5.0, builds the Rust binary with <code>cargo build --release</code>, installs <code>requests</code>, creates <code>.utp-config.json</code> from the example template, and runs a smoke test.</span><span data-zh><code>setup.ps1</code> 安装 Rust（via rustup）、下载 Z3 5.5.0、执行 <code>cargo build --release</code>、安装 <code>requests</code>、从模板创建 <code>.utp-config.json</code>，并运行 smoke test。</span></div>
+      </div>
+    </div>
+
+    <div class="qs-pane" id="instab-unix">
+      <div class="qs-block">
+        <pre><span class="cm2"># Step 1 — Clone</span>
+git clone https://github.com/utp-verify/utp-verify
+cd utp-verify
+
+<span class="cm2"># Step 2 — One-click setup</span>
+bash setup.sh
+
+<span class="cm2"># Step 3 — Configure your LLM</span>
+<span class="cm2"># .utp-config.json is created automatically — edit it:</span>
+{
+  <span class="str">"llm"</span>: {
+    <span class="str">"api_base"</span>: <span class="str">"https://api.openai.com/v1/chat/completions"</span>,
+    <span class="str">"api_key"</span>:  <span class="str">"sk-..."</span>,
+    <span class="str">"model"</span>:    <span class="str">"gpt-4o"</span>
+  }
+}
+
+<span class="cm2"># Step 4 — Verify your first function</span>
+python run.py --file examples/banking.py \
+  --func transfer --req <span class="str">"balances stay non-negative"</span></pre>
+        <div class="qs-desc"><span data-en><code>setup.sh</code> supports Linux x86_64, macOS x64 and macOS arm64 (Apple Silicon). Z3 is downloaded for your platform automatically.</span><span data-zh><code>setup.sh</code> 支持 Linux x86_64、macOS x64 和 macOS arm64（Apple Silicon），Z3 按平台自动下载。</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LLM compat table -->
+  <h3 style="font-family:'Inter',sans-serif;font-size:.87rem;font-weight:700;color:var(--accent);letter-spacing:.07em;text-transform:uppercase;margin-bottom:.8rem">
+    <span data-en>Compatible LLM providers</span><span data-zh>兼容的 LLM 服务商</span>
+  </h3>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.7rem">
+    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
+      <div style="font-weight:600;margin-bottom:.2rem">OpenAI</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">api.openai.com</div>
+    </div>
+    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
+      <div style="font-weight:600;margin-bottom:.2rem">Anthropic (Claude)</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">via proxy / relay</div>
+    </div>
+    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
+      <div style="font-weight:600;margin-bottom:.2rem">DeepSeek</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">api.deepseek.com</div>
+    </div>
+    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
+      <div style="font-weight:600;margin-bottom:.2rem">Qwen / 通义</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">dashscope.aliyuncs.com</div>
+    </div>
+    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
+      <div style="font-weight:600;margin-bottom:.2rem">Ollama (local)</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">localhost:11434</div>
+    </div>
+    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
+      <div style="font-weight:600;margin-bottom:.2rem"><span data-en>Any OpenAI-compatible</span><span data-zh>任意 OpenAI 兼容接口</span></div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">set api_base</div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- LANGUAGES -->
+<section id="languages" style="padding-block:2.5rem 2rem;border-bottom:1px solid var(--rule)">
+<div style="max-width:1100px;margin:0 auto">
+  <p style="font-family:'Inter',sans-serif;font-size:.78rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--fg2);margin-bottom:1.2rem;text-align:center">
+    <span data-en>Supports 10+ languages</span><span data-zh>支持 10+ 种语言</span>
+  </p>
+  <div style="display:flex;flex-wrap:wrap;gap:1rem;justify-content:center;align-items:center">
+
+    <!-- Python -->
+    <div style="display:flex;align-items:center;gap:.5rem;padding:.5rem .9rem;background:var(--bg2);border:1px solid var(--rule);border-radius:6px;font-size:.85rem;font-weight:600;font-family:'Inter',sans-serif">
+      <svg width="20" height="20" viewBox="0 0 256 255" xmlns="http://www.w3.org/2000/svg"><path d="M126.9 0C62.6 0 66.4 27.4 66.4 27.4l.1 28.4h61.6v8.5H43.9S0 59.3 0 124.1c0 64.9 35.9 62.6 35.9 62.6h21.4v-30.1s-1.2-35.9 35.3-35.9h60.9s34.1.5 34.1-33V34.1S193.3 0 126.9 0zm-33.8 19.6c6.1 0 11 4.9 11 11s-4.9 11-11 11-11-4.9-11-11 4.9-11 11-11z" fill="#3776AB"/><path d="M129.1 254.6c64.4 0 60.5-27.4 60.5-27.4l-.1-28.4h-61.6v-8.5h84.3s44 5 44-59.8c0-64.9-35.9-62.6-35.9-62.6h-21.4v30.1s1.2 35.9-35.3 35.9h-60.9s-34.1-.5-34.1 33v55.7s-5.2 32 60.5 32zm33.8-19.6c-6.1 0-11-4.9-11-11s4.9-11 11-11 11 4.9 11 11-4.9 11-11 11z" fill="#FFD43B"/></svg>
+      Python
+    </div>
+
+    <!-- TypeScript -->
+    <div style="display:flex;align-items:center;gap:.5rem;padding:.5rem .9rem;background:var(--bg2);border:1px solid var(--rule);border-radius:6px;font-size:.85rem;font-weight:600;font-family:'Inter',sans-serif">
+      <svg width="20" height="20" viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg"><rect width="400" height="400" rx="50" fill="#3178C6"/><path d="M87 220h44v-16H87v16zm0 32h44v-16H87v16zm0 32h29v-16H87v16zm56-128v176h16V156h-16zm32 0v176h16V156h-16zm32 128c0 26.5 21.5 48 48 48s48-21.5 48-48V200h-16v84c0 17.7-14.3 32-32 32s-32-14.3-32-32v-84h-16v84z" fill="#fff"/></svg>
+      TypeScript
+    </div>
+
+    <!-- JavaScript -->
+    <div style="display:flex;align-items:center;gap:.5rem;padding:.5rem .9rem;background:var(--bg2);border:1px solid var(--rule);border-radius:6px;font-size:.85rem;font-weight:600;font-family:'Inter',sans-serif">
+      <svg width="20" height="20" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg"><rect width="256" height="256" rx="20" fill="#F7DF1E"/><path d="M67 213l20-12c4 7 7 12 15 12 7 0 12-3 12-14v-76h25v77c0 24-14 35-34 35-18 0-29-10-35-22zm76-5l20-12c5 8 12 15 23 15 10 0 16-5 16-12 0-8-6-11-17-16l-6-3c-17-7-28-16-28-35 0-17 13-31 34-31 15 0 25 5 33 19l-19 12c-4-7-8-10-14-10-7 0-11 4-11 10 0 7 4 10 14 14l6 3c20 8 31 17 31 37 0 21-16 33-39 33-21 0-36-10-43-24z"/></svg>
+      JavaScript
+    </div>
+
+    <!-- Go -->
+    <div style="display:flex;align-items:center;gap:.5rem;padding:.5rem .9rem;background:var(--bg2);border:1px solid var(--rule);border-radius:6px;font-size:.85rem;font-weight:600;font-family:'Inter',sans-serif">
+      <svg width="20" height="20" viewBox="0 0 207 78" xmlns="http://www.w3.org/2000/svg"><path d="M16.2 24.1c-.4 0-.5-.2-.3-.5l2.1-2.7c.2-.3.7-.5 1.1-.5h35.7c.4 0 .5.3.3.6l-1.7 2.6c-.2.3-.7.6-1 .6l-36.2-.1zM1 32.8c-.4 0-.5-.2-.3-.5l2.1-2.7c.2-.3.7-.5 1.1-.5h45.6c.4 0 .6.3.5.6l-.8 2.4c-.1.4-.5.6-.9.6L1 32.8zm24.3 8.7c-.4 0-.5-.3-.3-.6l1.4-2.5c.2-.3.6-.6 1-.6h20c.4 0 .6.3.6.7l-.2 2.4c0 .4-.4.7-.7.7l-21.8-.1z" fill="#00ACD7"/><path d="M153.1 19.5c-6.3 1.6-10.6 2.8-16.8 4.4-1.5.4-1.6.5-2.9-1-1.5-1.7-2.6-2.8-4.7-3.8-6.3-3.1-12.4-2.2-18.1 1.5-6.8 4.4-10.3 10.9-10.2 19 .1 8 5.6 14.6 13.5 15.7 6.8.9 12.5-1.5 17-6.6.9-1.1 1.7-2.3 2.7-3.7h-19.3c-2.1 0-2.6-1.3-1.9-3 1.3-3.1 3.7-8.3 5.1-10.9.3-.6 1-1.6 2.5-1.6h36.4c-.2 2.7-.2 5.4-.6 8.1-1.1 7.2-3.8 13.8-8.2 19.6-7.2 9.5-16.6 15.4-28.5 17-9.8 1.3-18.9-.6-26.9-6.6-7.4-5.6-11.6-13-12.7-22.2-1.3-10.9 1.9-20.7 8.5-29.3C94.1 8.5 102.3 3.5 112.6 1.3c8.3-1.8 16.3-.8 23.6 3.8 4.8 3 8.3 7.1 10.6 12.4.6.9.2 1.4-1 1.7l-2.7.3z" fill="#00ACD7"/><path d="M186.2 64.8c-9.1-.2-17.4-2.8-24.4-8.8-5.9-5.1-9.6-11.6-10.8-19.3-1.8-11.3 1.3-21.3 8.1-30.1 7.3-9.6 16.1-14.6 28-16.7 10.2-1.8 19.8-.8 28.5 5.1 7.9 5.4 12.8 12.7 14.1 22.3 1.7 13.5-2.2 24.5-11.5 33.9-6.6 6.7-14.7 10.9-24 12.8-2.7.5-5.4.6-8 .8zm23.8-40.4c-.1-1.3-.1-2.3-.3-3.3-1.8-9.9-10.9-15.5-20.4-13.3-9.3 2.1-15.3 8-17.5 17.4-1.8 7.8 2 15.7 9.2 18.9 5.5 2.4 11 2.1 16.3-.6 7.9-4.1 12.2-10.5 12.7-19.1z" fill="#00ACD7"/></svg>
+      Go
+    </div>
+
+    <!-- Java -->
+    <div style="display:flex;align-items:center;gap:.5rem;padding:.5rem .9rem;background:var(--bg2);border:1px solid var(--rule);border-radius:6px;font-size:.85rem;font-weight:600;font-family:'Inter',sans-serif">
+      <svg width="20" height="20" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><path d="M18.1 33.9s-2.5 1.4.3 1.9c2.9.5 4.3.4 7.5-.4 0 0 .8.5 2 1-7.1 3.1-16.1-.2-9.8-2.5zM17.2 29s-2.8 2.1.1 2.5c2.3.3 5.2.3 7.9-.3 0 0 .6.6 1.5.9-7 2.1-14.8.2-9.5-3.1z" fill="#E76F00"/><path d="M25.3 19.3c1.8 2-1.5 3.9-1.5 3.9s4.4-2.3 2.4-5.1c-1.9-2.7-3.4-4-4.5-5.4 0 0 2.5 2.5 3.6 6.6z" fill="#E76F00"/><path d="M31.5 36.6s1.8 1.5-2 2.7c-7.2 2.2-30 2.8-36.3.1-2.3-1 2-2.4 3.4-2.7 1.4-.3 2.2-.2 2.2-.2-2.5-1.8-16.4 3.5-7 5 25.5 4.1 46.5-1.8 39.7-4.9z" fill="#E76F00"/><path d="M19.2 24s-10.9 2.6-3.9 3.5c3 .4 8.9.3 14.4-.2 4.5-.4 9-1.3 9-1.3s-1.6.7-2.7 1.4c-10.9 2.9-32 1.6-25.9-1.3 5.2-2.5 9.1-2.1 9.1-2.1zM30.3 31.7c11.1-5.8 6-11.3 2.4-10.6-.9.2-1.3.4-1.3.4s.3-.5.9-.7c7-2.5 12.4 7.3-2.3 11.1 0 .1.2-.1.3-.2z" fill="#E76F00"/><path d="M27.3 2s6.3 6.3-5.9 16c-9.8 7.7-2.2 12.1 0 17.1-5.7-5.1-9.8-9.6-7-13.8C18.3 15.4 29.9 12.5 27.3 2z" fill="#E76F00"/></svg>
+      Java
+    </div>
+
+    <!-- C# -->
+    <div style="display:flex;align-items:center;gap:.5rem;padding:.5rem .9rem;background:var(--bg2);border:1px solid var(--rule);border-radius:6px;font-size:.85rem;font-weight:600;font-family:'Inter',sans-serif">
+      <svg width="20" height="20" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><path d="M24 4L4 15v18l20 11 20-11V15L24 4z" fill="#9B4F96"/><path d="M14.1 24c0-5.5 4.4-9.9 9.9-9.9 3.4 0 6.4 1.7 8.2 4.3l-3.2 1.9c-1.1-1.6-3-2.7-5-2.7-3.6 0-6.5 2.9-6.5 6.4s2.9 6.4 6.5 6.4c2.1 0 4-1.1 5.1-2.8l3.2 1.9c-1.9 2.7-4.9 4.4-8.3 4.4-5.5 0-9.9-4.4-9.9-9.9zm18.3-1.9h1.3v-1.3h1.2v1.3h1.3v1.2h-1.3v1.3h-1.2v-1.3h-1.3v-1.2zm4.3 0h1.3v-1.3h1.2v1.3h1.3v1.2h-1.3v1.3h-1.2v-1.3h-1.3v-1.2z" fill="#fff"/></svg>
+      C#
+    </div>
+
+    <!-- C/C++ -->
+    <div style="display:flex;align-items:center;gap:.5rem;padding:.5rem .9rem;background:var(--bg2);border:1px solid var(--rule);border-radius:6px;font-size:.85rem;font-weight:600;font-family:'Inter',sans-serif">
+      <svg width="20" height="20" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><path d="M24 4L4 15v18l20 11 20-11V15L24 4z" fill="#00599C"/><path d="M14 24c0-5.5 4.5-10 10-10 3.5 0 6.5 1.8 8.3 4.5l-3.2 1.8c-1.2-1.8-3.1-3-5.1-3-3.5 0-6.3 2.8-6.3 6.7s2.8 6.7 6.3 6.7c2.1 0 4-1.1 5.2-2.9l3.2 1.8C30.6 32.3 27.5 34 24 34c-5.5 0-10-4.5-10-10zm18 0h1.3v-1.3h1.2v1.3H36v1.2h-1.5v1.3h-1.2v-1.3H32V24zm4.3 0h1.3v-1.3h1.2v1.3H40v1.2h-1.5v1.3h-1.2v-1.3H36V24z" fill="#fff"/></svg>
+      C / C++
+    </div>
+
+    <!-- Rust -->
+    <div style="display:flex;align-items:center;gap:.5rem;padding:.5rem .9rem;background:var(--bg2);border:1px solid var(--rule);border-radius:6px;font-size:.85rem;font-weight:600;font-family:'Inter',sans-serif">
+      <svg width="20" height="20" viewBox="0 0 106 106" xmlns="http://www.w3.org/2000/svg"><circle cx="53" cy="53" r="49" fill="#CE422B"/><path d="M53 18l3.5 7.5H64l-5.5 4 2 7.5-6-4.5-6 4.5 2-7.5L45 25.5h7.5L53 18z" fill="#fff"/><path d="M28 49h50v8H28z" fill="#fff"/><circle cx="53" cy="53" r="10" fill="#CE422B" stroke="#fff" stroke-width="3"/></svg>
+      Rust
+    </div>
+
+    <!-- Solidity -->
+    <div style="display:flex;align-items:center;gap:.5rem;padding:.5rem .9rem;background:var(--bg2);border:1px solid var(--rule);border-radius:6px;font-size:.85rem;font-weight:600;font-family:'Inter',sans-serif">
+      <svg width="20" height="20" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><path d="M16 2l8 14H8L16 2z" fill="#627EEA" opacity=".6"/><path d="M8 16l8-14 8 14-8 5-8-5z" fill="#627EEA"/><path d="M24 16l-8 14-8-14 8 5 8-5z" fill="#627EEA" opacity=".6"/><path d="M16 21l-8-5 8 14 8-14-8 5z" fill="#627EEA"/></svg>
+      Solidity
+    </div>
+
+    <!-- Verilog/VHDL -->
+    <div style="display:flex;align-items:center;gap:.5rem;padding:.5rem .9rem;background:var(--bg2);border:1px solid var(--rule);border-radius:6px;font-size:.85rem;font-weight:600;font-family:'Inter',sans-serif">
+      <svg width="20" height="20" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="24" rx="4" fill="#6B7280"/><path d="M4 8h16M4 12h16M4 16h10" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>
+      Verilog / VHDL
+    </div>
+
+  </div>
+</div>
+</section>
+
+<!-- HOW IT WORKS -->
+<section id="how-it-works">
+  <div class="section-eyebrow"><span data-en>How it works</span><span data-zh>工作原理</span></div>
+  <h2 class="section-title"><span data-en>From vibe-code to machine-checked proof in 4 steps</span><span data-zh>四步从 AI 生成代码到机器核查证明</span></h2>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1.2rem;margin-bottom:2.5rem">
+    <div class="feat-card" style="border-top:3px solid var(--accent)">
+      <div style="font-family:'Space Grotesk',sans-serif;font-size:1.6rem;font-weight:700;color:var(--accent);line-height:1;margin-bottom:.6rem">01</div>
+      <div class="feat-name"><span data-en>You describe the requirement</span><span data-zh>你描述需求</span></div>
+      <div class="feat-desc"><span data-en>Plain English. No math. <em>"transfer moves amount between accounts, balances stay non-negative"</em></span><span data-zh>自然语言，不需要数学公式。比如"转账从A账户扣款到B账户，余额保持非负"。</span></div>
+    </div>
+    <div class="feat-card" style="border-top:3px solid var(--accent)">
+      <div style="font-family:'Space Grotesk',sans-serif;font-size:1.6rem;font-weight:700;color:var(--accent);line-height:1;margin-bottom:.6rem">02</div>
+      <div class="feat-name"><span data-en>LLM synthesises a formal spec</span><span data-zh>LLM 合成形式化规格</span></div>
+      <div class="feat-desc"><span data-en>Your words become a UTP Design: a precise pre/postcondition pair that captures exactly what "correct" means.</span><span data-zh>自然语言转化为 UTP Design：精确的前后置条件对，明确定义"正确"的含义。</span></div>
+    </div>
+    <div class="feat-card" style="border-top:3px solid var(--accent2)">
+      <div style="font-family:'Space Grotesk',sans-serif;font-size:1.6rem;font-weight:700;color:var(--accent2);line-height:1;margin-bottom:.6rem">03</div>
+      <div class="feat-name"><span data-en>Z3 + Lean 4 discharge the proof</span><span data-zh>Z3 + Lean 4 放电证明</span></div>
+      <div class="feat-desc"><span data-en>Two independent engines check the same obligations. Z3 finds counterexamples; Lean 4 issues a certificate you can cite.</span><span data-zh>两套独立引擎检查同一义务。Z3 寻找反例；Lean 4 出具可引用的证明证书。</span></div>
+    </div>
+    <div class="feat-card" style="border-top:3px solid var(--accent2)">
+      <div style="font-family:'Space Grotesk',sans-serif;font-size:1.6rem;font-weight:700;color:var(--accent2);line-height:1;margin-bottom:.6rem">04</div>
+      <div class="feat-name"><span data-en>Counterexample → auto-repair</span><span data-zh>反例 → 自动修复</span></div>
+      <div class="feat-desc"><span data-en>If the code fails, the counterexample feeds back to the LLM to fix the function. Repeat until the proof closes.</span><span data-zh>代码不过关时，反例反馈给 LLM 修复函数，循环直到证明关闭。</span></div>
+    </div>
+  </div>
+  <!-- Acknowledgement -->
+  <div style="background:var(--bg2);border:1px solid var(--rule);border-radius:8px;padding:1.4rem 1.6rem;display:flex;gap:1.2rem;align-items:flex-start;flex-wrap:wrap">
+    <div style="font-size:1.8rem;line-height:1;padding-top:.1rem">📐</div>
+    <div style="min-width:0">
+      <div style="font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:.95rem;margin-bottom:.45rem">
+        <span data-en>Built on the work of Hoare &amp; He Jifeng</span>
+        <span data-zh>致敬 Hoare 与何积丰院士的奠基工作</span>
+      </div>
+      <p style="font-size:.87rem;color:var(--fg2);line-height:1.7;margin:0">
+        <span data-en>UTP Verify is grounded in <strong>Unifying Theories of Programming</strong> (Prentice Hall, 1998) by Sir C.A.R. Hoare and Professor He Jifeng. Their framework — Design predicates, refinement calculus, CSP healthiness conditions, and the unification of sequential, concurrent, and probabilistic programs — provides the semantic backbone of every verification this tool performs. We are grateful for their foundational contributions to the science of programming.</span>
+        <span data-zh>UTP Verify 建立在 C.A.R. Hoare 爵士与何积丰院士合著的《统一程序理论》（Prentice Hall, 1998）基础之上。他们提出的 Design 谓词、精化演算、CSP 健康性条件，以及对顺序、并发、概率程序的统一语义，构成了本工具每一次验证的理论骨架。谨向两位学者的奠基性贡献致以诚挚的敬意。</span>
+      </p>
+    </div>
+  </div>
+</section>
 
 <!-- FEATURES -->
 <section id="features">
@@ -571,8 +788,8 @@ code --extensionDevelopmentPath=.
 
 <span class="cm2"># 2. Set paths in VS Code settings (Ctrl+,  or settings.json)</span>
 {
-  <span class="str">"utp-verify.exePath"</span>:  <span class="str">"E:/Project/UTP/utp-verify/target/release/utp-verify.exe"</span>,
-  <span class="str">"utp-verify.z3Path"</span>:   <span class="str">"E:/Project/UTP/tools/z3-5.5.0-x64-win/bin/z3.exe"</span>,
+  <span class="str">"utp-verify.exePath"</span>:  <span class="str">"/path/to/utp-verify.exe"</span>,
+  <span class="str">"utp-verify.z3Path"</span>:   <span class="str">"/path/to/z3.exe"</span>,
   <span class="str">"utp-verify.pythonPath"</span>: <span class="str">"python"</span>,
   <span class="str">"utp-verify.autoVerify"</span>: <span class="kw">true</span>
 }
@@ -596,9 +813,9 @@ code --extensionDevelopmentPath=.
   <span class="str">"mcpServers"</span>: {
     <span class="str">"utp-verify"</span>: {
       <span class="str">"command"</span>: <span class="str">"python"</span>,
-      <span class="str">"args"</span>: [<span class="str">"E:/Project/UTP/run.py"</span>, <span class="str">"--mcp"</span>],
+      <span class="str">"args"</span>: [<span class="str">"/path/to/utp-verify/run.py"</span>, <span class="str">"--mcp"</span>],
       <span class="str">"env"</span>: {
-        <span class="str">"UTP_Z3"</span>: <span class="str">"E:/Project/UTP/tools/z3-5.5.0-x64-win/bin/z3.exe"</span>
+        <span class="str">"UTP_Z3"</span>: <span class="str">"/path/to/z3.exe"</span>
       }
     }
   }
@@ -620,9 +837,9 @@ code --extensionDevelopmentPath=.
   <span class="str">"mcpServers"</span>: {
     <span class="str">"utp-verify"</span>: {
       <span class="str">"command"</span>: <span class="str">"python"</span>,
-      <span class="str">"args"</span>: [<span class="str">"E:/Project/UTP/run.py"</span>, <span class="str">"--mcp"</span>],
+      <span class="str">"args"</span>: [<span class="str">"/path/to/utp-verify/run.py"</span>, <span class="str">"--mcp"</span>],
       <span class="str">"env"</span>: {
-        <span class="str">"UTP_Z3"</span>: <span class="str">"E:/Project/UTP/tools/z3-5.5.0-x64-win/bin/z3.exe"</span>
+        <span class="str">"UTP_Z3"</span>: <span class="str">"/path/to/z3.exe"</span>
       }
     }
   }
@@ -647,11 +864,11 @@ code --extensionDevelopmentPath=.
     <span class="str">"name"</span>: <span class="str">"utp_verify"</span>,
     <span class="str">"description"</span>: <span class="str">"Formally verify a function against a UTP Design spec"</span>,
     <span class="str">"command"</span>: <span class="str">"python"</span>,
-    <span class="str">"args"</span>: [<span class="str">"E:/Project/UTP/run.py"</span>,
+    <span class="str">"args"</span>: [<span class="str">"/path/to/utp-verify/run.py"</span>,
               <span class="str">"--file"</span>, <span class="str">"{{file}}"</span>,
               <span class="str">"--func"</span>, <span class="str">"{{func}}"</span>,
               <span class="str">"--req"</span>,  <span class="str">"{{requirement}}"</span>],
-    <span class="str">"env"</span>: { <span class="str">"UTP_Z3"</span>: <span class="str">"E:/Project/UTP/tools/z3-5.5.0-x64-win/bin/z3.exe"</span> }
+    <span class="str">"env"</span>: { <span class="str">"UTP_Z3"</span>: <span class="str">"/path/to/z3.exe"</span> }
   }]
 }
 
@@ -679,17 +896,30 @@ codex --tools codex-tools.json \
     <div class="feat-card"><div class="feat-name"><span data-en>05 CSP healthiness R1–R3</span><span data-zh>05 CSP 健康性 R1–R3</span></div><div class="feat-desc"><span data-en>AFP-faithful Lean 4 port; R2 closure under shuffle (previously open) proved; two-layer bridge theorem liftTrace.</span><span data-zh>AFP 忠实 Lean 4 移植；shuffle 下 R2 封闭性（原开放问题）证明；liftTrace 双层桥定理。</span></div></div>
     <div class="feat-card"><div class="feat-name"><span data-en>06 Proof certificates</span><span data-zh>06 证明证书</span></div><div class="feat-desc"><span data-en>Five-stage trust chain: Z3 Farkas coefficients extracted, instantiated as Lean soundness theorems, closed by omega/decide.</span><span data-zh>五阶段信任链：Z3 Farkas 系数提取后实例化为 Lean 健全性定理，由 omega/decide 关闭。</span></div></div>
   </div>
-  <p style="margin-top:1.5rem;font-size:.88rem;color:var(--fg2)"><span data-en>All proofs are in <code>research/lean/</code> and can be reproduced with <code>lean &lt;file&gt;</code> or <code>lake env lean &lt;file&gt;</code>.</span><span data-zh>所有证明位于 <code>research/lean/</code>，可用 <code>lean &lt;文件名&gt;</code> 或 <code>lake env lean &lt;文件名&gt;</code> 独立复现。</span></p>
+
 </section>
 
 <!-- FOOTER -->
 <footer>
-  <div class="footer-inner">
-    <span><span data-en>UTP Verify — formal verification for AI-generated code</span><span data-zh>UTP Verify — AI 生成代码的形式化验证工具</span></span>
-    <div class="footer-links">
-      <a href="https://github.com/utp-verify/utp-verify" target="_blank">GitHub</a>
-      <a href="#theory"><span data-en>Theory</span><span data-zh>理论</span></a>
-      <a href="#benchmark"><span data-en>Benchmark</span><span data-zh>基准</span></a>
+  <div class="footer-inner" style="flex-direction:column;align-items:flex-start;gap:1rem">
+    <div style="display:flex;justify-content:space-between;width:100%;flex-wrap:wrap;gap:.8rem;align-items:center">
+      <span style="font-weight:600;color:var(--fg)">UTP Verify</span>
+      <div class="footer-links">
+        <a href="https://github.com/utp-verify/utp-verify" target="_blank">GitHub</a>
+        <a href="#theory"><span data-en>Theory</span><span data-zh>理论</span></a>
+        <a href="#benchmark"><span data-en>Benchmark</span><span data-zh>基准</span></a>
+        <a href="#integrations"><span data-en>Integrations</span><span data-zh>集成</span></a>
+      </div>
+    </div>
+    <div style="border-top:1px solid var(--rule);padding-top:.9rem;width:100%">
+      <p style="margin-bottom:.4rem;font-size:.8rem;color:var(--fg2)">
+        <span data-en><strong>License:</strong> Source-available with attribution requirement. Free for personal, academic, and open-source use — attribution to the original author must be retained. Commercial use requires explicit written permission from the author.</span>
+        <span data-zh><strong>许可证：</strong>源码可见，需保留署名。个人、学术及开源使用免费，必须保留原作者信息。商业使用需获得作者明确书面授权。</span>
+      </p>
+      <p style="font-size:.78rem;color:var(--cm)">
+        <span data-en>Created by <strong>Dr. Yizhong Zhang (张逸中)</strong> · Built on <em>Unifying Theories of Programming</em> by C.A.R. Hoare &amp; He Jifeng (1998).</span>
+        <span data-zh>作者：<strong>张逸中博士 (Dr. Yizhong Zhang)</strong> · 基于 C.A.R. Hoare 与何积丰院士《统一程序理论》（1998）。</span>
+      </p>
     </div>
   </div>
 </footer>
@@ -724,6 +954,17 @@ document.getElementById('qsTabs').addEventListener('click', e => {
   document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
 });
 
+
+
+// Install tabs
+document.getElementById('installTabs').addEventListener('click', e => {
+  const btn = e.target.closest('.qs-tab');
+  if (!btn || !btn.dataset.instab) return;
+  document.querySelectorAll('#installTabs .qs-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('[id^="instab-"]').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('instab-' + btn.dataset.instab).classList.add('active');
+});
 
 // IDE integration tabs
 document.getElementById('ideTabs').addEventListener('click', e => {

@@ -1,0 +1,15 @@
+{
+  "_comment": "Copy this file to .utp-config.json and fill in your values.",
+
+  "llm": {
+    "api_base":  "https://api.openai.com/v1/chat/completions",
+    "api_key":   "",
+    "model":     "gpt-4o",
+    "timeout":   120
+  },
+
+  "tools": {
+    "z3_path":   "",
+    "lean_path": ""
+  }
+}

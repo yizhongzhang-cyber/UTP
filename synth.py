@@ -940,11 +940,55 @@ _FAKE_LLM_TRANSFER_SPEC: dict = {
     ],
 }
 
-# Relay endpoint and model: override with env vars if they change.
-API_BASE = os.environ.get(
-    "UTP_API_BASE", "https://apix.nz/v1/chat/completions"
+# ---------------------------------------------------------------------------
+# LLM configuration — loaded once at startup
+# Priority (highest first):
+#   1. .utp-config.json  (project root or home dir)
+#   2. Environment variables: UTP_API_BASE, UTP_MODEL, UTP_API_KEY
+#   3. Legacy .anthropic-key file for the key
+#   4. Built-in defaults (OpenAI-compatible endpoint)
+#
+# .utp-config.json format:
+#   { "llm": { "api_base": "...", "api_key": "...", "model": "...", "timeout": 120 },
+#     "tools": { "z3_path": "...", "lean_path": "..." } }
+# ---------------------------------------------------------------------------
+
+def _load_utp_config() -> dict:
+    """Load .utp-config.json from project root or home dir, return dict (empty if missing)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.join(here, ".utp-config.json"),
+        os.path.join(os.path.expanduser("~"), ".utp-config.json"),
+    ]
+    for path in candidates:
+        if os.path.isfile(path):
+            try:
+                return json.loads(open(path, encoding="utf-8").read())
+            except Exception:
+                pass
+    return {}
+
+_UTP_CONFIG = _load_utp_config()
+
+# API base URL — .utp-config.json > env var > default
+API_BASE = (
+    (_UTP_CONFIG.get("llm") or {}).get("api_base")
+    or os.environ.get("UTP_API_BASE")
+    or "https://api.openai.com/v1/chat/completions"
 )
-API_MODEL = os.environ.get("UTP_MODEL", "claude-opus-5-5")
+
+# Model — .utp-config.json > env var > default
+API_MODEL = (
+    (_UTP_CONFIG.get("llm") or {}).get("model")
+    or os.environ.get("UTP_MODEL")
+    or "gpt-4o"
+)
+
+# Timeout
+API_TIMEOUT = int(
+    (_UTP_CONFIG.get("llm") or {}).get("timeout")
+    or os.environ.get("UTP_TIMEOUT", "120")
+)
 
 SYSTEM_PROMPT = """You are a formal methods expert specialising in UTP (Unifying Theories of Programming).
 Given a function signature and a natural-language requirement, you produce a UTP Design as JSON.
@@ -1092,7 +1136,7 @@ Produce the UTP Design JSON for this function."""
                     {"role": "user", "content": user_msg},
                 ],
             },
-            timeout=120,
+            timeout=API_TIMEOUT,
         )
         resp.raise_for_status()
         body = resp.json()
@@ -1159,7 +1203,7 @@ def synthesize_spec_verified(func_info: dict, requirement: str, api_key: str,
                 headers={"Content-Type": "application/json",
                          "Authorization": f"Bearer {api_key}"},
                 json={"model": API_MODEL, "messages": messages},
-                timeout=120,
+                timeout=API_TIMEOUT,
             )
             resp.raise_for_status()
             body = resp.json()
@@ -1249,7 +1293,7 @@ def _call_llm(messages: list, api_key: str, model: str) -> str:
             headers={"Content-Type": "application/json",
                      "Authorization": f"Bearer {api_key}"},
             json={"model": model, "messages": messages},
-            timeout=120,
+            timeout=API_TIMEOUT,
         )
         resp.raise_for_status()
         body = resp.json()
@@ -1569,7 +1613,7 @@ Produce the UTP StateMachine JSON for this system."""
                     {"role": "user",   "content": user_msg},
                 ],
             },
-            timeout=120,
+            timeout=API_TIMEOUT,
         )
         resp.raise_for_status()
         body = resp.json()
@@ -1679,7 +1723,7 @@ def synthesize_hw_machine(interface_desc: str, behaviour_desc: str, api_key: str
                     {"role": "user",   "content": user_msg},
                 ],
             },
-            timeout=120,
+            timeout=API_TIMEOUT,
         )
         resp.raise_for_status()
         body = resp.json()
@@ -1766,7 +1810,7 @@ def synthesize_concurrent(description: str, api_key: str) -> dict:
                     {"role": "user",   "content": user_msg},
                 ],
             },
-            timeout=120,
+            timeout=API_TIMEOUT,
         )
         resp.raise_for_status()
         body = resp.json()
@@ -1978,7 +2022,7 @@ def synthesize_from_tests(func_name: str, test_cases: list, api_key: str) -> dic
                     {"role": "user",   "content": user_msg},
                 ],
             },
-            timeout=120,
+            timeout=API_TIMEOUT,
         )
         resp.raise_for_status()
         body = resp.json()
@@ -2001,34 +2045,50 @@ def synthesize_from_tests(func_name: str, test_cases: list, api_key: str) -> dic
 # ---------------------------------------------------------------------------
 
 def load_api_key() -> str:
-    """Read the API key from a local file, never from argv or hardcode.
+    """Read the API key.
 
-    Search order: UTP_KEY_FILE env var, then ./.anthropic-key next to this
-    script, then ~/.anthropic-key. Falls back to ANTHROPIC_API_KEY only if
-    no key file exists.
+    Priority (highest first):
+      1. llm.api_key in .utp-config.json
+      2. UTP_API_KEY env var
+      3. UTP_KEY_FILE env var (path to key file)
+      4. .anthropic-key file next to synth.py
+      5. ~/.anthropic-key
+      6. ANTHROPIC_API_KEY env var (legacy)
     """
+    # 1. Config file
+    cfg_key = ((_UTP_CONFIG.get("llm") or {}).get("api_key") or "").strip()
+    if cfg_key and cfg_key != "YOUR_API_KEY_HERE":
+        return cfg_key
+    # 2. Env var
+    env_key = os.environ.get("UTP_API_KEY", "").strip()
+    if env_key:
+        return env_key
+    # 3-5. Key files
+    here = os.path.dirname(os.path.abspath(__file__))
+    home = os.path.expanduser("~")
     candidates = []
     env_file = os.environ.get("UTP_KEY_FILE")
     if env_file:
         candidates.append(env_file)
-    here = os.path.dirname(os.path.abspath(__file__))
     candidates.append(os.path.join(here, ".anthropic-key"))
-    home = os.path.expanduser("~")
     candidates.append(os.path.join(home, ".anthropic-key"))
     for path in candidates:
         if os.path.isfile(path):
             key = open(path, encoding="utf-8").read().strip()
-            # Ignore the placeholder content and comment lines
             lines = [l.strip() for l in key.splitlines()
                      if l.strip() and not l.strip().startswith("#")]
-            if lines and lines[0] != "sk-ant-PASTE-YOUR-KEY-HERE":
+            if lines and lines[0] not in ("sk-ant-PASTE-YOUR-KEY-HERE", "YOUR_API_KEY_HERE"):
                 return lines[0]
-    env_key = os.environ.get("ANTHROPIC_API_KEY", "")
-    if env_key:
-        return env_key
+    # 6. Legacy env
+    legacy = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if legacy:
+        return legacy
     raise SystemExit(
-        "No API key found. Create .anthropic-key next to synth.py "
-        "(one line with your key), or set UTP_KEY_FILE to its path."
+        "No API key found.\n"
+        "Option A (recommended): create .utp-config.json with:\n"
+        '  {"llm": {"api_base": "https://...", "api_key": "sk-...", "model": "gpt-4o"}}\n'
+        "Option B: set env var UTP_API_KEY=sk-...\n"
+        "Option C: create .anthropic-key with your key on one line."
     )
 
 
@@ -2068,7 +2128,7 @@ def explain_counterexample(spec_name: str, details_lines: str, api_key: str) -> 
                     {"role": "user", "content": prompt},
                 ],
             },
-            timeout=120,
+            timeout=API_TIMEOUT,
         )
         resp.raise_for_status()
         body = resp.json()
@@ -2269,7 +2329,7 @@ def repair_code(func_info: dict, orig_source: str, ce_text: str, api_key: str) -
                     {"role": "user", "content": prompt},
                 ],
             },
-            timeout=120,
+            timeout=API_TIMEOUT,
         )
         resp.raise_for_status()
         body = resp.json()

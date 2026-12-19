@@ -6,22 +6,41 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 
 ---
 
-## Quick start (Windows)
+## Quick start
+
+### Windows
 
 ```powershell
 # 1. Prerequisites: Rust, Python 3.10+, Z3 5.5.0
-#    Run the setup script (installs missing deps, sets UTP_Z3):
+#    Run the setup script (installs missing deps, builds the binary, writes .utp-config.json):
 .\setup.ps1
 
-# 2. Add your LLM key (OpenAI-compatible relay)
-#    Edit .anthropic-key — replace the placeholder with your key
+# 2. Add your LLM key — edit .utp-config.json and set "api_key"
+#    (copy .utp-config.example.json as a starting point)
 
 # 3. Smoke test
-$env:UTP_Z3 = "E:\Project\UTP\tools\z3-5.5.0-x64-win\bin\z3.exe"
 .\utp-verify\target\release\utp-verify.exe demo
 
 # 4. Verify a real function (auto-detects language)
 python run.py --file examples\banking.py --func transfer `
+  --req "moves amount from fromBalance to toBalance, neither balance goes negative"
+```
+
+### Linux / macOS
+
+```bash
+# 1. Prerequisites: Rust, Python 3.10+, Z3 5.5.0
+#    Run the setup script (installs missing deps, builds the binary, writes .utp-config.json):
+bash setup.sh
+
+# 2. Add your LLM key — edit .utp-config.json and set "api_key"
+#    (copy .utp-config.example.json as a starting point)
+
+# 3. Smoke test
+./utp-verify/target/release/utp-verify demo
+
+# 4. Verify a real function (auto-detects language)
+python run.py --file examples/banking.py --func transfer \
   --req "moves amount from fromBalance to toBalance, neither balance goes negative"
 ```
 
@@ -147,18 +166,26 @@ utp-verify protocol --spec protocol.json
 
 ### MCP server (Cursor / Claude Code / Codex CLI)
 
-```powershell
-# Cursor / Claude Code — add to ~/.cursor/mcp.json:
-# { "mcpServers": { "utp-verify": {
-#     "command": "E:\\Project\\UTP\\utp-verify\\target\\release\\utp-mcp.exe",
-#     "env": { "UTP_Z3": "E:\\Project\\UTP\\tools\\z3-5.5.0-x64-win\\bin\\z3.exe" }
-# }}}
-
-# OpenAI Codex CLI — add to ~/.codex/config.toml:
-# [mcp_servers.utp-verify]
-# command = "E:\\Project\\UTP\\utp-verify\\target\\release\\utp-mcp.exe"
-# env = { UTP_Z3 = "E:\\Project\\UTP\\tools\\z3-5.5.0-x64-win\\bin\\z3.exe" }
+```jsonc
+// Cursor / Claude Code — add to ~/.cursor/mcp.json:
+{
+  "mcpServers": {
+    "utp-verify": {
+      "command": "/path/to/utp-verify/target/release/utp-mcp",
+      "env": { "UTP_Z3": "/path/to/z3" }
+    }
+  }
+}
 ```
+
+```toml
+# OpenAI Codex CLI — add to ~/.codex/config.toml:
+[mcp_servers.utp-verify]
+command = "/path/to/utp-verify/target/release/utp-mcp"
+env = { UTP_Z3 = "/path/to/z3" }
+```
+
+Replace `/path/to/utp-verify` with your install directory and `/path/to/z3` with the Z3 binary path set by `setup.sh` / `setup.ps1`.
 
 Tools exposed (all accept a JSON string or a path to a .json file):
 
@@ -193,8 +220,10 @@ utp-verify/          Rust core (cargo build --release)
 synth.py             LLM spec synthesis (Python, 11 languages)
 run.py               End-to-end pipeline (--file single / --spec-dir batch)
 examples/            92 sample specs (62 pass + 21 fail + Solidity templates)
+bench/               37 benchmark specs (functions / machines / concurrent / protocol / prob)
 tools/               spec_diff.py, z3-*/
-.anthropic-key       LLM API key (never committed)
+research/            Formal proofs (Lean 4) and technical reports — maintained separately
+.utp-config.json     LLM + tool configuration (never committed — copy from .utp-config.example.json)
 ```
 
 ---
@@ -421,8 +450,7 @@ python synth.py refine-loop --file src\payments.py --func transfer `
 
 ```powershell
 $env:UTP_FAKE_LLM = "1"
-$env:UTP_Z3       = "E:\Project\UTP\tools\z3-5.5.0-x64-win\bin\z3.exe"
-Set-Location E:\Project\UTP
+# UTP_Z3 is set automatically by setup.ps1; override here if needed
 
 python synth.py refine-loop `
   --file examples\banking.py --func transfer `
@@ -431,8 +459,7 @@ python synth.py refine-loop `
   --out examples\refine_loop_out.json
 
 # Verify the written spec — expect exit 0
-.\utp-verify\target\release\utp-verify.exe check `
-  --spec examples\refine_loop_out.json --no-cache
+utp-verify check --spec examples\refine_loop_out.json --no-cache
 ```
 
 `UTP_FAKE_LLM=1` bypasses the LLM relay and returns a canned transfer spec

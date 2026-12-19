@@ -1,0 +1,22 @@
+# Lean build artifacts
+.lake/
+*.olean
+*.ilean
+*.trace
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+
+# Keep source and output files
+!*.pdf
+!*.tex
+!*.lean
+!*.html
+!*.md
+!*.json

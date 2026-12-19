@@ -92,7 +92,27 @@ Write-Ok "UTP_Z3 = $z3Exe"
 Write-Ok "Saved to user environment (new shells will pick it up automatically)"
 
 # ---------------------------------------------------------------------------
-# 6. Smoke test
+# 6. Install Python deps
+# ---------------------------------------------------------------------------
+Write-Step "Installing Python dependencies"
+python -m pip install -r (Join-Path $ProjectRoot "requirements.txt") -q
+Write-Ok "requests installed"
+
+# ---------------------------------------------------------------------------
+# 7. LLM config
+# ---------------------------------------------------------------------------
+Write-Step "Checking LLM config"
+$configFile    = Join-Path $ProjectRoot ".utp-config.json"
+$configExample = Join-Path $ProjectRoot ".utp-config.example.json"
+if (-not (Test-Path $configFile)) {
+    Copy-Item $configExample $configFile
+    Write-Host "   Created .utp-config.json — edit it to set your api_base, api_key and model." -ForegroundColor Yellow
+} else {
+    Write-Ok ".utp-config.json already exists"
+}
+
+# ---------------------------------------------------------------------------
+# 8. Smoke test
 # ---------------------------------------------------------------------------
 Write-Step "Running smoke test (utp-verify demo)"
 $verifyExe = Join-Path $ProjectRoot "utp-verify\target\release\utp-verify.exe"
@@ -100,7 +120,10 @@ $verifyExe = Join-Path $ProjectRoot "utp-verify\target\release\utp-verify.exe"
 if ($LASTEXITCODE -ne 0) { Write-Fail "Smoke test failed" }
 
 Write-Host "`n==================================================" -ForegroundColor Green
-Write-Host "  Setup complete. Quick start:" -ForegroundColor Green
-Write-Host "    1. Edit .anthropic-key  (paste your LLM API key)" -ForegroundColor Green
-Write-Host "    2. python run.py --file examples\banking.py --func transfer --req '...'" -ForegroundColor Green
+Write-Host "  Setup complete!" -ForegroundColor Green
+Write-Host ""
+Write-Host "  Next steps:" -ForegroundColor Cyan
+Write-Host "    1. Edit .utp-config.json  (set api_base, api_key, model)" -ForegroundColor Cyan
+Write-Host "    2. python run.py --file examples\banking.py ``" -ForegroundColor Cyan
+Write-Host "         --func transfer --req 'balances stay non-negative'" -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Green
