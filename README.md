@@ -1,9 +1,9 @@
-<p align="center">
+﻿<p align="center">
   <img src="docs/assets/banner.png" alt="UTP Verify: formal verification for AI-generated code. Prove it. Don't just test it." width="920">
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.2.0-fb6712" alt="Version 0.2.0">
+  <img src="https://img.shields.io/badge/version-0.3.0-fb6712" alt="Version 0.3.0">
   <img src="https://img.shields.io/badge/license-AGPL--3.0-2a1a12" alt="License AGPL-3.0">
   <img src="https://img.shields.io/badge/Z3-SMT-1f6feb" alt="Z3 SMT">
   <img src="https://img.shields.io/badge/Lean-4-5c4ee5" alt="Lean 4">
@@ -12,17 +12,17 @@
 
 # UTP Verify
 
-**Version 0.2.0**
+**Version 0.3.0**
 
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Give it a function and a plain-English requirement; it proves whether the code satisfies the requirement or hands you a concrete counterexample.
 
-**Why it exists**: vibe-coding tools generate code faster than humans can review it. Tests sample; this tool proves — for all inputs.
+**Why it exists**: vibe-coding tools generate code faster than humans can review it. Tests sample; this tool proves 鈥?for all inputs.
 
 <p align="center">
-  <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> ·
-  <a href="https://github.com/yizhongzhang-cyber/UTP">Repository</a> ·
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="docs/index.html">Project page</a> ·
+  <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> 路
+  <a href="https://github.com/yizhongzhang-cyber/UTP">Repository</a> 路
+  <a href="docs/README.md">Documentation</a> 路
+  <a href="docs/index.html">Project page</a> 路
   <a href="LICENSE">AGPL-3.0</a>
 </p>
 
@@ -71,7 +71,7 @@ cd UTP
 #    Run the setup script (installs missing deps, builds the binary, writes .utp-config.json):
 .\setup.ps1
 
-# 2. Add your LLM key — edit .utp-config.json and set "api_key"
+# 2. Add your LLM key 鈥?edit .utp-config.json and set "api_key"
 #    (copy .utp-config.example.json as a starting point)
 
 # 3. Smoke test
@@ -89,7 +89,7 @@ python run.py --file examples\banking.py --func transfer `
 #    Run the setup script (installs missing deps, builds the binary, writes .utp-config.json):
 bash setup.sh
 
-# 2. Add your LLM key — edit .utp-config.json and set "api_key"
+# 2. Add your LLM key 鈥?edit .utp-config.json and set "api_key"
 #    (copy .utp-config.example.json as a starting point)
 
 # 3. Smoke test
@@ -112,8 +112,8 @@ python run.py --file examples/banking.py --func transfer \
 | Java / Kotlin | `.java` `.kt` | Regex |
 | C# | `.cs` | Regex, tuple returns |
 | C / C++ | `.c` `.cpp` `.cc` `.h` `.hpp` | Regex |
-| Verilog / SystemVerilog | `.v` `.sv` | Port extraction → StateMachine |
-| VHDL | `.vhd` `.vhdl` | Port extraction → StateMachine |
+| Verilog / SystemVerilog | `.v` `.sv` | Port extraction 鈫?StateMachine |
+| VHDL | `.vhd` `.vhdl` | Port extraction 鈫?StateMachine |
 | Solidity | `.sol` | Regex, signature + security notes (payable, uint underflow) |
 
 ---
@@ -127,7 +127,7 @@ python run.py --file examples/banking.py --func transfer \
 | **Concurrent system** | Joint invariants across interleaving components, deadlock, livelock | `concurrent` |
 | **Protocol** | Service A's output satisfies service B's precondition | `protocol` |
 | **Completeness** | Pre too strong (clause removable), post too weak (trivial or invariant gap) | `complete` |
-| **Probabilistic** | Probability lower bound: post_certain must hold always, post_probable must hold for ≥ threshold fraction of outcomes | `probabilistic` |
+| **Probabilistic** | Probability lower bound: post_certain must hold always, post_probable must hold for 鈮?threshold fraction of outcomes | `probabilistic` |
 | **Batch** | Whole directory of JSON specs, auto-detects type, aggregated SARIF | `batch` |
 
 ---
@@ -137,7 +137,7 @@ python run.py --file examples/banking.py --func transfer \
 ### Synthesise + verify (one command)
 
 ```powershell
-# Any language — auto-detected from extension
+# Any language 鈥?auto-detected from extension
 python run.py --file src\payments.py --func transfer \
   --req "moves amount between accounts, balances stay non-negative"
 
@@ -172,7 +172,7 @@ python synth.py auto --file src\banking.ts --func transfer \
 
 # State machine from description
 python synth.py machine \
-  --desc "Order flow: created → paid → shipped. Cancellation allowed before shipping." \
+  --desc "Order flow: created 鈫?paid 鈫?shipped. Cancellation allowed before shipping." \
   --out order_sm.json
 
 # Concurrent system from description
@@ -223,7 +223,7 @@ utp-verify protocol --spec protocol.json
 ### MCP server (Cursor / Claude Code / Codex CLI)
 
 ```jsonc
-// Cursor / Claude Code — add to ~/.cursor/mcp.json:
+// Cursor / Claude Code 鈥?add to ~/.cursor/mcp.json:
 {
   "mcpServers": {
     "utp-verify": {
@@ -235,7 +235,7 @@ utp-verify protocol --spec protocol.json
 ```
 
 ```toml
-# OpenAI Codex CLI — add to ~/.codex/config.toml:
+# OpenAI Codex CLI 鈥?add to ~/.codex/config.toml:
 [mcp_servers.utp-verify]
 command = "/path/to/utp-verify/target/release/utp-mcp"
 env = { UTP_Z3 = "/path/to/z3" }
@@ -264,7 +264,7 @@ Tools exposed (all accept a JSON string or a path to a .json file):
   <img src="docs/assets/architecture.png" alt="UTP Verify architecture: LLM synthesis, UTP IR, and SMT/Z3 plus Lean 4, with CLI, pipeline, MCP, and report surfaces" width="920">
 </p>
 
-UTP Verify has three layers. The **IR layer** (Rust `ir/mod.rs`) encodes programs and specifications uniformly as UTP predicates over observation variables — `Pred` and `Expr` types that cover integer arithmetic, strings, sequences, maps, sets, bit-vectors, and state machine references. `BigLit` handles arbitrary-precision integer constants (uint256 scale). The **SMT layer** (`smt/mod.rs`, `smt/machine.rs`, `smt/concurrent.rs`) translates these predicates to SMT-LIB2 and discharges proof obligations through a standalone Z3 executable; refinement checks use framed implication, state machines use bounded reachability with optional k-induction, concurrent systems use interleaving product construction, and Map/Set quantifier predicates with a `bound` field are expanded inline to avoid Z3 quantifier instability. The **LLM synthesis layer** (`synth.py`) extracts function signatures from source files, sends only the signature and a natural-language requirement to an LLM, and parses the returned UTP Design JSON — the function body is never sent, so the spec is derived from intent, not from code.
+UTP Verify has three layers. The **IR layer** (Rust `ir/mod.rs`) encodes programs and specifications uniformly as UTP predicates over observation variables 鈥?`Pred` and `Expr` types that cover integer arithmetic, strings, sequences, maps, sets, bit-vectors, and state machine references. `BigLit` handles arbitrary-precision integer constants (uint256 scale). The **SMT layer** (`smt/mod.rs`, `smt/machine.rs`, `smt/concurrent.rs`) translates these predicates to SMT-LIB2 and discharges proof obligations through a standalone Z3 executable; refinement checks use framed implication, state machines use bounded reachability with optional k-induction, concurrent systems use interleaving product construction, and Map/Set quantifier predicates with a `bound` field are expanded inline to avoid Z3 quantifier instability. The **LLM synthesis layer** (`synth.py`) extracts function signatures from source files, sends only the signature and a natural-language requirement to an LLM, and parses the returned UTP Design JSON 鈥?the function body is never sent, so the spec is derived from intent, not from code.
 
 ---
 
@@ -285,8 +285,8 @@ docs/                Markdown documentation, homepage, and README artwork
 tools/               spec_diff.py and helper scripts
 VERSION              Current software version
 lean/                Lean 4 proof certificates emitted by the verifier
-.utp-config.json     LLM + tool configuration (never committed — copy from .utp-config.example.json)
-mcp-config.json      Local MCP client config (never committed — copy from mcp-config.example.json)
+.utp-config.json     LLM + tool configuration (never committed 鈥?copy from .utp-config.example.json)
+mcp-config.json      Local MCP client config (never committed 鈥?copy from mcp-config.example.json)
 ```
 
 `download/` is a local installer cache and is not part of the public repository.
@@ -340,19 +340,19 @@ Check the installed version:
 
 | Predicate | JSON key | `bound` supported | Meaning |
 |---|---|---|---|
-| Map membership | `MapHasKey` | — | `(select m k) ≠ sentinel` |
-| Map empty | `MapEmpty` | ✓ | all keys equal sentinel |
-| Map universal | `MapForAll` | ✓ | ∀ keys present: body holds |
-| Map existential | `MapExists` | ✓ | ∃ key present: body holds |
-| Set membership | `SetContains` | — | `(select s e) = true` |
-| Set subset | `SetSubset` | ✓ | ∀ e in sub: e in sup |
-| Set empty | `SetEmpty` | ✓ | all elements false |
-| Set existential | `SetExists` | ✓ | ∃ element: body holds |
-| Option presence | `IsSome` / `IsNone` | — | `x__some = true/false` |
-| Result state | `IsOk` / `IsErr` | — | `r__ok = true/false` |
-| Quantifier | `ForAll` / `Exists` | ✓ | expanded over bounded range |
+| Map membership | `MapHasKey` | 鈥?| `(select m k) 鈮?sentinel` |
+| Map empty | `MapEmpty` | 鉁?| all keys equal sentinel |
+| Map universal | `MapForAll` | 鉁?| 鈭€ keys present: body holds |
+| Map existential | `MapExists` | 鉁?| 鈭?key present: body holds |
+| Set membership | `SetContains` | 鈥?| `(select s e) = true` |
+| Set subset | `SetSubset` | 鉁?| 鈭€ e in sub: e in sup |
+| Set empty | `SetEmpty` | 鉁?| all elements false |
+| Set existential | `SetExists` | 鉁?| 鈭?element: body holds |
+| Option presence | `IsSome` / `IsNone` | 鈥?| `x__some = true/false` |
+| Result state | `IsOk` / `IsErr` | 鈥?| `r__ok = true/false` |
+| Quantifier | `ForAll` / `Exists` | 鉁?| expanded over bounded range |
 
-**`bound` field**: add `"bound": {"IntLit": n}` to any ✓ predicate to expand it into `n` base predicates at encode time — no Z3 quantifier is emitted, eliminating quantifier instability on small finite domains.
+**`bound` field**: add `"bound": {"IntLit": n}` to any 鉁?predicate to expand it into `n` base predicates at encode time 鈥?no Z3 quantifier is emitted, eliminating quantifier instability on small finite domains.
 
 ```json
 {"MapForAll": {"map": {"Var": "balances"}, "key_var": "k",
@@ -392,7 +392,7 @@ Check the installed version:
 }
 ```
 
-`frame` — names of variables the function may modify; all others get `x'=x` constraints automatically.
+`frame` 鈥?names of variables the function may modify; all others get `x'=x` constraints automatically.
 
 ### Output formats
 
@@ -403,9 +403,9 @@ utp-verify check --spec spec.json
 # JSON (for tooling / MCP)
 utp-verify check --spec spec.json --output json
 
-# SARIF 2.1.0 (GitHub Code Scanning) — works for ALL commands:
-# check/refine → UTP001, machine → UTP002, concurrent → UTP003,
-# protocol → UTP004, complete → UTP005
+# SARIF 2.1.0 (GitHub Code Scanning) 鈥?works for ALL commands:
+# check/refine 鈫?UTP001, machine 鈫?UTP002, concurrent 鈫?UTP003,
+# protocol 鈫?UTP004, complete 鈫?UTP005
 utp-verify check      --spec spec.json        --output sarif
 utp-verify machine    --spec order_sm.json    --output sarif
 utp-verify concurrent --spec mutex.json       --output sarif
@@ -445,9 +445,9 @@ Ready-made specs in `examples/` cover the most common Solidity security patterns
 
 | File | Pattern verified |
 |---|---|
-| `solidity_uint32_add.json` | uint32 overflow guard (`a + b ≤ 2³²-1`) |
-| `solidity_uint256_add.json` | uint256 overflow guard (`a + b ≤ 2²⁵⁶-1`, uses `BigLit`) |
-| `solidity_cei_withdraw.json` | CEI (Checks-Effects-Interactions) withdraw + MapForAll balance ≥ 0 |
+| `solidity_uint32_add.json` | uint32 overflow guard (`a + b 鈮?2鲁虏-1`) |
+| `solidity_uint256_add.json` | uint256 overflow guard (`a + b 鈮?2虏鈦碘伓-1`, uses `BigLit`) |
+| `solidity_cei_withdraw.json` | CEI (Checks-Effects-Interactions) withdraw + MapForAll balance 鈮?0 |
 | `solidity_reentrancy_guard.json` | Reentrancy lock acquire/release + balance invariant |
 | `solidity_erc20_transfer.json` | ERC-20 dual-balance MapSet + conservation invariant |
 
@@ -479,11 +479,9 @@ relative to the old one, plus individual pass/fail for each refinement direction
 
 ```
 Semantic diff: old.json -> new.json
-Old spec:  ✓ consistent (transfer)
-New spec:  ✓ consistent (transfer_buggy_impl)
-New refines old: ✗
-Old refines new: ✓
-Classification: BREAKING
+Old spec:  鉁?consistent (transfer)
+New spec:  鉁?consistent (transfer_buggy_impl)
+New refines old: 鉁?Old refines new: 鉁?Classification: BREAKING
 ```
 
 Flags:
@@ -531,7 +529,7 @@ python synth.py refine-loop `
   --batch "balances stay non-negative|amount must be positive" `
   --out examples\refine_loop_out.json
 
-# Verify the written spec — expect exit 0
+# Verify the written spec 鈥?expect exit 0
 utp-verify check --spec examples\refine_loop_out.json --no-cache
 ```
 
@@ -544,7 +542,7 @@ offline testing.
 ## Code repair
 
 When verification fails, feed the counterexample back to the LLM to automatically
-repair the source function, then re-verify — up to `--max-rounds` times.
+repair the source function, then re-verify 鈥?up to `--max-rounds` times.
 
 ```powershell
 # Repair a function that fails its requirement
@@ -567,16 +565,15 @@ Flags:
 | `--max-rounds` | Maximum repair iterations (default: 3) |
 | `--lang` | Language override (default: auto-detected) |
 
-The repair loop: synthesise spec → verify → if fail, ask LLM to fix code →
-re-extract → re-verify → repeat.
+The repair loop: synthesise spec 鈫?verify 鈫?if fail, ask LLM to fix code 鈫?re-extract 鈫?re-verify 鈫?repeat.
 
 ---
 
 ## Probabilistic verification (pGCL probability obligations)
 
-Verify that a postcondition holds with probability ≥ a given threshold.
+Verify that a postcondition holds with probability 鈮?a given threshold.
 Uses bounded outcome expansion: Z3 checks whether there exists an assignment
-where at least ⌈threshold × outcomes⌉ of `outcomes` symbolic results satisfy
+where at least 鈱坱hreshold 脳 outcomes鈱?of `outcomes` symbolic results satisfy
 `post_probable`.
 
 ```powershell
@@ -602,16 +599,15 @@ Spec format:
 | Field | Meaning |
 |-------|---------|
 | `post_certain` | Must hold for **all** outcomes (classical Design check) |
-| `post_probable` | Must hold for ≥ `threshold` fraction of `outcomes` |
-| `threshold` | Probability lower bound (0.0–1.0) |
+| `post_probable` | Must hold for 鈮?`threshold` fraction of `outcomes` |
+| `threshold` | Probability lower bound (0.0鈥?.0) |
 | `outcomes` | Number of symbolic outcomes to expand (default: 10) |
 
 ---
 
 ## VS Code extension
 
-A lightweight extension lives in `vscode\utp-verify\`. It adds three commands —
-`UTP: Verify current JSON spec` (runs `check` and turns `✗` / `?` output lines
+A lightweight extension lives in `vscode\utp-verify\`. It adds three commands 鈥?`UTP: Verify current JSON spec` (runs `check` and turns `鉁梎 / `?` output lines
 into Problems-panel diagnostics), `UTP: Produce SARIF for current spec`
 (runs `check --output sarif` and offers a Save dialog for the `.sarif` file),
 and `UTP: Batch verify a spec directory` (runs `batch --dir <dir>` and shows
@@ -619,13 +615,13 @@ the summary line as a notification).
 
 Two automatic behaviours:
 
-- **Verify on save** — set `"utp-verify.autoVerify": true`. Saving a `.json`
+- **Verify on save** 鈥?set `"utp-verify.autoVerify": true`. Saving a `.json`
   file whose content looks like a UTP spec (contains a `pre` / `post` /
   `states` / `components` / `producer` key) silently re-runs `check`; results
   go to the Problems panel only, no pop-up.
-- **Inline counterexample** — when verification fails and the output contains
+- **Inline counterexample** 鈥?when verification fails and the output contains
   a `counterexample: ...` line, the values are shown as an italic annotation
-  at the end of the spec's first line (e.g. `⚡ from=10, amount=20`). The
+  at the end of the spec's first line (e.g. `鈿?from=10, amount=20`). The
   annotation is cleared automatically once the spec passes again.
 
 Local run only, no marketplace install:
@@ -693,11 +689,12 @@ utp-verify machine --spec examples\order_flow_correct.json
 
 UTP Verify is dual-licensed. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-- **AGPL-3.0** (default, [LICENSE](LICENSE)) — free software, OSI-approved.
+- **AGPL-3.0** (default, [LICENSE](LICENSE)) 鈥?free software, OSI-approved.
   You may use, study, modify, and redistribute it freely. If you build a
   product or service on it and expose it over a network, your own source
   must also be released under AGPL-3.0.
-- **Commercial license** — if AGPL-3.0's copyleft does not fit your use
+- **Commercial license** 鈥?if AGPL-3.0's copyleft does not fit your use
   case (closed-source commercial product, SaaS without source disclosure),
   a separate commercial license is available from the author,
-  Dr. Yizhong Zhang (张逸中).
+  Dr. Yizhong Zhang (寮犻€镐腑).
+

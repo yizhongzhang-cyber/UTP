@@ -1,31 +1,29 @@
-<p align="center">
+﻿<p align="center">
   <img src="assets/banner.png" alt="UTP Verify" width="920">
 </p>
 
-# UTP Verify 文档
+# UTP Verify 鏂囨。
 
-**版本：0.2.0**
+**鐗堟湰锛?.2.0**
 
-UTP Verify 是面向 AI 生成代码的形式化验证工具。给定函数和自然语言需求，它会证明代码是否满足该需求；若不满足，则给出具体反例。
-
+UTP Verify 鏄潰鍚?AI 鐢熸垚浠ｇ爜鐨勫舰寮忓寲楠岃瘉宸ュ叿銆傜粰瀹氬嚱鏁板拰鑷劧璇█闇€姹傦紝瀹冧細璇佹槑浠ｇ爜鏄惁婊¤冻璇ラ渶姹傦紱鑻ヤ笉婊¤冻锛屽垯缁欏嚭鍏蜂綋鍙嶄緥銆?
 <p align="center">
-  <img src="assets/pipeline.png" alt="验证流程：需求、规格合成、UTP IR、Z3 与 Lean 4、证明或反例" width="920">
+  <img src="assets/pipeline.png" alt="楠岃瘉娴佺▼锛氶渶姹傘€佽鏍煎悎鎴愩€乁TP IR銆乑3 涓?Lean 4銆佽瘉鏄庢垨鍙嶄緥" width="920">
 </p>
 
 <p align="center">
-  <img src="assets/architecture.png" alt="三层架构：LLM 规格合成、UTP IR、SMT/Z3 与 Lean 4" width="920">
+  <img src="assets/architecture.png" alt="涓夊眰鏋舵瀯锛歀LM 瑙勬牸鍚堟垚銆乁TP IR銆丼MT/Z3 涓?Lean 4" width="920">
 </p>
 
-- 项目网站：https://yizhongzhang-cyber.github.io/UTP/
-- 仓库首页说明：[README.md](../README.md)
-- 源码仓库：https://github.com/yizhongzhang-cyber/UTP
+- 椤圭洰缃戠珯锛歨ttps://yizhongzhang-cyber.github.io/UTP/
+- 浠撳簱棣栭〉璇存槑锛歔README.md](../README.md)
+- 婧愮爜浠撳簱锛歨ttps://github.com/yizhongzhang-cyber/UTP
 
 ---
 
-## 安装
+## 瀹夎
 
-前置条件：Git、Python 3.10+。Rust 与 Z3 由安装脚本自动处理。
-
+鍓嶇疆鏉′欢锛欸it銆丳ython 3.10+銆俁ust 涓?Z3 鐢卞畨瑁呰剼鏈嚜鍔ㄥ鐞嗐€?
 ### Windows
 
 ```powershell
@@ -42,64 +40,57 @@ cd UTP
 bash setup.sh
 ```
 
-安装完成后，编辑 `.utp-config.json`，填入 LLM 的 `api_key`。可从 `.utp-config.example.json` 复制。
-
+瀹夎瀹屾垚鍚庯紝缂栬緫 `.utp-config.json`锛屽～鍏?LLM 鐨?`api_key`銆傚彲浠?`.utp-config.example.json` 澶嶅埗銆?
 ---
 
-## 快速开始
-
+## 蹇€熷紑濮?
 ```powershell
-# 冒烟测试
+# 鍐掔儫娴嬭瘯
 .\utp-verify\target\release\utp-verify.exe demo
 
-# 验证示例函数
+# 楠岃瘉绀轰緥鍑芥暟
 python run.py --file examples\banking.py --func transfer `
   --req "moves amount from fromBalance to toBalance, neither balance goes negative"
 ```
 
-`examples/` 目录包含示例源码和规格文件，已随仓库发布。`download/` 仅用于本地安装缓存，不会上传。
-
+`examples/` 鐩綍鍖呭惈绀轰緥婧愮爜鍜岃鏍兼枃浠讹紝宸查殢浠撳簱鍙戝竷銆俙download/` 浠呯敤浜庢湰鍦板畨瑁呯紦瀛橈紝涓嶄細涓婁紶銆?
 ---
 
-## 验证命令
+## 楠岃瘉鍛戒护
 
-| 命令 | 用途 |
+| 鍛戒护 | 鐢ㄩ€?|
 |---|---|
-| `check` | 检查 Design 规格的前置/后置条件与不变量 |
-| `refine` | 检查实现是否精化规格 |
-| `machine` | 状态机 safety / liveness / LTL / 活锁 |
-| `concurrent` | 并发系统联合不变量、死锁、活锁 |
-| `protocol` | 服务接口兼容性 |
-| `complete` | 规格完备性（前置过强 / 后置过弱） |
-| `probabilistic` | 概率义务 |
-| `batch` | 批量验证目录中的 JSON 规格 |
+| `check` | 妫€鏌?Design 瑙勬牸鐨勫墠缃?鍚庣疆鏉′欢涓庝笉鍙橀噺 |
+| `refine` | 妫€鏌ュ疄鐜版槸鍚︾簿鍖栬鏍?|
+| `machine` | 鐘舵€佹満 safety / liveness / LTL / 娲婚攣 |
+| `concurrent` | 骞跺彂绯荤粺鑱斿悎涓嶅彉閲忋€佹閿併€佹椿閿?|
+| `protocol` | 鏈嶅姟鎺ュ彛鍏煎鎬?|
+| `complete` | 瑙勬牸瀹屽鎬э紙鍓嶇疆杩囧己 / 鍚庣疆杩囧急锛?|
+| `probabilistic` | 姒傜巼涔夊姟 |
+| `batch` | 鎵归噺楠岃瘉鐩綍涓殑 JSON 瑙勬牸 |
 
-查看版本：
-
+鏌ョ湅鐗堟湰锛?
 ```powershell
 .\utp-verify\target\release\utp-verify.exe --version
 ```
 
 ---
 
-## 支持的语言
+## 鏀寔鐨勮瑷€
 
-Python、TypeScript / JavaScript、Go、Java / Kotlin、C#、C / C++、Verilog / SystemVerilog、VHDL、Solidity。
-
+Python銆乀ypeScript / JavaScript銆丟o銆丣ava / Kotlin銆丆#銆丆 / C++銆乂erilog / SystemVerilog銆乂HDL銆丼olidity銆?
 ---
 
-## 文档与网页
-
-| 文件 | 说明 |
+## 鏂囨。涓庣綉椤?
+| 鏂囦欢 | 璇存槑 |
 |---|---|
-| [README.md](../README.md) | 仓库首页 Markdown 说明 |
-| [index.html](index.html) | 项目介绍网页 |
-| [../bench/README.md](../bench/README.md) | 基准测试说明 |
-| [../LICENSE](../LICENSE) | AGPL-3.0 许可证 |
-| [../NOTICE](../NOTICE) | 版权与双协议说明 |
+| [README.md](../README.md) | 浠撳簱棣栭〉 Markdown 璇存槑 |
+| [index.html](index.html) | 椤圭洰浠嬬粛缃戦〉 |
+| [../bench/README.md](../bench/README.md) | 鍩哄噯娴嬭瘯璇存槑 |
+| [../LICENSE](../LICENSE) | AGPL-3.0 璁稿彲璇?|
+| [../NOTICE](../NOTICE) | 鐗堟潈涓庡弻鍗忚璇存槑 |
 
 ---
 
-## 许可证
-
-AGPL-3.0 双协议（dual license）。默认采用 GNU AGPL-3.0（OSI 认证的自由软件协议）：可自由使用、学习、修改与再分发；若基于本工具构建产品或网络服务，需同样以 AGPL-3.0 开源。商业闭源使用可另行向作者 Dr. Yizhong Zhang（张逸中）购买商业授权。
+## 璁稿彲璇?
+AGPL-3.0 鍙屽崗璁紙dual license锛夈€傞粯璁ら噰鐢?GNU AGPL-3.0锛圤SI 璁よ瘉鐨勮嚜鐢辫蒋浠跺崗璁級锛氬彲鑷敱浣跨敤銆佸涔犮€佷慨鏀逛笌鍐嶅垎鍙戯紱鑻ュ熀浜庢湰宸ュ叿鏋勫缓浜у搧鎴栫綉缁滄湇鍔★紝闇€鍚屾牱浠?AGPL-3.0 寮€婧愩€傚晢涓氶棴婧愪娇鐢ㄥ彲鍙﹁鍚戜綔鑰?Dr. Yizhong Zhang锛堝紶閫镐腑锛夎喘涔板晢涓氭巿鏉冦€?
