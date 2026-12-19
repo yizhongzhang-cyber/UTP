@@ -352,7 +352,7 @@ code {
         </div>
         <div class="lean-block">
           <div class="lean-label">Lean 4 方向</div>
-          <p>Mathlib4 的 <code>ODE</code> 和 <code>Analysis.SpecificLimits</code> 提供了实分析基础。可以在 Lean 中<strong>证明离散状态机是 HCSP 的子理论</strong>：你的 <code>StateMachine</code> IR 对应于驻留时间为零的 HCSP 程序。这使你们现有的验证结果在理论上与 HCSP 体系衔接。</p>
+          <p>Mathlib4 的 <code>ODE</code> 和 <code>Analysis.SpecificLimits</code> 提供了实分析基础。可以在 Lean 中<strong>证明离散状态机是 HCSP 的子理论</strong>：你的 <code>StateMachine</code> IR 对应于驻留时间为零的 HCSP 程序。这使你们现有的验证结果在理论上与 HCSP 体系衔接。<strong>2026-12-19 落地：</strong><code>lean/hcsp_cert.lean</code>（依赖 Mathlib4 Analysis.ODE）完成了此方向的 Lean 形式化——定义了含驻留时间的连续演化段 <code>ContEvolution</code>，证明了 <code>discreteJump</code>（零驻留时间的离散跳转是 HCSP 特例，flow 为常函数，边界恒 True）的有效性，以 <code>embedDiscrete</code> 将任意 SM 轨迹嵌入为 HCSP 零驻留迹序列（<code>embedDiscrete_all_valid</code> 证明全部嵌入演化有效），并通过 Mathlib <code>is_const_of_deriv_eq_zero</code> 证明 <code>zero_ode_constant</code>（零 ODE 解为常函数）及 <code>zero_ode_solution</code>（唯一解等于初值）。<code>hcsp_embedding_summary</code> 汇总定理统一了上述结论。<code>lake build</code> EXIT 0（5736 jobs，含 Mathlib4）。</p>
         </div>
       </div>
     </article>
@@ -432,9 +432,9 @@ code {
         </tr>
         <tr>
           <td>混合系统 HCSP</td>
-          <td><span class="dot dot-partial"></span>He Jifeng 有理论</td>
+          <td><span class="dot dot-partial"></span>SM↪HCSP 离散嵌入 Lean 核查通过（Mathlib4）</td>
           <td>非线性时否</td>
-          <td>硬件/物理模块空缺</td>
+          <td><code>hcsp_cert.lean</code>：零驻留嵌入 + 零 ODE 唯一性</td>
         </tr>
         <tr>
           <td>CSP 健康性 R1–R3</td>
