@@ -24,30 +24,6 @@ jobs:
         run: cargo build --release --bin utp-verify --bin utp-mcp
         working-directory: utp-verify
 
-      - name: Download Z3 (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ProgressPreference = 'SilentlyContinue'
-          New-Item -ItemType Directory -Force tools | Out-Null
-          Invoke-WebRequest `
-            -Uri "https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/z3-5.5.0-x64-win.zip" `
-            -OutFile "tools/z3.zip"
-          Expand-Archive -Path "tools/z3.zip" -DestinationPath "tools" -Force
-          Remove-Item "tools/z3.zip" -ErrorAction SilentlyContinue
-
-      - name: Download Z3 (Linux)
-        if: runner.os == 'Linux'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force tools | Out-Null
-          Invoke-WebRequest `
-            -Uri "https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/z3-5.5.0-x64-linux.zip" `
-            -OutFile "tools/z3-linux.zip"
-          Expand-Archive -Path "tools/z3-linux.zip" -DestinationPath "tools" -Force
-          Remove-Item "tools/z3-linux.zip" -ErrorAction SilentlyContinue
-          chmod +x tools/z3-5.5.0-x64-linux/bin/z3
-
       - name: Package Windows release
         if: runner.os == 'Windows'
         shell: pwsh
