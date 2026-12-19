@@ -251,7 +251,7 @@ bench/               37 benchmark specs (functions / machines / concurrent / pro
 docs/                Markdown documentation and the project homepage
 tools/               spec_diff.py and helper scripts
 VERSION              Current software version
-research/            Formal proofs (Lean 4) and technical reports — maintained separately
+lean/                Lean 4 proof certificates emitted by the verifier
 .utp-config.json     LLM + tool configuration (never committed — copy from .utp-config.example.json)
 ```
 
