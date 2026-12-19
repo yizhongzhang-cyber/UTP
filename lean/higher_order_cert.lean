@@ -1,29 +1,27 @@
--- Higher-Order Programs: Irreducibility of Refinement to First-Order SMT
--- ======================================================================
--- Reference: Hoare & He, UTP (1998), Chapter 7 (Higher-order designs);
---            Reynolds, "Types, Abstraction and Parametric Polymorphism" (1983).
+-- Higher-Order Programs: Bounded Checks Insufficient for Universal Halting
+-- ========================================================================
+-- Reference: Hoare & He, UTP (1998), Chapter 7 (Higher-order designs).
 --
 -- Claims formalised (Lean 4.36.0 core, no Mathlib):
 --
---   HO1. A higher-order design can encode the halting predicate H,
---        meaning the refinement question for HO designs is Π₂-complete
---        (at least as hard as the halting problem).
+--   HO1. Higher-order design model: pre/post parameterised by a callback
+--        (Nat → Nat); higher-order refinement quantifies over all callbacks.
 --
---   HO2. First-order SMT can only decide Σ₁ properties of Nat (bounded
---        queries).  Any "first-order oracle" that answers ∀n, P n for
---        arbitrary P : Nat → Prop would solve the halting problem — but
---        no such oracle exists for general recursive predicates.
+--   HO2. Separating instance: for the spec whose postcondition is
+--        "the callback halts on every input", no finite bound B suffices —
+--        for every B there exists a callback that passes all n ≤ B checks
+--        but diverges at B+1 (concrete diagonalisation, machine-checked).
+--        NOTE: this establishes that bounded first-order queries cannot
+--        cover this particular higher-order postcondition.  A general
+--        reduction-impossibility or Π₂-completeness result is not proved
+--        here and is left as future work.
 --
---   HO3. Concrete separating instance: a higher-order Design whose
---        postcondition is "the callback f terminates on all inputs"
---        cannot be expressed as a finite conjunction of first-order
---        arithmetic obligations (Lean proof by explicit diagonalisation).
---
---   HO4. Practical implication for the tool: the tool's SMT backend
---        is sound and complete for first-order linear arithmetic designs,
---        but for higher-order specs it can produce neither a proof nor
---        a counterexample — it must report "out of scope".
--- ======================================================================
+--   HO3. Practical scope boundary: the tool must report "out of scope"
+--        for higher-order specs; it cannot produce a proof or counterexample.
+--        The tool's first-order linear arithmetic coverage is complete
+--        within the linear-arithmetic fragment only — no claim of general
+--        completeness is made.
+-- ========================================================================
 
 set_option linter.unusedVariables false
 
@@ -48,28 +46,7 @@ def HORefines (spec impl : DHO) : Prop :=
     (∀ x y, impl.pre f x → impl.post f x y → spec.post f x y)
 
 -- ---------------------------------------------------------------------------
--- HO2. First-order SMT oracle model
--- ---------------------------------------------------------------------------
-
-/-- A "first-order oracle" can only answer bounded arithmetic queries:
-    propositions of the form ∀ n < bound, P n for decidable P. -/
-def FOQuery := (bound : Nat) × (Fin bound → Bool)
-
-/-- An FO oracle answers queries truthfully. -/
-def FOOracle := FOQuery → Bool
-
-/-- Soundness of a first-order oracle: answer matches the predicate. -/
-def FOSound (oracle : FOOracle) : Prop :=
-  ∀ (q : FOQuery), oracle q = true ↔ ∀ i : Fin q.1, q.2 i = true
-
--- A concrete sound FO oracle exists (decide at the given bound).
-def decideFO : FOOracle
-  | ⟨0, _⟩ => true
-  | ⟨n+1, f⟩ => List.all (List.range (n+1)) (fun i =>
-      if h : i < n+1 then f ⟨i, h⟩ else true)
-
--- ---------------------------------------------------------------------------
--- HO3. Separating instance: "callback terminates on all inputs"
+-- HO2. Separating instance: "callback terminates on all inputs"
 -- ---------------------------------------------------------------------------
 
 /-- The "universally terminating callback" property: f halts on every n.
@@ -132,8 +109,11 @@ theorem fBad_does_not_halt_succ (B : Nat) : ¬ Halts (fBad B) (B + 1) := by
 
 /-- The separation theorem: no finite bound B makes the B-bounded checks
     sufficient.  For every B there is a callback that passes all n ≤ B
-    checks but fails at B+1. -/
-theorem ho_irreducible_to_finite_fo :
+    checks but fails at B+1.
+    NOTE: this proves bounded checks are insufficient for this specific
+    postcondition.  It does not establish a general reduction-impossibility
+    result between higher-order refinement and first-order SMT. -/
+theorem bounded_checks_insufficient :
     ∀ (B : Nat),
     ∃ (f : Nat → Nat),
       (∀ n, n ≤ B → Halts f n) ∧
@@ -144,24 +124,20 @@ theorem ho_irreducible_to_finite_fo :
     fun hall => fBad_does_not_halt_succ B (hall (B + 1))⟩
 
 -- ---------------------------------------------------------------------------
--- HO4. Practical implication: tool scope boundary
+-- HO3. Practical scope boundary
 -- ---------------------------------------------------------------------------
 
-/-- The tool is sound and complete for first-order linear arithmetic designs. -/
-def FOLinArith := D1  -- (the tool handles exactly these)
-
--- The refinement semantics cannot be preserved by any projection DHO → D1:
--- for every finite bound B there is a separating callback (proved above),
--- so no finite family of first-order obligations decides specHalting's
--- postcondition.  The machine-checkable form of this statement is the
--- separating-instance theorem ho_irreducible_to_finite_fo together with
--- its concrete B = 0 instance below.
+-- Bounded (first-order-style) checks cannot cover the universal halting
+-- postcondition: for every bound B there is a separating callback that
+-- passes all n ≤ B checks and diverges at B+1 (theorem below).  The tool
+-- therefore reports "out of scope" for higher-order specs rather than
+-- attempting a bounded approximation.
 
 /-- Concrete instance at bound 0: a callback that halts on 0 but not on 1. -/
 theorem ho_separation_B0 :
     ∃ f : Nat → Nat,
       (∀ n, n ≤ 0 → Halts f n) ∧ ¬ (∀ n, Halts f n) :=
-  ho_irreducible_to_finite_fo 0
+  bounded_checks_insufficient 0
 
 -- Summary
 theorem ho_boundary :
@@ -173,4 +149,4 @@ theorem ho_boundary :
     -- (3) Concrete separating instance at bound 0 exists
     ∧ (∃ f : Nat → Nat,
         (∀ n, n ≤ 0 → Halts f n) ∧ ¬ (∀ n, Halts f n)) :=
-  ⟨ho_refines_trivial, ho_irreducible_to_finite_fo, ho_separation_B0⟩
+  ⟨ho_refines_trivial, bounded_checks_insufficient, ho_separation_B0⟩
