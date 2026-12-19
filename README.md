@@ -9,7 +9,7 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 - Repository: https://github.com/yizhongzhang-cyber/UTP
 - Documentation: [docs/README.md](docs/README.md)
 - Project page: [docs/index.html](docs/index.html)
-- License: [Business Source License 1.1](LICENSE)
+- License: AGPL-3.0 (dual-licensed; commercial license available) — see [LICENSE](LICENSE)
 
 ## Contents
 
@@ -656,5 +656,13 @@ utp-verify machine --spec examples\order_flow_correct.json
 
 ## License
 
-This project is released under the [Business Source License 1.1](LICENSE).
-Personal, academic, and non-commercial open-source use is allowed if attribution to Dr. Yizhong Zhang is retained. Commercial use requires written permission from the author.
+UTP Verify is dual-licensed:
+
+- **AGPL-3.0** (default, [LICENSE](LICENSE)) — free software, OSI-approved.
+  You may use, study, modify, and redistribute it freely. If you build a
+  product or service on it and expose it over a network, your own source
+  must also be released under AGPL-3.0.
+- **Commercial license** — if AGPL-3.0's copyleft does not fit your use
+  case (closed-source commercial product, SaaS without source disclosure),
+  a separate commercial license is available from the author,
+  Dr. Yizhong Zhang (张逸中).

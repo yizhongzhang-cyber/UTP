@@ -89,4 +89,4 @@ Python、TypeScript / JavaScript、Go、Java / Kotlin、C#、C / C++、Verilog /
 
 ## 许可证
 
-Business Source License 1.1。个人、学术与非商业开源使用需保留作者署名；商业使用需获得作者书面授权。作者：Dr. Yizhong Zhang（张逸中）。
+AGPL-3.0 双协议（dual license）。默认采用 GNU AGPL-3.0（OSI 认证的自由软件协议）：可自由使用、学习、修改与再分发；若基于本工具构建产品或网络服务，需同样以 AGPL-3.0 开源。商业闭源使用可另行向作者 Dr. Yizhong Zhang（张逸中）购买商业授权。
