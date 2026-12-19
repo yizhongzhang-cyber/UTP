@@ -1,0 +1,173 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    name: "Build (${{ matrix.os }})"
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+      fail-fast: false
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build verifier and MCP server
+        run: cargo build --release --bin utp-verify --bin utp-mcp
+        working-directory: utp-verify
+
+      - name: Download Z3 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          New-Item -ItemType Directory -Force tools | Out-Null
+          Invoke-WebRequest `
+            -Uri "https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/z3-5.5.0-x64-win.zip" `
+            -OutFile "tools/z3.zip"
+          Expand-Archive -Path "tools/z3.zip" -DestinationPath "tools" -Force
+          Remove-Item "tools/z3.zip" -ErrorAction SilentlyContinue
+
+      - name: Download Z3 (Linux)
+        if: runner.os == 'Linux'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force tools | Out-Null
+          Invoke-WebRequest `
+            -Uri "https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/z3-5.5.0-x64-linux.zip" `
+            -OutFile "tools/z3-linux.zip"
+          Expand-Archive -Path "tools/z3-linux.zip" -DestinationPath "tools" -Force
+          Remove-Item "tools/z3-linux.zip" -ErrorAction SilentlyContinue
+          chmod +x tools/z3-5.5.0-x64-linux/bin/z3
+
+      - name: Package Windows release
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $dir = "dist/utp-verify-$tag-windows-x64"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item "utp-verify/target/release/utp-verify.exe" "$dir/utp-verify.exe"
+          Copy-Item "utp-verify/target/release/utp-mcp.exe"    "$dir/utp-mcp.exe"
+          Copy-Item "synth.py"                     "$dir/"
+          Copy-Item "run.py"                        "$dir/"
+          Copy-Item "requirements.txt"              "$dir/"
+          Copy-Item "setup.ps1"                     "$dir/"
+          Copy-Item "setup.sh"                      "$dir/"
+          Copy-Item ".utp-config.example.json"      "$dir/"
+          Copy-Item "README.md"                     "$dir/"
+          Copy-Item "LICENSE"                       "$dir/"
+          Copy-Item -Recurse "examples"             "$dir/examples"
+          Compress-Archive -Path "$dir" -DestinationPath "dist/utp-verify-$tag-windows-x64.zip" -Force
+
+      - name: Package Linux release
+        if: runner.os == 'Linux'
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $dir = "dist/utp-verify-$tag-linux-x64"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item "utp-verify/target/release/utp-verify" "$dir/utp-verify"
+          Copy-Item "utp-verify/target/release/utp-mcp"    "$dir/utp-mcp"
+          chmod +x "$dir/utp-verify"
+          chmod +x "$dir/utp-mcp"
+          Copy-Item "synth.py"                     "$dir/"
+          Copy-Item "run.py"                        "$dir/"
+          Copy-Item "requirements.txt"              "$dir/"
+          Copy-Item "setup.ps1"                     "$dir/"
+          Copy-Item "setup.sh"                      "$dir/"
+          Copy-Item ".utp-config.example.json"      "$dir/"
+          Copy-Item "README.md"                     "$dir/"
+          Copy-Item "LICENSE"                       "$dir/"
+          Copy-Item -Recurse "examples"             "$dir/examples"
+          tar -czf "dist/utp-verify-$tag-linux-x64.tar.gz" -C dist "utp-verify-$tag-linux-x64"
+
+      - name: Upload Windows artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: "dist/utp-verify-${{ github.ref_name }}-windows-x64.zip"
+          retention-days: 1
+
+      - name: Upload Linux artifact
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: "dist/utp-verify-${{ github.ref_name }}-linux-x64.tar.gz"
+          retention-days: 1
+
+  release:
+    name: Create GitHub Release
+    needs: [build]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: dist/
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-linux
+          path: dist/
+
+      - name: Determine prerelease flag
+        id: prerelease
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if ($tag -match "-") {
+            echo "is_prerelease=true" >> $env:GITHUB_OUTPUT
+          } else {
+            echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "${{ github.ref_name }}"
+          name: "UTP Verify ${{ github.ref_name }}"
+          draft: false
+          prerelease: ${{ steps.prerelease.outputs.is_prerelease }}
+          generate_release_notes: true
+          body: |
+            ## UTP Verify ${{ github.ref_name }}
+
+            Formal verification for AI-generated code, grounded in
+            **Unifying Theories of Programming** (C.A.R. Hoare & He Jifeng, 1998).
+
+            You vibe-code in seconds — UTP Verify proves whether the result
+            actually does what you said, or hands you a concrete counterexample.
+
+            ### Quick install
+
+            **Windows** — download `utp-verify-${{ github.ref_name }}-windows-x64.zip`,
+            extract, run `setup.ps1`.
+
+            **Linux** — download `utp-verify-${{ github.ref_name }}-linux-x64.tar.gz`,
+            extract, run `bash setup.sh`.
+
+            ### License
+
+            Dual-licensed: **AGPL-3.0** (open source) + commercial license available.
+            See [LICENSE](LICENSE) and contact Dr. Yizhong Zhang (张逸中) for commercial use.
+          files: |
+            dist/utp-verify-${{ github.ref_name }}-windows-x64.zip
+            dist/utp-verify-${{ github.ref_name }}-linux-x64.tar.gz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
