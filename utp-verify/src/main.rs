@@ -160,6 +160,28 @@ enum Commands {
         #[arg(long)]
         no_cache: bool,
     },
+    /// Deployment gate: verify all specs in a directory; exit 1 if any fail.
+    /// Emits SARIF, Lean certificates, and a JSON manifest for CI archiving.
+    Gate {
+        /// Directory containing JSON spec files (default: current dir)
+        #[arg(short, long, default_value = ".")]
+        dir: String,
+        /// Only verify files matching this glob pattern (e.g. "transfer_*.json")
+        #[arg(long)]
+        filter: Option<String>,
+        /// Write aggregated SARIF 2.1.0 output (all results, pass and fail)
+        #[arg(long)]
+        sarif_out: Option<String>,
+        /// Write Lean certificates for every Design spec into this directory
+        #[arg(long)]
+        lean_out_dir: Option<String>,
+        /// Write JSON gate manifest (totals + per-file results + gate PASS/FAIL)
+        #[arg(long)]
+        manifest_out: Option<String>,
+        /// Bypass the verification cache
+        #[arg(long)]
+        no_cache: bool,
+    },
 }
 
 fn emit_report(report: &Report, output: &str, spec: &str, sarif_out: &Option<String>) {
@@ -400,6 +422,9 @@ fn main() -> Result<()> {
             cache::record(&spec, None, "probabilistic", passed, no_cache);
             if !passed { std::process::exit(1); }
         }
+        Commands::Gate { dir, filter, sarif_out, lean_out_dir, manifest_out, no_cache } => {
+            run_gate(&dir, filter, sarif_out, lean_out_dir, manifest_out, no_cache)?;
+        }
     }
     Ok(())
 }
@@ -583,6 +608,257 @@ fn run_batch(
         } else {
             println!("SARIF written to {}", sarif_path);
         }
+    }
+
+    if fail_count > 0 { std::process::exit(1); }
+    Ok(())
+}
+
+/// Per-file gate result row.
+struct GateRow {
+    file: String,
+    kind: &'static str,
+    passed: bool,
+    details: Vec<String>,
+    /// Design body (Some only for parsed Design specs) for Lean emission.
+    design: Option<Design>,
+}
+
+/// Deployment gate: verify every JSON spec in `dir`, then emit SARIF,
+/// Lean certificates and a JSON manifest. Exit 1 if any spec failed.
+fn run_gate(
+    dir: &str,
+    filter: Option<String>,
+    sarif_out: Option<String>,
+    lean_out_dir: Option<String>,
+    manifest_out: Option<String>,
+    no_cache: bool,
+) -> Result<()> {
+    use std::path::Path;
+
+    let checker = SmtChecker::new();
+    let z3 = std::env::var("UTP_Z3").unwrap_or_else(|_| "z3".to_string());
+    let mc = smt::machine::SmMachineChecker::new(&z3);
+    let cc = smt::concurrent::ConcurrentChecker::new(&z3);
+
+    // Collect all .json files in the directory (same policy as run_batch).
+    let dir_path = Path::new(dir);
+    let mut entries: Vec<_> = std::fs::read_dir(dir_path)
+        .map_err(|e| anyhow::anyhow!("Cannot read dir {}: {}", dir, e))?
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            let p = e.path();
+            p.extension().and_then(|x| x.to_str()) == Some("json")
+        })
+        .map(|e| e.path())
+        .collect();
+    entries.sort();
+    // _GATE_COLLECT_PART2
+    // Apply optional glob filter (same logic as run_batch).
+    if let Some(ref pat) = filter {
+        let pat = pat.trim_matches('"');
+        entries.retain(|p| {
+            let fname = p.file_name().and_then(|f| f.to_str()).unwrap_or("");
+            if pat.starts_with('*') && pat.ends_with('*') {
+                fname.contains(&pat[1..pat.len()-1])
+            } else if pat.starts_with('*') {
+                fname.ends_with(&pat[1..])
+            } else if pat.ends_with('*') {
+                fname.starts_with(&pat[..pat.len()-1])
+            } else {
+                fname == pat
+            }
+        });
+    }
+
+    let total = entries.len();
+    if total == 0 {
+        eprintln!("gate: no JSON spec files found in {}", dir);
+        return Ok(());
+    }
+
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_else(|_| "0".into());
+
+    let mut rows: Vec<GateRow> = Vec::with_capacity(total);
+
+    for path in &entries {
+        let spec = path.to_string_lossy().to_string();
+        let raw = match std::fs::read_to_string(path) {
+            Ok(s) => s,
+            Err(e) => {
+                rows.push(GateRow { file: spec, kind: "unreadable", passed: false,
+                    details: vec![format!("read error: {}", e)], design: None });
+                continue;
+            }
+        };
+        let val: serde_json::Value = match serde_json::from_str(&raw) {
+            Ok(v) => v,
+            Err(e) => {
+                rows.push(GateRow { file: spec, kind: "invalid-json", passed: false,
+                    details: vec![format!("JSON parse error: {}", e)], design: None });
+                continue;
+            }
+        };
+        let kind = detect_spec_type(&val);
+        // _GATE_DISPATCH
+        let (report, design_opt): (Report, Option<Design>) = match kind {
+            "design" => {
+                match serde_json::from_value::<ir::Design>(val) {
+                    Ok(d) => {
+                        let result = checker.check_design(&d)?;
+                        let r = Report::from_check(&d, &result);
+                        let d_saved = d;
+                        (r, Some(d_saved))
+                    }
+                    Err(e) => (Report {
+                        design_name: path.file_name().and_then(|f| f.to_str())
+                            .unwrap_or("?").to_string(),
+                        passed: false,
+                        details: vec![format!("parse error: {}", e)],
+                        rule_id: "UTP001".into(),
+                    }, None),
+                }
+            }
+            "machine" => {
+                match serde_json::from_value::<ir::StateMachine>(val) {
+                    Ok(sm) => { let r = mc.check(&sm)?; (Report::from_machine(&r), None) }
+                    Err(e) => (Report { design_name: "?".into(), passed: false,
+                        details: vec![format!("parse error: {}", e)], rule_id: "UTP002".into() }, None),
+                }
+            }
+            "concurrent" => {
+                match serde_json::from_value::<ir::ConcurrentSystem>(val) {
+                    Ok(sys) => { let r = cc.check(&sys)?; (Report::from_concurrent(&r), None) }
+                    Err(e) => (Report { design_name: "?".into(), passed: false,
+                        details: vec![format!("parse error: {}", e)], rule_id: "UTP003".into() }, None),
+                }
+            }
+            "protocol" => {
+                match serde_json::from_value::<ir::Protocol>(val) {
+                    Ok(p) => { let r = checker.check_protocol(&p)?; (Report::from_protocol(&r), None) }
+                    Err(e) => (Report { design_name: "?".into(), passed: false,
+                        details: vec![format!("parse error: {}", e)], rule_id: "UTP004".into() }, None),
+                }
+            }
+            _ => (Report {
+                design_name: path.file_name().and_then(|f| f.to_str()).unwrap_or("?").to_string(),
+                passed: false,
+                details: vec!["unknown spec type".into()],
+                rule_id: "UTP001".into(),
+            }, None),
+        };
+        cache::record(&spec, None, "gate", report.passed, no_cache);
+        rows.push(GateRow { file: spec, kind, passed: report.passed,
+            details: report.details.clone(), design: design_opt });
+        // Print inline result
+        let icon = if report.passed { "✓" } else { "✗" };
+        let fname = path.file_name().and_then(|f| f.to_str()).unwrap_or("?");
+        println!("{} {} [{}]", icon, fname, kind);
+        if !report.passed {
+            for line in &report.details { println!("    {}", line); }
+        }
+    }
+
+    // Summary
+    let pass_count = rows.iter().filter(|r| r.passed).count();
+    let fail_count = rows.iter().filter(|r| !r.passed).count();
+    println!("\nGate: {} files  ✓ {}  ✗ {}", total, pass_count, fail_count);
+    let gate_verdict = if fail_count == 0 { "PASS" } else { "FAIL" };
+    println!("Gate verdict: {}", gate_verdict);
+    // _GATE_OUTPUT_PART
+    // Lean certificates for every parsed Design spec.
+    if let Some(ref lean_dir) = lean_out_dir {
+        std::fs::create_dir_all(lean_dir)
+            .map_err(|e| anyhow::anyhow!("Cannot create Lean dir {}: {}", lean_dir, e))?;
+        let mut emitted = 0usize;
+        for row in &rows {
+            if let Some(ref d) = row.design {
+                let stem = Path::new(&row.file)
+                    .file_stem().and_then(|s| s.to_str()).unwrap_or("spec");
+                let out_path = Path::new(lean_dir)
+                    .join(format!("{}_check_cert.lean", stem));
+                let content = lean_emit::emit_check(d, &ts);
+                std::fs::write(&out_path, content)
+                    .map_err(|e| anyhow::anyhow!("Cannot write Lean cert {}: {}", out_path.display(), e))?;
+                emitted += 1;
+            }
+        }
+        println!("Lean certificates written to {} ({} files)", lean_dir, emitted);
+    }
+
+    // Aggregated SARIF (all results, pass and fail).
+    if let Some(ref sarif_path) = sarif_out {
+        let mut all_results: Vec<serde_json::Value> = Vec::new();
+        for row in &rows {
+            let report = Report {
+                design_name: Path::new(&row.file)
+                    .file_stem().and_then(|s| s.to_str()).unwrap_or("?").to_string(),
+                passed: row.passed,
+                details: row.details.clone(),
+                rule_id: match row.kind {
+                    "design" => "UTP001",
+                    "machine" => "UTP002",
+                    "concurrent" => "UTP003",
+                    "protocol" => "UTP004",
+                    _ => "UTP001",
+                }.to_string(),
+            };
+            let sarif_str = report.to_sarif(&row.file);
+            let sarif_val: serde_json::Value =
+                serde_json::from_str(&sarif_str).unwrap_or_default();
+            if let Some(results) = sarif_val
+                .get("runs").and_then(|r| r.get(0))
+                .and_then(|r| r.get("results"))
+                .and_then(|r| r.as_array())
+            {
+                all_results.extend(results.iter().cloned());
+            }
+        }
+        let agg = serde_json::json!({
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "version": "2.1.0",
+            "runs": [{"tool": {"driver": {
+                "name": "utp-verify",
+                "informationUri": "https://github.com/yizhongzhang-cyber/UTP",
+                "version": env!("CARGO_PKG_VERSION"),
+                "rules": [
+                    {"id": "UTP001", "shortDescription": {"text": "design property violated"}},
+                    {"id": "UTP002", "shortDescription": {"text": "state machine property violated"}},
+                    {"id": "UTP003", "shortDescription": {"text": "concurrent system property violated"}},
+                    {"id": "UTP004", "shortDescription": {"text": "protocol compatibility violated"}},
+                    {"id": "UTP005", "shortDescription": {"text": "spec completeness warning"}},
+                ],
+            }}, "results": all_results}],
+        });
+        std::fs::write(sarif_path, agg.to_string())
+            .map_err(|e| anyhow::anyhow!("Cannot write SARIF to {}: {}", sarif_path, e))?;
+        println!("SARIF written to {}", sarif_path);
+    }
+
+    // JSON manifest.
+    if let Some(ref manifest_path) = manifest_out {
+        let results_json: Vec<serde_json::Value> = rows.iter().map(|row| {
+            serde_json::json!({
+                "file": row.file,
+                "type": row.kind,
+                "passed": row.passed,
+            })
+        }).collect();
+        let manifest = serde_json::json!({
+            "timestamp": ts,
+            "gate": gate_verdict,
+            "total": total,
+            "passed": pass_count,
+            "failed": fail_count,
+            "unknown": rows.iter().filter(|r| r.kind == "unknown" || r.kind == "invalid-json" || r.kind == "unreadable").count(),
+            "results": results_json,
+        });
+        std::fs::write(manifest_path, serde_json::to_string_pretty(&manifest).unwrap_or_default())
+            .map_err(|e| anyhow::anyhow!("Cannot write manifest to {}: {}", manifest_path, e))?;
+        println!("Manifest written to {}", manifest_path);
     }
 
     if fail_count > 0 { std::process::exit(1); }

@@ -9,11 +9,16 @@ on:
       - "examples/**"
       - ".github/workflows/verify.yml"
   push:
-    branches: [main]
+    branches: [main, master]
 
 jobs:
   verify:
-    runs-on: windows-latest
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+      fail-fast: false
+    runs-on: ${{ matrix.os }}
+
     steps:
       - uses: actions/checkout@v4
 
@@ -37,11 +42,13 @@ jobs:
         id: z3-cache
         uses: actions/cache@v4
         with:
-          path: tools/z3-5.5.0-x64-win
-          key: z3-5.5.0-x64-win
+          path: |
+            tools/z3-5.5.0-x64-win
+            tools/z3-5.5.0-x64-linux
+          key: z3-5.5.0-x64-${{ runner.os }}
 
-      - name: Download Z3
-        if: steps.z3-cache.outputs.cache-hit != 'true'
+      - name: Download Z3 (Windows)
+        if: steps.z3-cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
@@ -50,88 +57,125 @@ jobs:
             -Uri "https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/z3-5.5.0-x64-win.zip" `
             -OutFile "tools/z3.zip"
           Expand-Archive -Path "tools/z3.zip" -DestinationPath "tools" -Force
+          Remove-Item "tools/z3.zip" -ErrorAction SilentlyContinue
+
+      - name: Download Z3 (Linux)
+        if: steps.z3-cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force tools | Out-Null
+          Invoke-WebRequest `
+            -Uri "https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/z3-5.5.0-x64-linux.zip" `
+            -OutFile "tools/z3-linux.zip"
+          Expand-Archive -Path "tools/z3-linux.zip" -DestinationPath "tools" -Force
+          Remove-Item "tools/z3-linux.zip" -ErrorAction SilentlyContinue
+          chmod +x tools/z3-5.5.0-x64-linux/bin/z3
+
+      - name: Set UTP_Z3 path
+        id: z3path
+        shell: pwsh
+        run: |
+          if ("${{ runner.os }}" -eq "Windows") {
+            $z3 = "tools/z3-5.5.0-x64-win/bin/z3.exe"
+          } else {
+            $z3 = "tools/z3-5.5.0-x64-linux/bin/z3"
+          }
+          $fullZ3 = Join-Path ${{ github.workspace }} $z3
+          echo "UTP_Z3=$fullZ3" >> $env:GITHUB_ENV
+          Write-Host "UTP_Z3=$fullZ3"
 
       - name: Build verifier
         run: cargo build --release --bin utp-verify
         working-directory: utp-verify
 
-      - name: Run demo regression
+      - name: Set EXE variable and run demo
+        shell: pwsh
         env:
-          UTP_Z3: ${{ github.workspace }}\tools\z3-5.5.0-x64-win\bin\z3.exe
-        run: utp-verify\target\release\utp-verify.exe demo
+          UTP_Z3: ${{ env.UTP_Z3 }}
+        run: |
+          if ("${{ runner.os }}" -eq "Windows") {
+            $exe = "utp-verify/target/release/utp-verify.exe"
+          } else {
+            $exe = "utp-verify/target/release/utp-verify"
+          }
+          & $exe demo
 
       - name: Verify example specs
-        env:
-          UTP_Z3: ${{ github.workspace }}\tools\z3-5.5.0-x64-win\bin\z3.exe
         shell: pwsh
+        env:
+          UTP_Z3: ${{ env.UTP_Z3 }}
         run: |
-          $exe = "utp-verify\target\release\utp-verify.exe"
+          if ("${{ runner.os }}" -eq "Windows") {
+            $exe = "utp-verify/target/release/utp-verify.exe"
+          } else {
+            $exe = "utp-verify/target/release/utp-verify"
+          }
           $fail = $false
           # Specs that must PASS
           $passSpecs = @(
-            @{ spec = "examples\transfer_req_spec.json";    cmd = "check" },
-            @{ spec = "examples\transfer_spec.json";        cmd = "check" },
-            @{ spec = "examples\transfer_spec_fresh.json";  cmd = "check" },
-            @{ spec = "examples\transfer_ts_spec.json";     cmd = "check" },
-            @{ spec = "examples\transfer_go_spec.json";      cmd = "check" },
-            @{ spec = "examples\discount_spec.json";        cmd = "check" },
-            @{ spec = "examples\discount_req_spec.json";    cmd = "check" },
-            @{ spec = "examples\quantifier_test.json";      cmd = "check" },
-            @{ spec = "examples\str_ops_test.json";         cmd = "check" },
-            @{ spec = "examples\char_test.json";           cmd = "check" },
-            @{ spec = "examples\option_test.json";          cmd = "check" },
-            @{ spec = "examples\bitwise_test.json";         cmd = "check" },
-            @{ spec = "examples\bitwise_inv_test.json";     cmd = "check" },
-            @{ spec = "examples\wint_test.json";            cmd = "check" },
-            @{ spec = "examples\float_test.json";           cmd = "check" },
-            @{ spec = "examples\float_floor_test.json";     cmd = "check" },
-            @{ spec = "examples\floor_negative_test.json";  cmd = "check" },
-            @{ spec = "examples\intdiv_test.json";          cmd = "check" },
-            @{ spec = "examples\tuple_test.json";           cmd = "check" },
-            @{ spec = "examples\result_test.json";          cmd = "check" },
-            @{ spec = "examples\map_test.json";             cmd = "check" },
-            @{ spec = "examples\set_test.json";             cmd = "check" },
-            @{ spec = "examples\subset_test.json";          cmd = "check" },
-            @{ spec = "examples\enum_test.json";            cmd = "check" },
-            @{ spec = "examples\struct_test.json";          cmd = "check" },
-            @{ spec = "examples\frame_test.json";           cmd = "check" },
-            @{ spec = "examples\append_spec.json";          cmd = "check" },
-            @{ spec = "examples\truncate_spec.json";        cmd = "check" },
-            @{ spec = "examples\order_flow_correct.json";   cmd = "machine" },
-            @{ spec = "examples\counter_inductive.json";    cmd = "machine" },
-            @{ spec = "examples\vending_machine.json";      cmd = "machine" },
-            @{ spec = "examples\counter_sm.json";           cmd = "machine" },
-            @{ spec = "examples\traffic_hw_spec.json";      cmd = "machine" },
-            @{ spec = "examples\order_llm_spec.json";       cmd = "machine" },
-            @{ spec = "examples\mutex_correct.json";        cmd = "concurrent" },
-            @{ spec = "examples\train_gate_safe.json";      cmd = "concurrent" },
-            @{ spec = "examples\producer_consumer.json";    cmd = "concurrent" },
-            @{ spec = "examples\mutex_llm_spec.json";       cmd = "concurrent" },
-            @{ spec = "examples\protocol_compatible.json";  cmd = "protocol" },
-            @{ spec = "examples\api_protocol.json";         cmd = "protocol" },
-            @{ spec = "examples\ltl_always_test.json";      cmd = "machine" },
-            @{ spec = "examples\ltl_eventually_test.json";  cmd = "machine" },
-            @{ spec = "examples\ltl_until_test.json";       cmd = "machine" },
-            @{ spec = "examples\livelock_safe.json";        cmd = "machine" },
-            @{ spec = "examples\machine_struct_test.json"; cmd = "machine" },
-            @{ spec = "examples\complete_good.json";        cmd = "complete" },
-            @{ spec = "examples\nondet_safe.json";          cmd = "check" },
-            @{ spec = "examples\map_delete_test.json";      cmd = "check" },
-            @{ spec = "examples\set_remove_test.json";      cmd = "check" },
-            @{ spec = "examples\map_empty_test.json";       cmd = "check" },
-            @{ spec = "examples\map_forall_test.json";      cmd = "check" },
-            @{ spec = "examples\set_empty_test.json";       cmd = "check" },
-            @{ spec = "examples\map_exists_test.json";      cmd = "check" },
-            @{ spec = "examples\set_exists_test.json";      cmd = "check" },
-            @{ spec = "examples\solidity_cei_withdraw.json"; cmd = "check" },
-            @{ spec = "examples\solidity_reentrancy_guard.json"; cmd = "check" },
-            @{ spec = "examples\solidity_erc20_transfer.json"; cmd = "check" },
-            @{ spec = "examples\solidity_uint32_add.json"; cmd = "check" },
-            @{ spec = "examples\map_forall_bounded_test.json"; cmd = "check" },
-            @{ spec = "examples\map_exists_bounded_test.json"; cmd = "check" },
-            @{ spec = "examples\set_subset_bounded_test.json"; cmd = "check" },
-            @{ spec = "examples\solidity_uint256_add.json";    cmd = "check" },
-            @{ spec = "examples\map_haskey_bounded_test.json";  cmd = "check" }
+            @{ spec = "examples/transfer_req_spec.json";    cmd = "check" },
+            @{ spec = "examples/transfer_spec.json";        cmd = "check" },
+            @{ spec = "examples/transfer_spec_fresh.json";  cmd = "check" },
+            @{ spec = "examples/transfer_ts_spec.json";     cmd = "check" },
+            @{ spec = "examples/transfer_go_spec.json";     cmd = "check" },
+            @{ spec = "examples/discount_spec.json";        cmd = "check" },
+            @{ spec = "examples/discount_req_spec.json";    cmd = "check" },
+            @{ spec = "examples/quantifier_test.json";      cmd = "check" },
+            @{ spec = "examples/str_ops_test.json";         cmd = "check" },
+            @{ spec = "examples/char_test.json";            cmd = "check" },
+            @{ spec = "examples/option_test.json";          cmd = "check" },
+            @{ spec = "examples/bitwise_test.json";         cmd = "check" },
+            @{ spec = "examples/bitwise_inv_test.json";     cmd = "check" },
+            @{ spec = "examples/wint_test.json";            cmd = "check" },
+            @{ spec = "examples/float_test.json";           cmd = "check" },
+            @{ spec = "examples/float_floor_test.json";     cmd = "check" },
+            @{ spec = "examples/floor_negative_test.json";  cmd = "check" },
+            @{ spec = "examples/intdiv_test.json";          cmd = "check" },
+            @{ spec = "examples/tuple_test.json";           cmd = "check" },
+            @{ spec = "examples/result_test.json";          cmd = "check" },
+            @{ spec = "examples/map_test.json";             cmd = "check" },
+            @{ spec = "examples/set_test.json";             cmd = "check" },
+            @{ spec = "examples/subset_test.json";          cmd = "check" },
+            @{ spec = "examples/enum_test.json";            cmd = "check" },
+            @{ spec = "examples/struct_test.json";          cmd = "check" },
+            @{ spec = "examples/frame_test.json";           cmd = "check" },
+            @{ spec = "examples/append_spec.json";          cmd = "check" },
+            @{ spec = "examples/truncate_spec.json";        cmd = "check" },
+            @{ spec = "examples/order_flow_correct.json";   cmd = "machine" },
+            @{ spec = "examples/counter_inductive.json";    cmd = "machine" },
+            @{ spec = "examples/vending_machine.json";      cmd = "machine" },
+            @{ spec = "examples/counter_sm.json";           cmd = "machine" },
+            @{ spec = "examples/traffic_hw_spec.json";      cmd = "machine" },
+            @{ spec = "examples/order_llm_spec.json";       cmd = "machine" },
+            @{ spec = "examples/mutex_correct.json";        cmd = "concurrent" },
+            @{ spec = "examples/train_gate_safe.json";      cmd = "concurrent" },
+            @{ spec = "examples/producer_consumer.json";    cmd = "concurrent" },
+            @{ spec = "examples/mutex_llm_spec.json";       cmd = "concurrent" },
+            @{ spec = "examples/protocol_compatible.json";  cmd = "protocol" },
+            @{ spec = "examples/api_protocol.json";         cmd = "protocol" },
+            @{ spec = "examples/ltl_always_test.json";      cmd = "machine" },
+            @{ spec = "examples/ltl_eventually_test.json";  cmd = "machine" },
+            @{ spec = "examples/ltl_until_test.json";       cmd = "machine" },
+            @{ spec = "examples/livelock_safe.json";        cmd = "machine" },
+            @{ spec = "examples/machine_struct_test.json";  cmd = "machine" },
+            @{ spec = "examples/complete_good.json";        cmd = "complete" },
+            @{ spec = "examples/nondet_safe.json";          cmd = "check" },
+            @{ spec = "examples/map_delete_test.json";      cmd = "check" },
+            @{ spec = "examples/set_remove_test.json";      cmd = "check" },
+            @{ spec = "examples/map_empty_test.json";       cmd = "check" },
+            @{ spec = "examples/map_forall_test.json";      cmd = "check" },
+            @{ spec = "examples/set_empty_test.json";       cmd = "check" },
+            @{ spec = "examples/map_exists_test.json";      cmd = "check" },
+            @{ spec = "examples/set_exists_test.json";      cmd = "check" },
+            @{ spec = "examples/solidity_cei_withdraw.json";         cmd = "check" },
+            @{ spec = "examples/solidity_reentrancy_guard.json";     cmd = "check" },
+            @{ spec = "examples/solidity_erc20_transfer.json";       cmd = "check" },
+            @{ spec = "examples/solidity_uint32_add.json";           cmd = "check" },
+            @{ spec = "examples/map_forall_bounded_test.json";       cmd = "check" },
+            @{ spec = "examples/map_exists_bounded_test.json";       cmd = "check" },
+            @{ spec = "examples/set_subset_bounded_test.json";       cmd = "check" },
+            @{ spec = "examples/solidity_uint256_add.json";          cmd = "check" },
+            @{ spec = "examples/map_haskey_bounded_test.json";       cmd = "check" }
           )
           foreach ($case in $passSpecs) {
             if (Test-Path $case.spec) {
@@ -142,16 +186,16 @@ jobs:
               }
             }
           }
-          # Refinement checks (need both --spec and --imp)
+          # Refinement checks
           $refineChecks = @(
-            @{ spec = "examples\transfer_req_spec.json"; imp = "examples\transfer_impl_correct.json"; expect = 0 },
-            @{ spec = "examples\transfer_req_spec.json"; imp = "examples\transfer_impl_buggy.json";   expect = 1 },
-            @{ spec = "examples\discount_req_spec.json"; imp = "examples\discount_impl_correct.json"; expect = 0 },
-            @{ spec = "examples\discount_req_spec.json"; imp = "examples\discount_impl_buggy.json";   expect = 1 },
-            @{ spec = "examples\append_spec.json";       imp = "examples\append_impl_correct.json";   expect = 0 },
-            @{ spec = "examples\append_spec.json";       imp = "examples\append_impl_buggy.json";     expect = 1 },
-            @{ spec = "examples\truncate_spec.json";     imp = "examples\truncate_impl_correct.json"; expect = 0 },
-            @{ spec = "examples\truncate_spec.json";     imp = "examples\truncate_impl_buggy.json";   expect = 1 }
+            @{ spec = "examples/transfer_req_spec.json"; imp = "examples/transfer_impl_correct.json"; expect = 0 },
+            @{ spec = "examples/transfer_req_spec.json"; imp = "examples/transfer_impl_buggy.json";   expect = 1 },
+            @{ spec = "examples/discount_req_spec.json"; imp = "examples/discount_impl_correct.json"; expect = 0 },
+            @{ spec = "examples/discount_req_spec.json"; imp = "examples/discount_impl_buggy.json";   expect = 1 },
+            @{ spec = "examples/append_spec.json";       imp = "examples/append_impl_correct.json";   expect = 0 },
+            @{ spec = "examples/append_spec.json";       imp = "examples/append_impl_buggy.json";     expect = 1 },
+            @{ spec = "examples/truncate_spec.json";     imp = "examples/truncate_impl_correct.json"; expect = 0 },
+            @{ spec = "examples/truncate_spec.json";     imp = "examples/truncate_impl_buggy.json";   expect = 1 }
           )
           foreach ($r in $refineChecks) {
             if ((Test-Path $r.spec) -and (Test-Path $r.imp)) {
@@ -165,28 +209,28 @@ jobs:
           }
           # Buggy/invalid specs MUST fail
           $failSpecs = @(
-            @{ spec = "examples\order_flow_buggy.json";      cmd = "machine" },
-            @{ spec = "examples\mutex_buggy.json";           cmd = "concurrent" },
-            @{ spec = "examples\train_gate_unsafe.json";     cmd = "concurrent" },
-            @{ spec = "examples\protocol_incompatible.json"; cmd = "protocol" },
-            @{ spec = "examples\quantifier_fail.json";       cmd = "check" },
-            @{ spec = "examples\frame_violation.json";       cmd = "check" },
-            @{ spec = "examples\vacuous_test.json";          cmd = "check" },
-            @{ spec = "examples\subset_fail.json";           cmd = "check" },
-            @{ spec = "examples\ltl_fail_test.json";         cmd = "machine" },
-            @{ spec = "examples\livelock_buggy.json";        cmd = "machine" },
-            @{ spec = "examples\livelock_netchange.json";    cmd = "machine" },
-            @{ spec = "examples\complete_weak_post.json";    cmd = "complete" },
-            @{ spec = "examples\complete_strong_pre.json";   cmd = "complete" },
-            @{ spec = "examples\nondet_violation.json";      cmd = "check" },
-            @{ spec = "examples\map_delete_fail.json";      cmd = "check" },
-            @{ spec = "examples\map_forall_fail.json";      cmd = "check" },
-            @{ spec = "examples\set_empty_fail.json";        cmd = "check" },
-            @{ spec = "examples\map_exists_fail.json";      cmd = "check" },
-            @{ spec = "examples\set_exists_fail.json";      cmd = "check" },
-            @{ spec = "examples\map_forall_bounded_fail.json"; cmd = "check" },
-            @{ spec = "examples\map_exists_bounded_fail.json"; cmd = "check" },
-            @{ spec = "examples\map_haskey_bounded_fail.json"; cmd = "check" }
+            @{ spec = "examples/order_flow_buggy.json";      cmd = "machine" },
+            @{ spec = "examples/mutex_buggy.json";           cmd = "concurrent" },
+            @{ spec = "examples/train_gate_unsafe.json";     cmd = "concurrent" },
+            @{ spec = "examples/protocol_incompatible.json"; cmd = "protocol" },
+            @{ spec = "examples/quantifier_fail.json";       cmd = "check" },
+            @{ spec = "examples/frame_violation.json";       cmd = "check" },
+            @{ spec = "examples/vacuous_test.json";          cmd = "check" },
+            @{ spec = "examples/subset_fail.json";           cmd = "check" },
+            @{ spec = "examples/ltl_fail_test.json";         cmd = "machine" },
+            @{ spec = "examples/livelock_buggy.json";        cmd = "machine" },
+            @{ spec = "examples/livelock_netchange.json";    cmd = "machine" },
+            @{ spec = "examples/complete_weak_post.json";    cmd = "complete" },
+            @{ spec = "examples/complete_strong_pre.json";   cmd = "complete" },
+            @{ spec = "examples/nondet_violation.json";      cmd = "check" },
+            @{ spec = "examples/map_delete_fail.json";       cmd = "check" },
+            @{ spec = "examples/map_forall_fail.json";       cmd = "check" },
+            @{ spec = "examples/set_empty_fail.json";        cmd = "check" },
+            @{ spec = "examples/map_exists_fail.json";       cmd = "check" },
+            @{ spec = "examples/set_exists_fail.json";       cmd = "check" },
+            @{ spec = "examples/map_forall_bounded_fail.json"; cmd = "check" },
+            @{ spec = "examples/map_exists_bounded_fail.json"; cmd = "check" },
+            @{ spec = "examples/map_haskey_bounded_fail.json"; cmd = "check" }
           )
           foreach ($case in $failSpecs) {
             if (Test-Path $case.spec) {
@@ -200,18 +244,22 @@ jobs:
           if ($fail) { exit 1 }
 
       - name: SARIF output smoke
-        env:
-          UTP_Z3: ${{ github.workspace }}\tools\z3-5.5.0-x64-win\bin\z3.exe
         shell: pwsh
+        env:
+          UTP_Z3: ${{ env.UTP_Z3 }}
         run: |
-          $exe = "utp-verify\target\release\utp-verify.exe"
+          if ("${{ runner.os }}" -eq "Windows") {
+            $exe = "utp-verify/target/release/utp-verify.exe"
+          } else {
+            $exe = "utp-verify/target/release/utp-verify"
+          }
           $fail = $false
           $cases = @(
-            @{ args = @("check",     "--spec", "examples\transfer_req_spec.json"); rule = "UTP001" },
-            @{ args = @("machine",   "--spec", "examples\ltl_always_test.json");   rule = "UTP002" },
-            @{ args = @("concurrent","--spec", "examples\train_gate_safe.json");   rule = "UTP003" },
-            @{ args = @("protocol",  "--spec", "examples\api_protocol.json");      rule = "UTP004" },
-            @{ args = @("complete",  "--spec", "examples\complete_good.json");    rule = "UTP005" }
+            @{ args = @("check",      "--spec", "examples/transfer_req_spec.json"); rule = "UTP001" },
+            @{ args = @("machine",    "--spec", "examples/ltl_always_test.json");   rule = "UTP002" },
+            @{ args = @("concurrent", "--spec", "examples/train_gate_safe.json");   rule = "UTP003" },
+            @{ args = @("protocol",   "--spec", "examples/api_protocol.json");      rule = "UTP004" },
+            @{ args = @("complete",   "--spec", "examples/complete_good.json");     rule = "UTP005" }
           )
           foreach ($c in $cases) {
             $json = & $exe @($c.args + @("--output", "sarif", "--no-cache")) | ConvertFrom-Json
@@ -224,12 +272,15 @@ jobs:
           if ($fail) { exit 1 }
 
       - name: Batch command smoke
-        env:
-          UTP_Z3: ${{ github.workspace }}\tools\z3-5.5.0-x64-win\bin\z3.exe
         shell: pwsh
+        env:
+          UTP_Z3: ${{ env.UTP_Z3 }}
         run: |
-          $exe = "utp-verify\target\release\utp-verify.exe"
-          # Batch on a clean passing subset must exit 0 and report zero failures.
+          if ("${{ runner.os }}" -eq "Windows") {
+            $exe = "utp-verify/target/release/utp-verify.exe"
+          } else {
+            $exe = "utp-verify/target/release/utp-verify"
+          }
           $out = & $exe batch --dir examples --filter "solidity_*" --no-cache --sarif-out batch_smoke.sarif
           if ($LASTEXITCODE -ne 0) {
             Write-Host "::error::batch smoke unexpectedly failed"
@@ -244,25 +295,52 @@ jobs:
           Remove-Item batch_smoke.sarif -ErrorAction SilentlyContinue
           Write-Host "batch smoke ok"
 
+      - name: Gate command smoke
+        shell: pwsh
+        env:
+          UTP_Z3: ${{ env.UTP_Z3 }}
+        run: |
+          if ("${{ runner.os }}" -eq "Windows") {
+            $exe = "utp-verify/target/release/utp-verify.exe"
+          } else {
+            $exe = "utp-verify/target/release/utp-verify"
+          }
+          & $exe gate --dir examples --filter "solidity_*" `
+            --sarif-out gate_ci.sarif `
+            --manifest-out gate_ci_manifest.json `
+            --no-cache
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::gate smoke unexpectedly failed"
+            exit 1
+          }
+          $json = Get-Content gate_ci_manifest.json | ConvertFrom-Json
+          if ($json.gate -ne "PASS") {
+            Write-Host "::error::gate manifest says $($json.gate), expected PASS"
+            exit 1
+          }
+          Remove-Item gate_ci.sarif, gate_ci_manifest.json -ErrorAction SilentlyContinue
+          Write-Host "gate smoke ok"
+
       - name: Python synthesis smoke
         shell: pwsh
+        env:
+          UTP_Z3: ${{ env.UTP_Z3 }}
         run: |
           python -c "import synth, run; from synth import extract_function_sol; print('ok')"
           python -c "import synth, json; src = open('examples/banking.sol').read(); d = synth.extract_function_sol(src, 'transfer'); assert d['name'] == 'transfer' and d['_lang'] == 'sol'; print('sol-ok')"
-          $env:UTP_Z3 = "${{ github.workspace }}\tools\z3-5.5.0-x64-win\bin\z3.exe"
           python tools/spec_diff.py examples/transfer_req_spec.json examples/transfer_impl_correct.json
 
       - name: Lean certificate regression
+        if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          UTP_Z3: ${{ env.UTP_Z3 }}
         run: |
           $fail = $false
-          # Re-emit certificates for representative examples and re-check
-          # each with core Lean (omega) — a failing exit code is a regression
-          # of the dual-encoding contract.
-          $exe = "utp-verify\target\release\utp-verify.exe"
+          $exe = "utp-verify/target/release/utp-verify.exe"
           $cases = @(
-            @{ spec = "examples\transfer_req_spec.json";
-               imp  = "examples\transfer_impl_correct.json";
+            @{ spec = "examples/transfer_req_spec.json";
+               imp  = "examples/transfer_impl_correct.json";
                certs = @("check_transfer_cert.lean", "refine_transfer_cert.lean") }
           )
           foreach ($c in $cases) {
@@ -271,11 +349,10 @@ jobs:
             & $exe refine --spec $c.spec --imp $c.imp --lean-out $c.certs[1]
             if ($LASTEXITCODE -ne 0) { Write-Host "::error::refine cert emission failed"; $fail = $true }
           }
-          # Certificates already committed to the repo must also still check.
           $leanFiles = @(
-            "lean\transfer_cert.lean",
-            "lean\transfer_refine_cert.lean",
-            "lean\UtpCert.lean"
+            "lean/transfer_cert.lean",
+            "lean/transfer_refine_cert.lean",
+            "lean/UtpCert.lean"
           )
           $leanFiles += @("check_transfer_cert.lean", "refine_transfer_cert.lean")
           foreach ($f in $leanFiles) {

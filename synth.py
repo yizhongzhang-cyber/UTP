@@ -1035,6 +1035,20 @@ def _load_utp_config() -> dict:
 
 _UTP_CONFIG = _load_utp_config()
 
+
+def _verify_exe() -> Path:
+    """Locate the utp-verify binary (release preferred, debug fallback).
+    Cross-platform: .exe on Windows, no extension on Linux/macOS.
+    Returns the path regardless of whether it exists (callers check .exists()).
+    """
+    here = Path(__file__).resolve().parent
+    exe_name = "utp-verify.exe" if os.name == "nt" else "utp-verify"
+    for profile in ("release", "debug"):
+        cand = here / "utp-verify" / "target" / profile / exe_name
+        if cand.exists():
+            return cand
+    return here / "utp-verify" / "target" / "release" / exe_name
+
 # API base URL — .utp-config.json > env var > default
 API_BASE = (
     (_UTP_CONFIG.get("llm") or {}).get("api_base")
@@ -1238,10 +1252,7 @@ def synthesize_spec_verified(func_info: dict, requirement: str, api_key: str,
         spec = copy.deepcopy(_FAKE_LLM_TRANSFER_SPEC)
         spec["_verified"] = True
         # Run completeness check on the canned spec so _complete flag is set.
-        here_fake = Path(__file__).resolve().parent
-        vexe_fake = here_fake / "utp-verify" / "target" / "release" / "utp-verify.exe"
-        if not vexe_fake.exists():
-            vexe_fake = here_fake / "utp-verify" / "target" / "debug" / "utp-verify.exe"
+        vexe_fake = _verify_exe()
         if vexe_fake.exists():
             eff_z3 = z3_path or os.environ.get("UTP_Z3", "z3")
             env_fake = os.environ.copy()
@@ -1269,10 +1280,7 @@ def synthesize_spec_verified(func_info: dict, requirement: str, api_key: str,
             spec["_complete"] = False
         return spec
 
-    here = Path(__file__).resolve().parent
-    verify_exe = here / "utp-verify" / "target" / "debug" / "utp-verify.exe"
-    if not verify_exe.exists():
-        verify_exe = here / "utp-verify" / "target" / "release" / "utp-verify.exe"
+    verify_exe = _verify_exe()
 
     effective_z3 = z3_path or os.environ.get("UTP_Z3", "z3")
 
@@ -1517,10 +1525,7 @@ def synthesize_spec_voted(func_info: dict, requirement: str, api_key: str,
         groups[sig]["count"] += 1
 
     # Prefer groups whose design passes the Z3 check, then larger count.
-    here = Path(__file__).resolve().parent
-    verify_exe = here / "utp-verify" / "target" / "release" / "utp-verify.exe"
-    if not verify_exe.exists():
-        verify_exe = here / "utp-verify" / "target" / "debug" / "utp-verify.exe"
+    verify_exe = _verify_exe()
     effective_z3 = z3_path or os.environ.get("UTP_Z3", "z3")
 
     def z3_ok(design: dict) -> bool:
@@ -1646,10 +1651,7 @@ def synthesize_impl(func_info: dict, api_key: str, z3_path: str = "") -> dict:
         {"role": "user",   "content": user_msg},
     ]
 
-    here = Path(__file__).resolve().parent
-    verify_exe = here / "utp-verify" / "target" / "release" / "utp-verify.exe"
-    if not verify_exe.exists():
-        verify_exe = here / "utp-verify" / "target" / "debug" / "utp-verify.exe"
+    verify_exe = _verify_exe()
     effective_z3 = z3_path or os.environ.get("UTP_Z3", "z3")
 
     last_impl = None
@@ -2494,10 +2496,7 @@ def cmd_refine_loop(args, api_key: str) -> None:
     accumulated_req: str = args.req
 
     # Locate verifier exe (release preferred).
-    here = Path(__file__).resolve().parent
-    verify_exe = here / "utp-verify" / "target" / "release" / "utp-verify.exe"
-    if not verify_exe.exists():
-        verify_exe = here / "utp-verify" / "target" / "debug" / "utp-verify.exe"
+    verify_exe = _verify_exe()
     has_verifier = verify_exe.exists()
     effective_z3 = os.environ.get("UTP_Z3", "z3")
 
@@ -2669,10 +2668,7 @@ def _replace_function_in_source(source: str, func_name: str, new_func: str) -> s
 
 def cmd_repair(args, api_key: str) -> None:
     """R1: counterexample-driven code repair loop."""
-    here = Path(__file__).resolve().parent
-    verify_exe = here / "utp-verify" / "target" / "release" / "utp-verify.exe"
-    if not verify_exe.exists():
-        verify_exe = here / "utp-verify" / "target" / "debug" / "utp-verify.exe"
+    verify_exe = _verify_exe()
     has_verifier = verify_exe.exists()
     effective_z3 = os.environ.get("UTP_Z3", "z3")
     out_path = args.out or args.file
@@ -2776,10 +2772,7 @@ def cmd_repair(args, api_key: str) -> None:
 
 def cmd_auto_verify(args, api_key: str) -> None:
     """Auto-verify: spec from docstring/req + impl from code body → refine check."""
-    here = Path(__file__).resolve().parent
-    verify_exe = here / "utp-verify" / "target" / "release" / "utp-verify.exe"
-    if not verify_exe.exists():
-        verify_exe = here / "utp-verify" / "target" / "debug" / "utp-verify.exe"
+    verify_exe = _verify_exe()
     has_verifier = verify_exe.exists()
     effective_z3 = os.environ.get("UTP_Z3", "z3")
 
