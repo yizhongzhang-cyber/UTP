@@ -1,3 +1,15 @@
+<p align="center">
+  <img src="docs/assets/banner.png" alt="UTP Verify: formal verification for AI-generated code. Prove it. Don't just test it." width="920">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/version-0.2.0-fb6712" alt="Version 0.2.0">
+  <img src="https://img.shields.io/badge/license-AGPL--3.0-2a1a12" alt="License AGPL-3.0">
+  <img src="https://img.shields.io/badge/Z3-SMT-1f6feb" alt="Z3 SMT">
+  <img src="https://img.shields.io/badge/Lean-4-5c4ee5" alt="Lean 4">
+  <a href="https://yizhongzhang-cyber.github.io/UTP/"><img src="https://img.shields.io/badge/website-UTP%20Verify-fc9225" alt="Project website"></a>
+</p>
+
 # UTP Verify
 
 **Version 0.2.0**
@@ -6,14 +18,17 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 
 **Why it exists**: vibe-coding tools generate code faster than humans can review it. Tests sample; this tool proves — for all inputs.
 
-- Website: https://yizhongzhang-cyber.github.io/UTP/
-- Repository: https://github.com/yizhongzhang-cyber/UTP
-- Documentation: [docs/README.md](docs/README.md)
-- Project page: [docs/index.html](docs/index.html)
-- License: [AGPL-3.0](LICENSE) (dual-licensed; commercial license available)
+<p align="center">
+  <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> ·
+  <a href="https://github.com/yizhongzhang-cyber/UTP">Repository</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="docs/index.html">Project page</a> ·
+  <a href="LICENSE">AGPL-3.0</a>
+</p>
 
 ## Contents
 
+- [How it works](#how-it-works)
 - [Quick start](#quick-start)
 - [Supported languages](#supported-languages)
 - [Verification types](#verification-types)
@@ -23,6 +38,20 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 - [Spec JSON format](#spec-json-format-quick-reference)
 - [Examples](#examples)
 - [License](#license)
+
+---
+
+## How it works
+
+<p align="center">
+  <img src="docs/assets/pipeline.png" alt="UTP Verify pipeline: requirement, LLM spec, UTP IR, Z3 and Lean 4, then proof, counterexample, or repair" width="920">
+</p>
+
+1. You provide a function and a plain-English requirement.
+2. The LLM sees only the signature and the requirement, then writes a UTP Design spec.
+3. The Rust core encodes the program and the spec as UTP predicates.
+4. Z3 searches for a proof or a counterexample; Lean 4 independently checks the certificate.
+5. A failing run can feed the counterexample back into a repair loop.
 
 ---
 
@@ -231,6 +260,10 @@ Tools exposed (all accept a JSON string or a path to a .json file):
 
 ## Architecture
 
+<p align="center">
+  <img src="docs/assets/architecture.png" alt="UTP Verify architecture: LLM synthesis, UTP IR, and SMT/Z3 plus Lean 4, with CLI, pipeline, MCP, and report surfaces" width="920">
+</p>
+
 UTP Verify has three layers. The **IR layer** (Rust `ir/mod.rs`) encodes programs and specifications uniformly as UTP predicates over observation variables — `Pred` and `Expr` types that cover integer arithmetic, strings, sequences, maps, sets, bit-vectors, and state machine references. `BigLit` handles arbitrary-precision integer constants (uint256 scale). The **SMT layer** (`smt/mod.rs`, `smt/machine.rs`, `smt/concurrent.rs`) translates these predicates to SMT-LIB2 and discharges proof obligations through a standalone Z3 executable; refinement checks use framed implication, state machines use bounded reachability with optional k-induction, concurrent systems use interleaving product construction, and Map/Set quantifier predicates with a `bound` field are expanded inline to avoid Z3 quantifier instability. The **LLM synthesis layer** (`synth.py`) extracts function signatures from source files, sends only the signature and a natural-language requirement to an LLM, and parses the returned UTP Design JSON — the function body is never sent, so the spec is derived from intent, not from code.
 
 ---
@@ -248,7 +281,7 @@ synth.py             LLM spec synthesis (Python, 11 languages)
 run.py               End-to-end pipeline (--file single / --spec-dir batch)
 examples/            Sample specs and source files used by the README and CI
 bench/               37 benchmark specs (functions / machines / concurrent / protocol / prob)
-docs/                Markdown documentation and the project homepage
+docs/                Markdown documentation, homepage, and README artwork
 tools/               spec_diff.py and helper scripts
 VERSION              Current software version
 lean/                Lean 4 proof certificates emitted by the verifier

@@ -1,8 +1,20 @@
+<p align="center">
+  <img src="assets/banner.png" alt="UTP Verify" width="920">
+</p>
+
 # UTP Verify 文档
 
 **版本：0.2.0**
 
 UTP Verify 是面向 AI 生成代码的形式化验证工具。给定函数和自然语言需求，它会证明代码是否满足该需求；若不满足，则给出具体反例。
+
+<p align="center">
+  <img src="assets/pipeline.png" alt="验证流程：需求、规格合成、UTP IR、Z3 与 Lean 4、证明或反例" width="920">
+</p>
+
+<p align="center">
+  <img src="assets/architecture.png" alt="三层架构：LLM 规格合成、UTP IR、SMT/Z3 与 Lean 4" width="920">
+</p>
 
 - 项目网站：https://yizhongzhang-cyber.github.io/UTP/
 - 仓库首页说明：[README.md](../README.md)
