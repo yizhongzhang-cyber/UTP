@@ -177,4 +177,86 @@ tools/z3-*/          Z3 binary (downloaded by setup.ps1)
 }
 ```
 
-`Var` = pre-state value. `PrimedVar` = post-state value. Types: `Int`, `Bool`, `Str`, `Float`, `List(…)`.
+`Var` = pre-state value. `PrimedVar` = post-state value.
+
+### Supported types
+
+| Type | JSON syntax | Z3 encoding |
+|---|---|---|
+| `Int` | `"Int"` | Int |
+| `Bool` | `"Bool"` | Bool |
+| `Float` | `"Float"` | Real |
+| `Str` | `"Str"` | String |
+| `List(T)` | `{"List": "Int"}` | Seq |
+| `Option(T)` | `{"Option": "Int"}` | dual-var (`x__some` Bool + `x` T) |
+| `WInt{w}` | `{"WInt":{"width":8}}` | BitVec w |
+| `Tuple` | `{"Tuple":{"fields":["Int","Bool"]}}` | flattened (`t__0`, `t__1`) |
+| `Result<T,E>` | `{"ResultT":{"ok":"Int","err":"Int"}}` | dual-var (`r__ok` Bool + `r__val` T) |
+| `Map<K,V>` | `{"MapT":{"key":"Int","val":"Int"}}` | Array K V |
+| `Set<T>` | `{"SetT":{"elem":"Int"}}` | Array T Bool |
+| `Enum` | `{"EnumT":{"name":"Status"}}` | Int (named constants) |
+| `Struct` | `{"StructT":{"name":"Account"}}` | flattened fields |
+
+### Extended predicates
+
+| Predicate | JSON key | Meaning |
+|---|---|---|
+| Map membership | `MapHasKey` | `(select m k) ≠ sentinel` |
+| Set membership | `SetContains` | `(select s e) = true` |
+| Option presence | `IsSome` / `IsNone` | `x__some = true/false` |
+| Result state | `IsOk` / `IsErr` | `r__ok = true/false` |
+| Quantifier | `ForAll` / `Exists` | expanded over bounded range |
+
+### Extended expressions
+
+`Abs`, `Floor`, `Ceil` (Float only) · `MapGet` / `MapSet` · `SetAdd` · `TupleGet` · `FieldGet` · `EnumVal` · `OkVal` / `ErrVal` · `BitAnd` / `BitOr` / `BitXor` / `Shl` / `Shr`
+
+### Design extensions
+
+```json
+{
+  "name": "...",
+  "params": [...], "returns": [...],
+  "pre": "...", "post": "...",
+  "invariants": [],
+  "frame":   ["result"],
+  "enums":   [{"name": "Status", "variants": ["Pending","Paid","Shipped"]}],
+  "structs": [{"name": "Account", "fields": [{"name": "balance","ty":"Int"}]}]
+}
+```
+
+`frame` — names of variables the function may modify; all others get `x'=x` constraints automatically.
+
+### Output formats
+
+```powershell
+# Default human-readable text
+utp-verify check --spec spec.json
+
+# JSON (for tooling / MCP)
+utp-verify check --spec spec.json --output json
+
+# SARIF 2.1.0 (GitHub Code Scanning)
+utp-verify check --spec spec.json --output sarif
+
+# Skip Z3 if result is cached
+utp-verify check --spec spec.json          # auto-caches in .utp-cache.json
+utp-verify check --spec spec.json --no-cache  # bypass cache
+```
+
+### Python pipeline extras
+
+```powershell
+# Synthesise with multi-model voting (set UTP_MODELS=model1,model2,model3)
+python synth.py voted --file src\pay.py --func transfer --req "..."
+
+# Use docstring as requirement automatically
+python synth.py auto --file src\pay.py --func transfer --req-from-doc
+
+# Infer spec from test cases
+python synth.py from-tests --tests examples\transfer_tests.json --func transfer
+
+# Explain a counterexample in plain language (called automatically by run.py)
+python run.py --file src\pay.py --func transfer --req "..."
+# add --no-explain to skip LLM explanation
+```

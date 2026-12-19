@@ -76,19 +76,29 @@ jobs:
             @{ spec = "examples\option_test.json";          cmd = "check" },
             @{ spec = "examples\bitwise_test.json";         cmd = "check" },
             @{ spec = "examples\wint_test.json";            cmd = "check" },
+            @{ spec = "examples\float_test.json";           cmd = "check" },
+            @{ spec = "examples\float_floor_test.json";     cmd = "check" },
+            @{ spec = "examples\tuple_test.json";           cmd = "check" },
+            @{ spec = "examples\result_test.json";          cmd = "check" },
+            @{ spec = "examples\map_test.json";             cmd = "check" },
+            @{ spec = "examples\set_test.json";             cmd = "check" },
+            @{ spec = "examples\enum_test.json";            cmd = "check" },
+            @{ spec = "examples\struct_test.json";          cmd = "check" },
+            @{ spec = "examples\frame_test.json";           cmd = "check" },
+            @{ spec = "examples\append_spec.json";          cmd = "check" },
+            @{ spec = "examples\truncate_spec.json";        cmd = "check" },
             @{ spec = "examples\order_flow_correct.json";   cmd = "machine" },
             @{ spec = "examples\counter_inductive.json";    cmd = "machine" },
+            @{ spec = "examples\vending_machine.json";      cmd = "machine" },
+            @{ spec = "examples\counter_sm.json";           cmd = "machine" },
+            @{ spec = "examples\traffic_hw_spec.json";      cmd = "machine" },
+            @{ spec = "examples\order_llm_spec.json";       cmd = "machine" },
             @{ spec = "examples\mutex_correct.json";        cmd = "concurrent" },
-            @{ spec = "examples\protocol_compatible.json"; cmd = "protocol" },
-            @{ spec = "examples\float_test.json";       cmd = "check" },
-            @{ spec = "examples\float_floor_test.json"; cmd = "check" },
-            @{ spec = "examples\tuple_test.json";       cmd = "check" },
-            @{ spec = "examples\result_test.json";      cmd = "check" },
-            @{ spec = "examples\map_test.json";          cmd = "check" },
-            @{ spec = "examples\set_test.json";          cmd = "check" },
-            @{ spec = "examples\enum_test.json";         cmd = "check" },
-            @{ spec = "examples\struct_test.json";       cmd = "check" },
-            @{ spec = "examples\frame_test.json";         cmd = "check" }
+            @{ spec = "examples\train_gate_safe.json";      cmd = "concurrent" },
+            @{ spec = "examples\producer_consumer.json";    cmd = "concurrent" },
+            @{ spec = "examples\mutex_llm_spec.json";       cmd = "concurrent" },
+            @{ spec = "examples\protocol_compatible.json";  cmd = "protocol" },
+            @{ spec = "examples\api_protocol.json";         cmd = "protocol" }
           )
           foreach ($case in $passSpecs) {
             if (Test-Path $case.spec) {
@@ -104,7 +114,11 @@ jobs:
             @{ spec = "examples\transfer_req_spec.json"; imp = "examples\transfer_impl_correct.json"; expect = 0 },
             @{ spec = "examples\transfer_req_spec.json"; imp = "examples\transfer_impl_buggy.json";   expect = 1 },
             @{ spec = "examples\discount_req_spec.json"; imp = "examples\discount_impl_correct.json"; expect = 0 },
-            @{ spec = "examples\discount_req_spec.json"; imp = "examples\discount_impl_buggy.json";   expect = 1 }
+            @{ spec = "examples\discount_req_spec.json"; imp = "examples\discount_impl_buggy.json";   expect = 1 },
+            @{ spec = "examples\append_spec.json";       imp = "examples\append_impl_correct.json";   expect = 0 },
+            @{ spec = "examples\append_spec.json";       imp = "examples\append_impl_buggy.json";     expect = 1 },
+            @{ spec = "examples\truncate_spec.json";     imp = "examples\truncate_impl_correct.json"; expect = 0 },
+            @{ spec = "examples\truncate_spec.json";     imp = "examples\truncate_impl_buggy.json";   expect = 1 }
           )
           foreach ($r in $refineChecks) {
             if ((Test-Path $r.spec) -and (Test-Path $r.imp)) {
@@ -116,14 +130,15 @@ jobs:
               }
             }
           }
-          # Buggy specs MUST fail — a pass here is a regression
+          # Buggy/invalid specs MUST fail
           $failSpecs = @(
-            @{ spec = "examples\order_flow_buggy.json";       cmd = "machine" },
-            @{ spec = "examples\mutex_buggy.json";            cmd = "concurrent" },
-            @{ spec = "examples\protocol_incompatible.json";  cmd = "protocol" },
-            @{ spec = "examples\quantifier_fail.json";        cmd = "check" },
-            @{ spec = "examples\frame_violation.json";        cmd = "check" },
-            @{ spec = "examples\vacuous_test.json";           cmd = "check" }
+            @{ spec = "examples\order_flow_buggy.json";      cmd = "machine" },
+            @{ spec = "examples\mutex_buggy.json";           cmd = "concurrent" },
+            @{ spec = "examples\train_gate_unsafe.json";     cmd = "concurrent" },
+            @{ spec = "examples\protocol_incompatible.json"; cmd = "protocol" },
+            @{ spec = "examples\quantifier_fail.json";       cmd = "check" },
+            @{ spec = "examples\frame_violation.json";       cmd = "check" },
+            @{ spec = "examples\vacuous_test.json";          cmd = "check" }
           )
           foreach ($case in $failSpecs) {
             if (Test-Path $case.spec) {

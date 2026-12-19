@@ -331,7 +331,7 @@ code {
         </div>
         <div class="lean-block">
           <div class="lean-label">Lean 4 方向</div>
-          <p>Mathlib4 有 <code>MeasureTheory</code> 和 <code>Probability</code> 库。可以在 Lean 中<strong>形式化 pGCL 的期望变换器</strong>，然后证明：经典 UTP Design 是 pGCL 的一个特例（Dirac 分布的情形）。这个包含关系目前只在论文层面存在，没有机器验证的版本。</p>
+          <p>Mathlib4 有 <code>MeasureTheory</code> 和 <code>Probability</code> 库。可以在 Lean 中<strong>形式化 pGCL 的期望变换器</strong>，然后证明：经典 UTP Design 是 pGCL 的一个特例（Dirac 分布的情形）。这个包含关系目前只在论文层面存在，没有机器验证的版本。<strong>2026-12-19 落地：</strong><code>lean/pgcl_cert.lean</code>（依赖 Mathlib4 MeasureTheory）完成了此方向的 Lean 形式化——定义了 <code>PDesign</code>（含 Markov 核的概率 Design 结构），证明了确定性 UTP Design 通过 Dirac delta 嵌入为 pGCL 的特例（<code>lift_total_mass</code>：Dirac 核质量恒为 1；<code>wp_dirac</code>：Dirac 核下最弱前置期望等于点求值），并证明了 <code>wp_mono</code>（最弱前置期望关于奖励函数单调）。<code>pgcl_embedding_summary</code> 汇总定理统一了这三个结论。<code>lake build</code> EXIT 0（3694 jobs，含 Mathlib4）。</p>
         </div>
       </div>
     </article>
@@ -426,9 +426,9 @@ code {
         </tr>
         <tr>
           <td>概率程序</td>
-          <td><span class="dot dot-partial"></span>pGCL 有理论，SMT 未接</td>
+          <td><span class="dot dot-partial"></span>pGCL Dirac 嵌入 Lean 核查通过（Mathlib4）</td>
           <td>否</td>
-          <td>ML 推断代码无法验证</td>
+          <td><code>pgcl_cert.lean</code>：wp 单调性 + 经典 ↪ pGCL 包含</td>
         </tr>
         <tr>
           <td>混合系统 HCSP</td>

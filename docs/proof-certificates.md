@@ -207,8 +207,13 @@ Rust→Lean）各自证明同一命题，双向不一致时结果即为可疑—
 | 2026-12-18 | `lean bitwise_cert.lean`（含 `Int.ofNat(Nat.land …)` 编码，`simp_all;omega` 路径） | ✅ EXIT 0 |
 | 2026-12-18 | **阶段三 c：CSP R1–R3 健康性条件 Lean 移植** | |
 | 2026-12-18 | `lean/csp_r1_r3.lean` 生成：R1/R2/R3min 定义；通用进程与有界长度进程的健全性实例；`CSPHealthy` 结构体；工具可靠性边界定理 `tool_soundness_boundary`；文档化 R2 可达性缺口（开放研究项） | ✅ EXIT 0 |
+| 2026-12-19 | **Mathlib4 安装 + 阶段二遗留：通用符号乘数 Farkas 健全性定理** | |
+| 2026-12-19 | `lake update` 拉取 Mathlib4 v4.36.0（rev fc4f59e）及传递依赖（aesop/batteries/Cli 等），`lake exe cache get` 下载 9117 个预编译文件全部解压 | ✅ |
+| 2026-12-19 | `lean/UtpFarkas.lean`：`farkas_sound3` 通用 3 行 Farkas 健全性定理（符号系数 a_ij、常数 c_i、乘数 m_i，全为变量）——nlinarith 权重各行，linear_combination 由列消去条件推导 LHS=0，omega 关闭矛盾；`transfer_farkas_generic_instance` 将通用定理实例化为 transfer refine 的 farkas 捕获 | ✅ `lake build UtpFarkas` EXIT 0 |
 | 2026-12-19 | **阶段三 d：终止性 / 全正确性 Lean 移植（开放问题 01）** | |
 | 2026-12-19 | `lean/termination_cert.lean` 生成：`Reach0` 归纳见证 + `measure_terminates`（强归纳，度量严格递减 ⇒ 到达 0）；`refine_total_sound`（部分精化义务 + 实现存在性证据 ⇒ 规格全正确结论）；`obligations_do_not_imply_total`（无终止证据时义务可被发散反模型满足——工具健全性缺口机器核查）；`termination_by`/结构递归机制演示；`termination_boundary` 汇总定理 | ✅ EXIT 0（Lean 4.36.0 核心，无 Mathlib） |
-| 2026-12-19 | Mathlib4 依赖安装启动（lakefile 增依赖 + `lake update` + `lake exe cache get`，后台执行） | ⏳ 进行中 |
+| 2026-12-19 | Mathlib4 依赖安装启动（lakefile 增依赖 + `lake update` + `lake exe cache get`，后台执行） | ✅ 完成：缓存 9096 文件解压，`lake build Mathlib.Probability.Notation` 6024 jobs 通过 |
 | 2026-12-19 | **阶段三 e：高阶程序不可归约性 Lean 移植（开放问题 02）** | |
 | 2026-12-19 | `lean/higher_order_cert.lean`：`DHO`（高阶 Design 含回调参数）+ `HORefines`；`Halts` 归纳谓词；`fBad B`（对界 B 内收敛、B+1 发散的分离函数）；`fBad_halts_small`/`fBad_does_not_halt_succ`；`ho_irreducible_to_finite_fo`（对每个有限界 B 均有分离回调 ⇒ 高阶精化不可归约为有限一阶 SMT 族）；`ho_boundary` 汇总定理 | ✅ EXIT 0（Lean 4.36.0 核心，无 Mathlib） |
+| 2026-12-19 | **阶段三 f：概率程序 pGCL 嵌入（开放问题 03，需 Mathlib4）** | |
+| 2026-12-19 | `lean/pgcl_cert.lean`（Mathlib4 `MeasureTheory`）：`PDesign`（含 Markov 核的概率 Design）；`liftDeterministic`（确定性 UTP Design → Dirac delta pDesign）；`lift_total_mass`（Dirac 核质量 = 1，via `IsProbabilityMeasure`）；`wp` 最弱前置期望；`wp_mono`（奖励单调性）；`wp_dirac`（Dirac 核 wp = 点求值）；`pgcl_embedding_summary` 汇总定理 | ✅ lake build EXIT 0（3694 jobs，含 Mathlib） |
