@@ -19,6 +19,8 @@ UTP Verify 是面向 AI 生成代码的形式化验证工具。给定函数和�
 - 项目网站：https://yizhongzhang-cyber.github.io/UTP/
 - 仓库首页说明：[README.md](../README.md)
 - 源码仓库：https://github.com/yizhongzhang-cyber/UTP
+- 下载 v0.3.0：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.3.0/utp-verify-v0.3.0-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.3.0/utp-verify-v0.3.0-linux-x64.tar.gz)
+- 参与贡献：[CONTRIBUTING.md](../CONTRIBUTING.md)
 
 ---
 

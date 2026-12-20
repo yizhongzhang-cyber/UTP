@@ -3,7 +3,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.3.0-fb6712" alt="Version 0.3.0">
+  <a href="https://github.com/yizhongzhang-cyber/UTP/actions/workflows/verify.yml"><img src="https://github.com/yizhongzhang-cyber/UTP/actions/workflows/verify.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest"><img src="https://img.shields.io/github/v/release/yizhongzhang-cyber/UTP?color=fb6712" alt="Release"></a>
   <img src="https://img.shields.io/badge/license-AGPL--3.0-2a1a12" alt="License AGPL-3.0">
   <img src="https://img.shields.io/badge/Z3-SMT-1f6feb" alt="Z3 SMT">
   <img src="https://img.shields.io/badge/Lean-4-5c4ee5" alt="Lean 4">
@@ -20,14 +21,54 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 
 <p align="center">
   <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> ·
-  <a href="https://github.com/yizhongzhang-cyber/UTP">Repository</a> ·
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="docs/index.html">Project page</a> ·
+  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.3.0</a> ·
+  <a href="docs/README.md">中文文档</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
   <a href="LICENSE">AGPL-3.0</a>
 </p>
 
+## Try the demo
+
+The built-in demo needs no LLM key. `setup.ps1` installs Z3 and builds the verifier.
+
+```powershell
+git clone https://github.com/yizhongzhang-cyber/UTP
+cd UTP
+.\setup.ps1
+.\utp-verify\target\release\utp-verify.exe demo
+```
+
+Linux / macOS:
+
+```bash
+git clone https://github.com/yizhongzhang-cyber/UTP
+cd UTP
+bash setup.sh
+./utp-verify/target/release/utp-verify demo
+```
+
+The demo checks a correct bank transfer, then shows a concrete counterexample for a buggy one:
+
+```
+Case 1: Correct transfer implementation
+✓ All properties verified for `transfer_correct`
+
+Case 2: Buggy transfer (AI forgot balance check)
+✗ Property violation found in `transfer_buggy`
+  Counterexample:
+    from' = - 1
+    amount = 0
+```
+
+Downloads:
+
+- Windows: [utp-verify-v0.3.0-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.3.0/utp-verify-v0.3.0-windows-x64.zip)
+- Linux: [utp-verify-v0.3.0-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.3.0/utp-verify-v0.3.0-linux-x64.tar.gz)
+
 ## Contents
 
+- [Try the demo](#try-the-demo)
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
 - [Supported languages](#supported-languages)
@@ -285,6 +326,9 @@ docs/                Markdown documentation, homepage, and README artwork
 tools/               spec_diff.py and helper scripts
 VERSION              Current software version
 lean/                Lean 4 proof certificates emitted by the verifier
+CONTRIBUTING.md      How to report bugs and send pull requests
+ROADMAP.md           Public plan for the next releases
+SECURITY.md          How to report a vulnerability
 .utp-config.json     LLM + tool configuration (never committed — copy from .utp-config.example.json)
 mcp-config.json      Local MCP client config (never committed — copy from mcp-config.example.json)
 ```

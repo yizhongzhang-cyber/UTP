@@ -34,6 +34,17 @@ ROOT = HERE.parent
 WATCH_POLL_SECONDS = 2.0
 
 
+def _ensure_utf8_stdio():
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        if stream is None:
+            continue
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def find_exe(override):
     if override:
         return override
@@ -165,6 +176,7 @@ def mtimes(paths):
 
 
 def main(argv=None):
+    _ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="Semantic diff of two UTP spec versions")
     ap.add_argument("old", help="path to old spec JSON")
     ap.add_argument("new", help="path to new spec JSON")

@@ -7,6 +7,10 @@ on:
       - "synth.py"
       - "run.py"
       - "examples/**"
+      - "lean/**"
+      - "tools/**"
+      - "setup.sh"
+      - "setup.ps1"
       - ".github/workflows/verify.yml"
   push:
     branches: [main, master]
@@ -30,13 +34,20 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install Lean 4 (elan)
-        uses: leanprover/lean-action@v1
-        with:
-          auto-config: false
-          build: false
-          test: false
-          lint: false
+      - name: Install Lean 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOOLCHAIN="$(tr -d '\r\n' < lean/lean-toolchain)"
+          curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf |
+            sh -s -- -y --default-toolchain "$TOOLCHAIN" --no-modify-path
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            echo "${USERPROFILE}/.elan/bin" >> "$GITHUB_PATH"
+            "${USERPROFILE}/.elan/bin/lean.exe" --version
+          else
+            echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+            "$HOME/.elan/bin/lean" --version
+          fi
 
       - name: Cache Z3
         id: z3-cache
@@ -44,7 +55,7 @@ jobs:
         with:
           path: |
             tools/z3-5.5.0-x64-win
-            tools/z3-5.5.0-x64-linux
+            tools/z3-5.5.0-x64-glibc-2.43
           key: z3-5.5.0-x64-${{ runner.os }}
 
       - name: Download Z3 (Windows)
@@ -65,11 +76,11 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force tools | Out-Null
           Invoke-WebRequest `
-            -Uri "https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/z3-5.5.0-x64-linux.zip" `
+            -Uri "https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/z3-5.5.0-x64-glibc-2.43.zip" `
             -OutFile "tools/z3-linux.zip"
           Expand-Archive -Path "tools/z3-linux.zip" -DestinationPath "tools" -Force
           Remove-Item "tools/z3-linux.zip" -ErrorAction SilentlyContinue
-          chmod +x tools/z3-5.5.0-x64-linux/bin/z3
+          chmod +x tools/z3-5.5.0-x64-glibc-2.43/bin/z3
 
       - name: Set UTP_Z3 path
         id: z3path
@@ -78,7 +89,7 @@ jobs:
           if ("${{ runner.os }}" -eq "Windows") {
             $z3 = "tools/z3-5.5.0-x64-win/bin/z3.exe"
           } else {
-            $z3 = "tools/z3-5.5.0-x64-linux/bin/z3"
+            $z3 = "tools/z3-5.5.0-x64-glibc-2.43/bin/z3"
           }
           $fullZ3 = Join-Path ${{ github.workspace }} $z3
           echo "UTP_Z3=$fullZ3" >> $env:GITHUB_ENV
@@ -325,19 +336,24 @@ jobs:
         shell: pwsh
         env:
           UTP_Z3: ${{ env.UTP_Z3 }}
+          PYTHONIOENCODING: utf-8
+          PYTHONUTF8: "1"
         run: |
           python -c "import synth, run; from synth import extract_function_sol; print('ok')"
           python -c "import synth, json; src = open('examples/banking.sol').read(); d = synth.extract_function_sol(src, 'transfer'); assert d['name'] == 'transfer' and d['_lang'] == 'sol'; print('sol-ok')"
           python tools/spec_diff.py examples/transfer_req_spec.json examples/transfer_impl_correct.json
 
       - name: Lean certificate regression
-        if: runner.os == 'Windows'
         shell: pwsh
         env:
           UTP_Z3: ${{ env.UTP_Z3 }}
         run: |
           $fail = $false
-          $exe = "utp-verify/target/release/utp-verify.exe"
+          if ("${{ runner.os }}" -eq "Windows") {
+            $exe = "utp-verify/target/release/utp-verify.exe"
+          } else {
+            $exe = "utp-verify/target/release/utp-verify"
+          }
           $cases = @(
             @{ spec = "examples/transfer_req_spec.json";
                imp  = "examples/transfer_impl_correct.json";

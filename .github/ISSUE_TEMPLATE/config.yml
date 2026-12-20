@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Project website
+    url: https://yizhongzhang-cyber.github.io/UTP/
+    about: Install guide, commands, and theory notes
+  - name: Discussions
+    url: https://github.com/yizhongzhang-cyber/UTP/discussions
+    about: Questions and usage help

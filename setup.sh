@@ -43,14 +43,14 @@ if [ ! -f "$Z3_DIR/bin/z3" ]; then
     OS=$(uname -s | tr '[:upper:]' '[:lower:]')
     ARCH=$(uname -m)
     if [ "$OS" = "linux" ] && [ "$ARCH" = "x86_64" ]; then
-        URL="https://github.com/Z3Prover/z3/releases/download/z3-$Z3_VERSION/z3-$Z3_VERSION-x64-glibc-2.35.zip"
-        ZNAME="z3-$Z3_VERSION-x64-glibc-2.35"
+        URL="https://github.com/Z3Prover/z3/releases/download/z3-$Z3_VERSION/z3-$Z3_VERSION-x64-glibc-2.43.zip"
+        ZNAME="z3-$Z3_VERSION-x64-glibc-2.43"
     elif [ "$OS" = "darwin" ] && [ "$ARCH" = "arm64" ]; then
-        URL="https://github.com/Z3Prover/z3/releases/download/z3-$Z3_VERSION/z3-$Z3_VERSION-arm64-osx-13.7.zip"
-        ZNAME="z3-$Z3_VERSION-arm64-osx-13.7"
+        URL="https://github.com/Z3Prover/z3/releases/download/z3-$Z3_VERSION/z3-$Z3_VERSION-arm64-osx-13.3.zip"
+        ZNAME="z3-$Z3_VERSION-arm64-osx-13.3"
     elif [ "$OS" = "darwin" ]; then
-        URL="https://github.com/Z3Prover/z3/releases/download/z3-$Z3_VERSION/z3-$Z3_VERSION-x64-osx-13.7.zip"
-        ZNAME="z3-$Z3_VERSION-x64-osx-13.7"
+        URL="https://github.com/Z3Prover/z3/releases/download/z3-$Z3_VERSION/z3-$Z3_VERSION-x64-osx-13.3.zip"
+        ZNAME="z3-$Z3_VERSION-x64-osx-13.3"
     else
         fail "Unsupported platform: $OS/$ARCH. Download Z3 manually from https://github.com/Z3Prover/z3/releases"
     fi
