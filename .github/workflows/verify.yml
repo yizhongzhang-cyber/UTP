@@ -253,6 +253,7 @@ jobs:
             }
           }
           if ($fail) { exit 1 }
+          exit 0
 
       - name: SARIF output smoke
         shell: pwsh
@@ -281,6 +282,7 @@ jobs:
             }
           }
           if ($fail) { exit 1 }
+          exit 0
 
       - name: Batch command smoke
         shell: pwsh
@@ -383,3 +385,4 @@ jobs:
             }
           }
           if ($fail) { exit 1 }
+          exit 0
