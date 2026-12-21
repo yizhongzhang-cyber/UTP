@@ -1170,6 +1170,66 @@ The Design JSON schema:
 - Output ONLY valid JSON, no markdown fences, no explanation.
 """
 
+INTENT_SYSTEM_PROMPT = """You are a software engineer reading a function.
+Your job: write ONE sentence describing what this function is SUPPOSED to do,
+based on its name, parameters, return values, and body.
+The sentence must be a natural-language requirement usable as a formal spec
+input, e.g.:
+  "Transfers amount from from_balance to to_balance; neither balance goes negative."
+Output ONLY that sentence, no JSON, no explanation, no prefix."""
+
+
+def infer_intent(func_info: dict, func_body: str, api_key: str) -> str:
+    """Read the function body and infer a one-sentence requirement via LLM.
+
+    Used by --infer-intent when no --req and no docstring is available.
+    The body IS sent to the LLM here (intent reading), but the subsequent
+    spec synthesis still only receives the signature — the body never
+    reaches the spec prompt. On relay failure a generic fallback sentence
+    is returned so the pipeline can continue.
+    """
+    import requests
+
+    if os.environ.get("UTP_FAKE_LLM") == "1":
+        return f"Computes the result of {func_info['name']} correctly on valid inputs."
+
+    lang = func_info.get("_lang", "python")
+    user_msg = (
+        f"Language: {lang}\n"
+        f"Function signature:\n{func_info['source']}\n\n"
+        f"Function body:\n{func_body}\n\n"
+        "What is this function supposed to do? One sentence."
+    )
+    try:
+        resp = requests.post(
+            API_BASE,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            json={
+                "model": API_MODEL,
+                "messages": [
+                    {"role": "system", "content": INTENT_SYSTEM_PROMPT},
+                    {"role": "user", "content": user_msg},
+                ],
+            },
+            timeout=API_TIMEOUT,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        text = (body.get("choices") or [{}])[0] \
+            .get("message", {}).get("content", "").strip()
+        if text.startswith("```"):
+            text = "\n".join(text.split("\n")[1:])
+        if text.endswith("```"):
+            text = "\n".join(text.split("\n")[:-1])
+        if text:
+            return text.strip()
+    except Exception as e:
+        print(f"  intent inference relay unavailable ({e}); using fallback")
+    return f"Performs {func_info['name']} correctly on valid inputs."
+
 def synthesize_spec(func_info: dict, requirement: str, api_key: str) -> dict:
     import requests
 
@@ -2445,14 +2505,15 @@ def explain_counterexample(spec_name: str, details_lines: str, api_key: str) -> 
     return content.strip()
 
 
-def _resolve_req(args, func_info: dict) -> str:
-    """Return the requirement string from --req or --req-from-doc.
+def _resolve_req(args, func_info: dict, api_key: str = "") -> str:
+    """Return the requirement string from --req, --req-from-doc, or --infer-intent.
 
-    Priority: --req wins over docstring. Raises SystemExit when neither
-    source is available.
+    Priority: --req wins over docstring, docstring wins over LLM inference.
+    Raises SystemExit when none of the three sources is available.
     """
     req = getattr(args, "req", "") or ""
     req_from_doc = getattr(args, "req_from_doc", False)
+    infer = getattr(args, "infer_intent", False)
     if req and req_from_doc:
         print("  Requirement source: --req (overrides docstring)")
         return req
@@ -2467,11 +2528,17 @@ def _resolve_req(args, func_info: dict) -> str:
         if doc:
             print(f"  Requirement source: docstring")
             return doc
-        raise SystemExit(
-            f"--req-from-doc: no docstring or leading comment found "
-            f"in {args.file}::{args.func} and --req not given"
-        )
-    raise SystemExit("--req is required (or use --req-from-doc to extract from source comments)")
+        if not infer:
+            raise SystemExit(
+                f"--req-from-doc: no docstring or leading comment found "
+                f"in {args.file}::{args.func} and --req not given "
+                f"(add --infer-intent to let the LLM read the body)"
+            )
+    if infer:
+        print("  Requirement source: LLM intent inference (--infer-intent)")
+        body = extract_function_body(args.file, args.func)
+        return infer_intent(func_info, body, api_key)
+    raise SystemExit("--req is required (or use --req-from-doc / --infer-intent)")
 
 
 # ---------------------------------------------------------------------------
@@ -2784,8 +2851,8 @@ def cmd_auto_verify(args, api_key: str) -> None:
     print(f"    Language : {func_info.get('_lang', '?')}")
     print(f"    Signature: {func_info['source']}")
 
-    # Step 2: synthesise spec from docstring / --req
-    req = _resolve_req(args, func_info)
+    # Step 2: synthesise spec from docstring / --req / --infer-intent
+    req = _resolve_req(args, func_info, api_key)
     print(f"Step 2/3  Synthesising SPEC (req: {req[:60]}{'...' if len(req)>60 else ''})...")
     spec = synthesize_spec_verified(func_info, req, api_key, z3_path=effective_z3)
     spec_ok  = spec.get("_verified", False)
@@ -2855,6 +2922,8 @@ def main():
     p_av.add_argument("--req",      default="",    help="Natural-language requirement")
     p_av.add_argument("--req-from-doc", action="store_true",
                       help="Use docstring/leading comment as requirement (--req overrides)")
+    p_av.add_argument("--infer-intent", action="store_true", dest="infer_intent",
+                      help="Infer the requirement by letting the LLM read the function body")
     p_av.add_argument("--spec-out", default=None,  dest="spec_out",
                       help="Output path for synthesised spec JSON")
     p_av.add_argument("--impl-out", default=None,  dest="impl_out",
@@ -2866,6 +2935,8 @@ def main():
     p_any.add_argument("--req",  default="", help="Natural-language requirement (or use --req-from-doc)")
     p_any.add_argument("--req-from-doc", action="store_true",
                        help="Use docstring/leading comment as requirement (--req overrides)")
+    p_any.add_argument("--infer-intent", action="store_true", dest="infer_intent",
+                       help="Infer the requirement by letting the LLM read the function body")
     p_any.add_argument("--out",  default="spec.json", help="Output JSON file")
 
     p_fn = sub.add_parser("function", help="Synthesise a function Design spec")
@@ -2911,6 +2982,8 @@ def main():
     p_vt.add_argument("--req",  default="", help="Natural-language requirement (or use --req-from-doc)")
     p_vt.add_argument("--req-from-doc", action="store_true",
                        help="Use docstring/leading comment as requirement (--req overrides)")
+    p_vt.add_argument("--infer-intent", action="store_true", dest="infer_intent",
+                      help="Infer the requirement by letting the LLM read the function body")
     p_vt.add_argument("--out",  default="spec.json", help="Output JSON file")
 
     p_rl = sub.add_parser("refine-loop", help="Interactive multi-round spec refinement (E4)")
@@ -2935,6 +3008,20 @@ def main():
                       help="Maximum repair iterations (default: 3)")
     p_rp.add_argument("--lang",       default=None,  help="Language override (optional)")
 
+    p_inf = sub.add_parser("infer",
+                           help="Infer intent from function body via LLM, then synthesise spec")
+    p_inf.add_argument("--file",  required=True, help="Source file (any supported language)")
+    p_inf.add_argument("--func",  required=True, help="Function name")
+    p_inf.add_argument("--out",   default="spec.json", help="Output spec JSON file")
+
+    p_tr = sub.add_parser("translate",
+                          help="Deterministic Python body → UTP impl Design JSON (no LLM)")
+    p_tr.add_argument("--file",      required=True, help="Python source file")
+    p_tr.add_argument("--func",      required=True, help="Function name")
+    p_tr.add_argument("--out",       default="impl.json", help="Output impl JSON file")
+    p_tr.add_argument("--spec-file", default=None, dest="spec_file",
+                      help="Optional spec JSON to align return variable names")
+
     args = parser.parse_args()
 
     api_key = load_api_key()
@@ -2945,7 +3032,7 @@ def main():
         print(f"  Language: {func_info.get('_lang', '?')}")
         print(f"  Signature: {func_info['source']}")
 
-        req = _resolve_req(args, func_info)
+        req = _resolve_req(args, func_info, api_key)
         print("Calling LLM to synthesise spec...")
         design = synthesize_spec(func_info, req, api_key)
         design = normalise_design(design)
@@ -2975,7 +3062,7 @@ def main():
         print(f"  Language: {func_info.get('_lang', '?')}")
         print(f"  Signature: {func_info['source']}")
 
-        req = _resolve_req(args, func_info)
+        req = _resolve_req(args, func_info, api_key)
         env_models = os.environ.get("UTP_MODELS", "")
         models = [m.strip() for m in env_models.split(",") if m.strip()] or [API_MODEL]
         print(f"Voting across models: {', '.join(models)}")
@@ -3090,6 +3177,44 @@ def main():
             print(text)
         except Exception as e:
             print(f"explanation unavailable: {e}", file=sys.stderr)
+            sys.exit(1)
+
+    elif args.mode == "infer":
+        # Infer intent from function body, then synthesise spec
+        print(f"Inferring intent for {args.file}::{args.func}...")
+        func_info = extract_any(args.file, args.func)
+        print(f"  Language : {func_info.get('_lang', '?')}")
+        print(f"  Signature: {func_info['source']}")
+        body = extract_function_body(args.file, args.func)
+        req = infer_intent(func_info, body, api_key)
+        print(f"  Inferred : {req}")
+        print("Calling LLM to synthesise spec from inferred intent...")
+        spec = synthesize_spec_verified(func_info, req, api_key,
+                                        z3_path=os.environ.get("UTP_Z3", "z3"))
+        spec["_inferred_intent"] = req
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(spec, fh, indent=2)
+        print(f"Spec written to {args.out}")
+
+    elif args.mode == "translate":
+        # Deterministic Python body → UTP Design JSON (no LLM)
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).parent / "tools"))
+        try:
+            from py_translate import translate_python_function, strip_meta, TranslationError
+        except ImportError as e:
+            raise SystemExit(f"py_translate not found: {e}  (expected at tools/py_translate.py)")
+        spec = json.load(open(args.spec_file)) if args.spec_file else None
+        try:
+            impl = translate_python_function(args.file, args.func, spec)
+            out_dict = strip_meta(impl)
+            with open(args.out, "w", encoding="utf-8") as fh:
+                json.dump(out_dict, fh, indent=2)
+            post = out_dict.get("post", {})
+            n_clauses = len(post.get("And", [])) if isinstance(post, dict) and "And" in post else 1
+            print(f"Translated {args.func} -> {args.out}  ({n_clauses} post clause(s))")
+        except TranslationError as e:
+            print(f"TranslationError: {e}", file=sys.stderr)
             sys.exit(1)
 
     else:  # machine

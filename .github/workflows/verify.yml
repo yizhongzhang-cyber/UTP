@@ -186,7 +186,8 @@ jobs:
             @{ spec = "examples/map_exists_bounded_test.json";       cmd = "check" },
             @{ spec = "examples/set_subset_bounded_test.json";       cmd = "check" },
             @{ spec = "examples/solidity_uint256_add.json";          cmd = "check" },
-            @{ spec = "examples/map_haskey_bounded_test.json";       cmd = "check" }
+            @{ spec = "examples/map_haskey_bounded_test.json";       cmd = "check" },
+            @{ spec = "examples/csp_payment.json";                  cmd = "csp" }
           )
           foreach ($case in $passSpecs) {
             if (Test-Path $case.spec) {
@@ -241,7 +242,8 @@ jobs:
             @{ spec = "examples/set_exists_fail.json";       cmd = "check" },
             @{ spec = "examples/map_forall_bounded_fail.json"; cmd = "check" },
             @{ spec = "examples/map_exists_bounded_fail.json"; cmd = "check" },
-            @{ spec = "examples/map_haskey_bounded_fail.json"; cmd = "check" }
+            @{ spec = "examples/map_haskey_bounded_fail.json"; cmd = "check" },
+            @{ spec = "examples/csp_payment_broken.json";      cmd = "csp" }
           )
           foreach ($case in $failSpecs) {
             if (Test-Path $case.spec) {
@@ -344,6 +346,7 @@ jobs:
           python -c "import synth, run; from synth import extract_function_sol; print('ok')"
           python -c "import synth, json; src = open('examples/banking.sol').read(); d = synth.extract_function_sol(src, 'transfer'); assert d['name'] == 'transfer' and d['_lang'] == 'sol'; print('sol-ok')"
           python tools/spec_diff.py examples/transfer_req_spec.json examples/transfer_impl_correct.json
+          python tools/test_py_translate.py
 
       - name: Lean certificate regression
         shell: pwsh

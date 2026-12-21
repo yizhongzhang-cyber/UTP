@@ -1,6 +1,6 @@
 [package]
 name = "utp-verify"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "UTP-based refinement verification for AI-generated Python code"
 

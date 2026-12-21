@@ -1,0 +1,25 @@
+{
+  "name": "payment_process",
+  "alphabet": [
+    {"name": "submit"},
+    {"name": "validate"},
+    {"name": "pay"},
+    {"name": "confirm"},
+    {"name": "reject"}
+  ],
+  "trace_bound": 6,
+  "accept": [
+    [],
+    ["submit"],
+    ["submit", "validate"],
+    ["submit", "validate", "pay"],
+    ["submit", "validate", "pay", "confirm"],
+    ["submit", "validate", "reject"]
+  ],
+  "refuse": [
+    ["pay"],
+    ["confirm"],
+    ["submit", "pay"]
+  ],
+  "deadlock_free": true
+}

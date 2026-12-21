@@ -6,7 +6,7 @@ mod cache;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use ir::{Design, StateMachine, ConcurrentSystem, Protocol, Pred, Expr, CmpOp, Ty, Var, ProbabilisticDesign};
+use ir::{Design, StateMachine, ConcurrentSystem, Protocol, Pred, Expr, CmpOp, Ty, Var, ProbabilisticDesign, ReactiveDesign};
 use smt::SmtChecker;
 use smt::machine::SmMachineChecker;
 use smt::concurrent::ConcurrentChecker;
@@ -178,6 +178,20 @@ enum Commands {
         /// Write JSON gate manifest (totals + per-file results + gate PASS/FAIL)
         #[arg(long)]
         manifest_out: Option<String>,
+        /// Bypass the verification cache
+        #[arg(long)]
+        no_cache: bool,
+    },
+    /// Verify a reactive/CSP process (trace model, R1/R2/R3 healthiness, deadlock freedom)
+    Csp {
+        #[arg(short, long)]
+        spec: String,
+        /// Output format: text (default), json, or sarif
+        #[arg(long, default_value = "text")]
+        output: String,
+        /// Also write SARIF 2.1.0 output to this file
+        #[arg(long)]
+        sarif_out: Option<String>,
         /// Bypass the verification cache
         #[arg(long)]
         no_cache: bool,
@@ -425,16 +439,34 @@ fn main() -> Result<()> {
         Commands::Gate { dir, filter, sarif_out, lean_out_dir, manifest_out, no_cache } => {
             run_gate(&dir, filter, sarif_out, lean_out_dir, manifest_out, no_cache)?;
         }
+        Commands::Csp { spec, output, sarif_out, no_cache } => {
+            if let Some(cached) = cache::lookup(&spec, None, "csp", no_cache) {
+                let status = if cached { "pass" } else { "fail" };
+                println!("✓ cached: {} ({})", spec, status);
+                if !cached { std::process::exit(1); }
+                return Ok(());
+            }
+            let raw = std::fs::read_to_string(&spec)
+                .map_err(|e| anyhow::anyhow!("Cannot read {}: {}", spec, e))?;
+            let rd: ReactiveDesign = serde_json::from_str(&raw)
+                .map_err(|e| anyhow::anyhow!("JSON parse error: {}", e))?;
+            let result = smt::check_reactive(&rd)?;
+            let report = Report::from_csp(&result);
+            emit_report(&report, &output, &spec, &sarif_out);
+            cache::record(&spec, None, "csp", report.passed, no_cache);
+            if !report.passed { std::process::exit(1); }
+        }
     }
     Ok(())
 }
 
 /// Auto-detect spec type from JSON keys.
-/// Returns one of: "design", "machine", "concurrent", "protocol", "unknown".
+/// Returns one of: "design", "machine", "concurrent", "protocol", "csp", "unknown".
 fn detect_spec_type(json: &serde_json::Value) -> &'static str {
     if json.get("components").is_some() { return "concurrent"; }
     if json.get("producer").is_some() && json.get("consumer").is_some() { return "protocol"; }
     if json.get("states").is_some() && json.get("transitions").is_some() { return "machine"; }
+    if json.get("alphabet").is_some() { return "csp"; }
     if json.get("pre").is_some() && json.get("post").is_some() { return "design"; }
     "unknown"
 }
@@ -548,6 +580,20 @@ fn run_batch(
                 };
                 let result = checker.check_protocol(&proto)?;
                 Report::from_protocol(&result)
+            }
+            "csp" => {
+                let rd: ReactiveDesign = match serde_json::from_value(val) {
+                    Ok(r) => r,
+                    Err(e) => { eprintln!("  skip {}: {}", spec, e); skip_count += 1; continue; }
+                };
+                match smt::check_reactive(&rd) {
+                    Ok(r) => Report::from_csp(&r),
+                    Err(e) => {
+                        eprintln!("  ✗ {} [csp] ERROR: {}", spec, e);
+                        fail_count += 1;
+                        continue;
+                    }
+                }
             }
             _ => {
                 eprintln!("  skip {}: unrecognised spec type", spec);
@@ -741,6 +787,19 @@ fn run_gate(
                     Ok(p) => { let r = checker.check_protocol(&p)?; (Report::from_protocol(&r), None) }
                     Err(e) => (Report { design_name: "?".into(), passed: false,
                         details: vec![format!("parse error: {}", e)], rule_id: "UTP004".into() }, None),
+                }
+            }
+            "csp" => {
+                match serde_json::from_value::<ReactiveDesign>(val) {
+                    Ok(rd) => {
+                        match smt::check_reactive(&rd) {
+                            Ok(r) => (Report::from_csp(&r), None),
+                            Err(e) => (Report { design_name: "?".into(), passed: false,
+                                details: vec![format!("csp check error: {}", e)], rule_id: "UTP006".into() }, None),
+                        }
+                    }
+                    Err(e) => (Report { design_name: "?".into(), passed: false,
+                        details: vec![format!("parse error: {}", e)], rule_id: "UTP006".into() }, None),
                 }
             }
             _ => (Report {

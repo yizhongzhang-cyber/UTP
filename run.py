@@ -420,6 +420,10 @@ def main():
                         help="Skip Lean certificate emission and re-check")
     parser.add_argument("--no-explain", action="store_true",
                         help="Skip LLM counterexample explanation (also set UTP_NO_EXPLAIN=1)")
+    parser.add_argument("--infer-intent", action="store_true", dest="infer_intent",
+                        help="Infer requirement from function body via LLM (zero manual --req needed)")
+    parser.add_argument("--from-source", action="store_true", dest="from_source",
+                        help="Translate Python function body to impl Design (no LLM); refine-checks against spec")
     # Batch-mode extras
     parser.add_argument("--output", default="text",
                         choices=["text", "json", "sarif"],
@@ -451,8 +455,38 @@ def main():
         sys.exit(0 if fcount == 0 else 1)
 
     # ── Single-function mode ─────────────────────────────────────────────────
-    if not args.func or not args.req:
-        parser.error("--func and --req are required when using --file")
+    if not args.func:
+        parser.error("--func is required when using --file")
+    if not args.req and not args.infer_intent:
+        parser.error("--req is required (or use --infer-intent to auto-infer from function body)")
+
+    # ── Resolve requirement: --req > --infer-intent (LLM reads the body) ──────
+    if not args.req and args.infer_intent:
+        step("Inferring intent from function body (LLM)")
+        try:
+            api_key = synth.load_api_key()
+        except SystemExit:
+            api_key = ""
+        try:
+            func_info = synth.extract_any(args.file, args.func)
+            body = synth.extract_function_body(args.file, args.func)
+            args.req = synth.infer_intent(func_info, body, api_key)
+            ok(f"Inferred requirement: {args.req[:80]}")
+        except Exception as e:
+            abort(f"intent inference failed: {e}")
+
+    # ── Deterministic Python → impl Design (--from-source) ────────────────────
+    impl_path = args.impl or ""
+    impl_is_temp = False
+    if args.from_source:
+        sys.path.insert(0, str(HERE / "tools"))
+        try:
+            from py_translate import translate_python_function, strip_meta, TranslationError
+        except ImportError as e:
+            abort(f"py_translate unavailable (tools/py_translate.py): {e}")
+        if Path(args.file).suffix.lower() != ".py":
+            abort("--from-source requires a Python source file")
+        step("Translating Python body → impl Design (deterministic, no LLM)")
 
     print(f"\n{'='*55}")
     print(f"  UTP Verifier — {args.func}  ({Path(args.file).name})")
@@ -504,20 +538,43 @@ def main():
         # ── 3. Refinement (optional) ────────────────────────────────────────
         refine_ok = True
         refine_details = ""
-        if args.impl:
-            refine_ok, refine_details = run_refine(spec_path, args.impl)
+        # --from-source: translate Python body to impl, then refine-check
+        if args.from_source:
+            step("Translating Python body → impl Design (py_translate)")
+            try:
+                spec_data = json.loads(spec_path.read_text(encoding="utf-8")) if spec else None
+                impl_design = translate_python_function(args.file, args.func, spec_data)
+                impl_clean  = strip_meta(impl_design)
+                impl_tmp    = tempfile.NamedTemporaryFile(
+                    suffix="_impl.json", delete=False, mode="w", encoding="utf-8"
+                )
+                json.dump(impl_clean, impl_tmp)
+                impl_tmp.close()
+                impl_path       = impl_tmp.name
+                impl_is_temp    = True
+                ok(f"Impl Design written → {impl_path}")
+            except TranslationError as e:
+                fail(f"Python translation failed: {e}")
+                impl_path = ""
+            except Exception as e:
+                fail(f"Translation error: {e}")
+                impl_path = ""
+
+        effective_impl = impl_path or args.impl
+        if effective_impl:
+            refine_ok, refine_details = run_refine(spec_path, effective_impl)
             if not refine_ok:
                 _maybe_explain(spec.get("name", spec_path.stem) if spec else "?",
                                refine_details, args)
 
         # ── 4. Lean certificate re-check (refinement) ───────────────────────
-        if args.impl and refine_ok and not args.no_lean:
-            lean_refine_ok, _ = run_lean_refine(spec_path, args.impl, lean_tmp_refine)
+        if effective_impl and refine_ok and not args.no_lean:
+            lean_refine_ok, _ = run_lean_refine(spec_path, effective_impl, lean_tmp_refine)
             if lean_refine_ok is False:
                 fail("Lean re-proof failed — Z3 verdict retained but flagged suspect")
 
         # ── 5. Fix suggestion if anything failed ────────────────────────────
-        if (not spec_ok or not refine_ok) and args.impl:
+        if (not spec_ok or not refine_ok) and effective_impl:
             failure_text = refine_details if not refine_ok else "Spec consistency check failed"
             failure_text = format_counterexample(failure_text)
             suggest_fix(args.file, args.func, args.req, failure_text)
@@ -541,6 +598,11 @@ def main():
     finally:
         if not args.keep_spec and spec_path.exists():
             spec_path.unlink()
+        if impl_is_temp and impl_path and Path(impl_path).exists():
+            try:
+                Path(impl_path).unlink()
+            except Exception:
+                pass
         for p in (lean_tmp_check, lean_tmp_refine):
             try:
                 p.unlink(missing_ok=True)

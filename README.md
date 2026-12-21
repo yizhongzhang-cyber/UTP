@@ -13,7 +13,7 @@
 
 # UTP Verify
 
-**Version 0.3.0**
+**Version 0.4.0**
 
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Give it a function and a plain-English requirement; it proves whether the code satisfies the requirement or hands you a concrete counterexample.
 
@@ -21,7 +21,7 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 
 <p align="center">
   <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> ·
-  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.3.0</a> ·
+  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.4.0</a> ·
   <a href="docs/README.md">中文文档</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
@@ -63,8 +63,8 @@ Case 2: Buggy transfer (AI forgot balance check)
 
 Downloads:
 
-- Windows: [utp-verify-v0.3.0-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.3.0/utp-verify-v0.3.0-windows-x64.zip)
-- Linux: [utp-verify-v0.3.0-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.3.0/utp-verify-v0.3.0-linux-x64.tar.gz)
+- Windows: [utp-verify-v0.4.0-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.4.0/utp-verify-v0.4.0-windows-x64.zip)
+- Linux: [utp-verify-v0.4.0-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.4.0/utp-verify-v0.4.0-linux-x64.tar.gz)
 
 ## Contents
 
@@ -169,6 +169,7 @@ python run.py --file examples/banking.py --func transfer \
 | **Protocol** | Service A's output satisfies service B's precondition | `protocol` |
 | **Completeness** | Pre too strong (clause removable), post too weak (trivial or invariant gap) | `complete` |
 | **Probabilistic** | Probability lower bound: post_certain must hold always, post_probable must hold for ≥ threshold fraction of outcomes | `probabilistic` |
+| **Reactive / CSP** | R1 prefix closure, R2 extension freedom, R3min (empty trace), accept/refuse trace consistency, deadlock freedom | `csp` |
 | **Batch** | Whole directory of JSON specs, auto-detects type, aggregated SARIF | `batch` |
 
 ---
@@ -182,10 +183,55 @@ python run.py --file examples/banking.py --func transfer \
 python run.py --file src\payments.py --func transfer \
   --req "moves amount between accounts, balances stay non-negative"
 
+# Zero manual requirement: the LLM reads the body and infers the intent,
+# then the spec is synthesised from the signature alone (v0.4.0)
+python run.py --file src\payments.py --func transfer --infer-intent
+
+# Deterministic impl side: translate the Python body to an implementation
+# Design (no LLM) and refine-check it against the synthesised spec (v0.4.0)
+python run.py --file src\payments.py --func transfer --infer-intent --from-source
+
 # Explicit language
 python run.py --file src\banking.go --lang go --func Transfer \
   --req "..." --impl examples\transfer_impl_buggy.json
 ```
+
+### Verify a reactive/CSP process (v0.4.0)
+
+```powershell
+# Trace-model healthiness: R1 prefix closure, R2 extension freedom,
+# R3min (empty trace), accept/refuse consistency, deadlock freedom
+utp-verify csp --spec examples\csp_payment.json
+
+# A broken process (a prefix of an accepted trace is refused) exits 1
+utp-verify csp --spec examples\csp_payment_broken.json
+```
+
+The ReactiveDesign JSON declares an event `alphabet`, the finite traces the
+process `accept`s, the traces it `refuse`s, a `trace_bound`, and an optional
+`deadlock_free` claim. `batch` and `gate` auto-detect CSP specs via the
+`alphabet` key and verify them the same way.
+
+### Deterministic Python → impl Design (v0.4.0)
+
+```powershell
+# Translate a Python function body to an implementation Design JSON — no LLM
+python synth.py translate --file examples\banking.py --func transfer \
+  --out impl.json
+
+# Optional: align the impl's return names with a synthesised spec
+python synth.py translate --file examples\banking.py --func transfer \
+  --spec-file transfer_spec.json --out impl.json
+
+# Standalone translation of unsupported constructs fails loudly
+python tools\test_py_translate.py   # 23/23 tests
+```
+
+The translator (`tools/py_translate.py`) covers straight-line assignments,
+augmented assignments, and `if`/`elif`/`else` with path-merging into an
+`Implies`-guarded postcondition. Loops, function calls, collection literals,
+and attribute access raise `TranslationError` instead of guessing — the
+deterministic path only makes claims it can prove.
 
 ### Batch verify a directory of specs
 
@@ -294,6 +340,7 @@ Tools exposed (all accept a JSON string or a path to a .json file):
 | `check_protocol` | Two-service interface compatibility |
 | `check_concurrent` | Concurrent joint invariants & deadlock |
 | `check_complete` | Spec completeness (pre too strong / post too weak) |
+| `check_csp` | Reactive/CSP process healthiness (R1/R2/R3min, deadlock) |
 | `batch_dir` | Batch-verify a directory (`dir`, optional `filter` glob) |
 | `spec_diff` | Semantic diff: EQUIVALENT / STRENGTHENING / BREAKING / INCOMPATIBLE |
 
@@ -305,7 +352,7 @@ Tools exposed (all accept a JSON string or a path to a .json file):
   <img src="docs/assets/architecture.png" alt="UTP Verify architecture: LLM synthesis, UTP IR, and SMT/Z3 plus Lean 4, with CLI, pipeline, MCP, and report surfaces" width="920">
 </p>
 
-UTP Verify has three layers. The **IR layer** (Rust `ir/mod.rs`) encodes programs and specifications uniformly as UTP predicates over observation variables — `Pred` and `Expr` types that cover integer arithmetic, strings, sequences, maps, sets, bit-vectors, and state machine references. `BigLit` handles arbitrary-precision integer constants (uint256 scale). The **SMT layer** (`smt/mod.rs`, `smt/machine.rs`, `smt/concurrent.rs`) translates these predicates to SMT-LIB2 and discharges proof obligations through a standalone Z3 executable; refinement checks use framed implication, state machines use bounded reachability with optional k-induction, concurrent systems use interleaving product construction, and Map/Set quantifier predicates with a `bound` field are expanded inline to avoid Z3 quantifier instability. The **LLM synthesis layer** (`synth.py`) extracts function signatures from source files, sends only the signature and a natural-language requirement to an LLM, and parses the returned UTP Design JSON — the function body is never sent, so the spec is derived from intent, not from code.
+UTP Verify has three layers. The **IR layer** (Rust `ir/mod.rs`) encodes programs and specifications uniformly as UTP predicates over observation variables — `Pred` and `Expr` types that cover integer arithmetic, strings, sequences, maps, sets, bit-vectors, and state machine references, plus a `ReactiveDesign` type for CSP processes over the trace model. `BigLit` handles arbitrary-precision integer constants (uint256 scale). The **SMT layer** (`smt/mod.rs`, `smt/machine.rs`, `smt/concurrent.rs`) translates these predicates to SMT-LIB2 and discharges proof obligations through a standalone Z3 executable; refinement checks use framed implication, state machines use bounded reachability with optional k-induction, concurrent systems use interleaving product construction, reactive/CSP processes are checked against R1/R2/R3min healthiness and deadlock obligations over finite trace sets, and Map/Set quantifier predicates with a `bound` field are expanded inline to avoid Z3 quantifier instability. The **LLM synthesis layer** (`synth.py`) extracts function signatures from source files, sends only the signature and a natural-language requirement to an LLM, and parses the returned UTP Design JSON — the spec is derived from intent, not from code. The function body reaches the LLM in exactly one place: `--infer-intent` (and `auto-verify`), where it is read to produce a one-sentence requirement when the user supplies none; a deterministic translator (`tools/py_translate.py`) covers the opposite direction, turning straight-line and if/else Python bodies into implementation Designs without any LLM call.
 
 ---
 

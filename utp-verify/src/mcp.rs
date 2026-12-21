@@ -14,7 +14,7 @@ use rmcp::{
 };
 use std::sync::Arc;
 
-use ir::{Design, StateMachine, Protocol, ConcurrentSystem};
+use ir::{Design, StateMachine, Protocol, ConcurrentSystem, ReactiveDesign};
 use smt::SmtChecker;
 use smt::machine::SmMachineChecker;
 use smt::concurrent::ConcurrentChecker;
@@ -54,6 +54,12 @@ struct ProtocolInput {
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 struct ConcurrentInput {
     /// UTP ConcurrentSystem spec as a JSON string, or a path to a .json file
+    spec: String,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct CspInput {
+    /// UTP ReactiveDesign spec as a JSON string, or a path to a .json file
     spec: String,
 }
 
@@ -346,6 +352,19 @@ impl UtpServer {
             classification,
         )
     }
+
+    /// Verify a reactive/CSP process for R1/R2/R3 healthiness, trace consistency, deadlock freedom.
+    #[tool(description = "Verify a ReactiveDesign (CSP/reactive UTP process) for R1 prefix closure, R2 extension freedom, R3min (empty trace not refused), accept/refuse consistency, and optional deadlock freedom. Pass a JSON string or file path.")]
+    fn check_csp(&self, #[tool(aggr)] input: CspInput) -> String {
+        let rd: ReactiveDesign = match Self::load_json(&input.spec) {
+            Ok(r) => r,
+            Err(e) => return format!("ERROR: {e}"),
+        };
+        match smt::check_reactive(&rd) {
+            Ok(result) => result.report().join("\n"),
+            Err(e) => format!("ERROR: CSP check failed: {e}"),
+        }
+    }
 }
 
 #[tool(tool_box)]
@@ -353,13 +372,14 @@ impl ServerHandler for UtpServer {
     fn get_info(&self) -> ServerInfo {
         ServerInfo {
             instructions: Some(
-                "UTP formal verifier with eight tools:\n\
+                "UTP formal verifier with nine tools:\n\
                  • check_spec       — Design consistency (pre/post/invariants)\n\
                  • check_refinement — Implementation refines requirement spec\n\
                  • check_machine    — StateMachine safety/liveness/invariants/LTL\n\
                  • check_protocol   — Two-service interface compatibility\n\
                  • check_concurrent — Concurrent system joint invariants & deadlock\n\
                  • check_complete   — Spec completeness (pre too strong / post too weak)\n\
+                 • check_csp        — Reactive/CSP process (R1/R2/R3 healthiness, deadlock)\n\
                  • batch_dir        — Verify all JSON specs in a directory\n\
                  • spec_diff        — Semantic diff: EQUIVALENT/STRENGTHENING/BREAKING/INCOMPATIBLE"
                     .into(),

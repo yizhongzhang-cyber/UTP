@@ -1,0 +1,16 @@
+{
+  "name": "payment_broken",
+  "alphabet": [
+    {"name": "submit"},
+    {"name": "validate"},
+    {"name": "pay"}
+  ],
+  "trace_bound": 4,
+  "accept": [
+    ["submit", "validate", "pay"]
+  ],
+  "refuse": [
+    ["submit"]
+  ],
+  "deadlock_free": false
+}

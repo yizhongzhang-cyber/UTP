@@ -544,6 +544,51 @@ pub fn apply_default_bound(bound: i64, pred: &Pred) -> Pred {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Reactive Design / CSP IR  (v0.4.0)
+// ---------------------------------------------------------------------------
+
+/// A single CSP event (channel name, optional payload type).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct CspEvent {
+    pub name: String,
+    #[serde(default)]
+    pub payload_ty: Option<Ty>,
+}
+
+/// A CSP process expressed as a reactive UTP Design over the trace model.
+///
+/// Observation variables: ok/ok', wait/wait', tr/tr' (a trace is a finite
+/// sequence of events). Healthiness obligations checked:
+///   - R1  (prefix closure): every prefix of an accepted trace is accepted
+///     or at least not refused.
+///   - R2  ( stutter extension): accepted traces are never listed as refused
+///     when extended by any single alphabet event without explicit refusal.
+///   - R3min (empty trace): the empty trace is never refused.
+/// Additional checks: accept/refuse trace consistency (every event exists in
+/// the alphabet, no trace is both accepted and refused) and deadlock freedom
+/// (every accepted trace shorter than `trace_bound` has at least one
+/// non-refused single-event extension).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ReactiveDesign {
+    pub name: String,
+    /// Alphabet of events this process can engage in.
+    pub alphabet: Vec<CspEvent>,
+    /// Maximal trace length considered (bounds R2/deadlock search).
+    #[serde(default = "default_trace_bound")]
+    pub trace_bound: usize,
+    /// Finite traces this process ACCEPTS (each trace is a list of event names).
+    pub accept: Vec<Vec<String>>,
+    /// Finite traces this process REFUSES (must NOT be accepted).
+    #[serde(default)]
+    pub refuse: Vec<Vec<String>>,
+    /// Whether this process is claimed deadlock-free.
+    #[serde(default)]
+    pub deadlock_free: bool,
+}
+
+fn default_trace_bound() -> usize { 8 }
+
 /// Whole-design variant: applies apply_default_bound to pre, post and every
 /// invariant, keeping all other fields (frame, nondet, enums, structs) intact.
 pub fn design_with_default_bound(d: &Design, bound: i64) -> Design {
