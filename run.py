@@ -529,6 +529,19 @@ def main():
             _maybe_explain(spec.get("name", spec_path.stem) if spec else "?",
                            check_output, args)
 
+        # ── 1b. Persist provenance metadata into the spec JSON ────────────
+        # The gate HTML report reads `_inferred_intent` / `_requirement` to
+        # render its "AI 代码理解" section.  Synthesized specs must therefore
+        # carry the natural-language intent alongside the formal predicates.
+        try:
+            if spec is not None:
+                if args.infer_intent:
+                    spec["_inferred_intent"] = args.req
+                spec["_requirement"] = args.req
+                spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
+        except Exception as e:  # non-fatal: verification already decided
+            fail(f"could not persist intent metadata: {e}")
+
         # ── 2. Lean certificate re-check (spec) ─────────────────────────────
         if spec_ok and not args.no_lean:
             lean_cert_ok, _ = run_lean_check(spec_path, lean_tmp_check)

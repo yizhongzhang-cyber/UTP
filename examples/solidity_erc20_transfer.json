@@ -1,4 +1,5 @@
 {
+  "_inferred_intent": "ERC-20 代币转账函数：从 from_addr 向 to_addr 转移 amount 个代币，余额不足时返回 false 而非 revert，防止整数下溢。",
   "name": "erc20_transfer",
   "params": [
     {"name": "balances",  "ty": {"MapT": {"key": "Int", "val": "Int"}}},

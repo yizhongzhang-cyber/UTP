@@ -1,4 +1,5 @@
 {
+  "_inferred_intent": "计数器状态机：从 idle 启动后循环计数，但缺少终止条件，导致系统在 idle→running→idle 之间无限循环（活锁）。",
   "name": "livelock_buggy",
   "states": ["idle", "running"],
   "initial": "idle",

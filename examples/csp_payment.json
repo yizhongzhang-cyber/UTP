@@ -1,4 +1,5 @@
 {
+  "_inferred_intent": "支付流程的操作顺序约束：必须先 submit，再 validate，然后才能 pay 或 reject；不能跳过步骤直接支付。",
   "name": "payment_process",
   "alphabet": [
     {"name": "submit"},

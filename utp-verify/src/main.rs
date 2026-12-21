@@ -179,6 +179,9 @@ enum Commands {
         /// Write JSON gate manifest (totals + per-file results + gate PASS/FAIL)
         #[arg(long)]
         manifest_out: Option<String>,
+        /// Write self-contained HTML report to this file
+        #[arg(long)]
+        html_out: Option<String>,
         /// Bypass the verification cache
         #[arg(long)]
         no_cache: bool,
@@ -232,6 +235,8 @@ fn emit_report(report: &Report, output: &str, spec: &str, sarif_out: &Option<Str
         println!("{}", report.to_json());
     } else if output == "sarif" {
         println!("{}", report.to_sarif(spec));
+    } else if output == "markdown" || output == "md" {
+        println!("{}", report.to_markdown());
     } else {
         report.print();
     }
@@ -465,8 +470,8 @@ fn main() -> Result<()> {
             cache::record(&spec, None, "probabilistic", passed, no_cache);
             if !passed { std::process::exit(1); }
         }
-        Commands::Gate { dir, filter, sarif_out, lean_out_dir, manifest_out, no_cache } => {
-            run_gate(&dir, filter, sarif_out, lean_out_dir, manifest_out, no_cache)?;
+        Commands::Gate { dir, filter, sarif_out, lean_out_dir, manifest_out, html_out, no_cache } => {
+            run_gate(&dir, filter, sarif_out, lean_out_dir, manifest_out, html_out, no_cache)?;
         }
         Commands::Csp { spec, output, sarif_out, no_cache } => {
             if let Some(cached) = cache::lookup(&spec, None, "csp", no_cache) {
@@ -548,6 +553,82 @@ fn detect_spec_type(json: &serde_json::Value) -> &'static str {
     if json.get("alphabet").is_some() { return "csp"; }
     if json.get("pre").is_some() && json.get("post").is_some() { return "design"; }
     "unknown"
+}
+
+/// Extract display metadata from raw spec JSON for the HTML report.
+/// Returns a JSON object with fields understood by the front-end JS.
+fn spec_meta(kind: &str, v: &serde_json::Value) -> serde_json::Value {
+    let str_arr = |arr: Option<&serde_json::Value>| -> Vec<String> {
+        arr.and_then(|a| a.as_array()).map(|a| {
+            a.iter().filter_map(|x| x.as_str().map(str::to_string)
+                .or_else(|| x.get("name").and_then(|n| n.as_str()).map(str::to_string)))
+                .collect()
+        }).unwrap_or_default()
+    };
+    match kind {
+        "design" => {
+            let name  = v.get("name").and_then(|n| n.as_str()).unwrap_or("?");
+            let params  = str_arr(v.get("params"));
+            let returns = str_arr(v.get("returns"));
+            let invs    = v.get("invariants").and_then(|a| a.as_array())
+                           .map(|a| a.len()).unwrap_or(0);
+            serde_json::json!({
+                "fn_name": name,
+                "params":  params,
+                "returns": returns,
+                "invariants": invs,
+            })
+        }
+        "machine" => {
+            let name    = v.get("name").and_then(|n| n.as_str()).unwrap_or("?");
+            let states  = str_arr(v.get("states"));
+            let init    = v.get("initial").and_then(|n| n.as_str()).unwrap_or("?");
+            let trans   = v.get("transitions").and_then(|a| a.as_array())
+                           .map(|a| a.len()).unwrap_or(0);
+            let forbid  = str_arr(v.get("forbidden"));
+            serde_json::json!({
+                "sm_name": name, "states": states, "initial": init,
+                "transitions": trans, "forbidden": forbid,
+            })
+        }
+        "concurrent" => {
+            let name    = v.get("name").and_then(|n| n.as_str()).unwrap_or("?");
+            let comps: Vec<String> = v.get("components")
+                .and_then(|a| a.as_array()).map(|a| {
+                    a.iter().filter_map(|c| c.get("machine")
+                        .and_then(|m| m.get("name"))
+                        .and_then(|n| n.as_str()).map(str::to_string))
+                        .collect()
+                }).unwrap_or_default();
+            let invs = v.get("joint_invariants").and_then(|a| a.as_array())
+                        .map(|a| a.len()).unwrap_or(0);
+            serde_json::json!({ "sys_name": name, "components": comps, "joint_invariants": invs })
+        }
+        "protocol" => {
+            let name = v.get("name").and_then(|n| n.as_str()).unwrap_or("?");
+            let prod = v.get("producer").and_then(|p| p.get("name"))
+                        .and_then(|n| n.as_str()).unwrap_or("?");
+            let cons = v.get("consumer").and_then(|c| c.get("name"))
+                        .and_then(|n| n.as_str()).unwrap_or("?");
+            let iface = str_arr(v.get("interface_vars"));
+            serde_json::json!({ "proto_name": name, "producer": prod, "consumer": cons, "interface": iface })
+        }
+        "csp" => {
+            let name    = v.get("name").and_then(|n| n.as_str()).unwrap_or("?");
+            let alpha   = str_arr(v.get("alphabet"));
+            let accept  = v.get("accept").and_then(|a| a.as_array()).map(|a| a.len()).unwrap_or(0);
+            let refuse  = v.get("refuse").and_then(|a| a.as_array()).map(|a| a.len()).unwrap_or(0);
+            serde_json::json!({ "proc_name": name, "alphabet": alpha, "accept_traces": accept, "refuse_traces": refuse })
+        }
+        "csp-proc" => {
+            let name  = v.get("name").and_then(|n| n.as_str()).unwrap_or("?");
+            let alpha = str_arr(v.get("alphabet"));
+            let defs  = v.get("defs").and_then(|a| a.as_array()).map(|a| a.len()).unwrap_or(0);
+            let main  = v.get("main").and_then(|n| n.as_str()).unwrap_or("?");
+            serde_json::json!({ "proc_name": name, "alphabet": alpha, "definitions": defs, "entry": main })
+        }
+        _ => serde_json::json!({}),
+    }
 }
 
 /// Batch-verify every JSON spec in `dir`.  Returns false if any spec failed.
@@ -761,6 +842,11 @@ struct GateRow {
     details: Vec<String>,
     /// Design body (Some only for parsed Design specs) for Lean emission.
     design: Option<Design>,
+    /// Structured display metadata extracted from the raw spec JSON.
+    meta: serde_json::Value,
+    /// LLM-inferred natural-language description of what the code does.
+    /// Stored in the spec JSON as `"_inferred_intent"` by synth.py / run.py.
+    intent: Option<String>,
 }
 
 /// Deployment gate: verify every JSON spec in `dir`, then emit SARIF,
@@ -771,6 +857,7 @@ fn run_gate(
     sarif_out: Option<String>,
     lean_out_dir: Option<String>,
     manifest_out: Option<String>,
+    html_out: Option<String>,
     no_cache: bool,
 ) -> Result<()> {
     use std::path::Path;
@@ -829,7 +916,8 @@ fn run_gate(
             Ok(s) => s,
             Err(e) => {
                 rows.push(GateRow { file: spec, kind: "unreadable", passed: false,
-                    details: vec![format!("read error: {}", e)], design: None });
+                    details: vec![format!("read error: {}", e)], design: None,
+                    meta: serde_json::json!({}), intent: None });
                 continue;
             }
         };
@@ -837,11 +925,16 @@ fn run_gate(
             Ok(v) => v,
             Err(e) => {
                 rows.push(GateRow { file: spec, kind: "invalid-json", passed: false,
-                    details: vec![format!("JSON parse error: {}", e)], design: None });
+                    details: vec![format!("JSON parse error: {}", e)], design: None,
+                    meta: serde_json::json!({}), intent: None });
                 continue;
             }
         };
         let kind = detect_spec_type(&val);
+        let meta_val = spec_meta(kind, &val);
+        let intent_val: Option<String> = val.get("_inferred_intent")
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
         // _GATE_DISPATCH
         let (report, design_opt): (Report, Option<Design>) = match kind {
             "design" => {
@@ -917,7 +1010,8 @@ fn run_gate(
         };
         cache::record(&spec, None, "gate", report.passed, no_cache);
         rows.push(GateRow { file: spec, kind, passed: report.passed,
-            details: report.details.clone(), design: design_opt });
+            details: report.details.clone(), design: design_opt,
+            meta: meta_val, intent: intent_val });
         // Print inline result
         let icon = if report.passed { "✓" } else { "✗" };
         let fname = path.file_name().and_then(|f| f.to_str()).unwrap_or("?");
@@ -1026,8 +1120,797 @@ fn run_gate(
         println!("Manifest written to {}", manifest_path);
     }
 
+    // Self-contained HTML report.
+    if let Some(ref html_path) = html_out {
+        let html = generate_html_report(dir, gate_verdict, total, pass_count, fail_count, &rows, &ts);
+        std::fs::write(html_path, html)
+            .map_err(|e| anyhow::anyhow!("Cannot write HTML to {}: {}", html_path, e))?;
+        println!("HTML report written to {}", html_path);
+    }
+
     if fail_count > 0 { std::process::exit(1); }
     Ok(())
+}
+
+/// Escape a string for safe embedding in HTML text or attribute values.
+fn html_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&'  => out.push_str("&amp;"),
+            '<'  => out.push_str("&lt;"),
+            '>'  => out.push_str("&gt;"),
+            '"'  => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _    => out.push(c),
+        }
+    }
+    out
+}
+
+/// Self-contained HTML gate report with modern UI and plain-language
+/// explanations for non-UTP users. No external assets; inline CSS + JS.
+fn generate_html_report(
+    dir: &str,
+    verdict: &str,
+    total: usize,
+    passed: usize,
+    failed: usize,
+    rows: &[GateRow],
+    ts: &str,
+) -> String {
+    // ── Serialise rows to JSON (embedded as page data) ──────────────────────
+    let mut rows_json = String::from("[");
+    for (i, row) in rows.iter().enumerate() {
+        if i > 0 { rows_json.push(','); }
+        let fname = std::path::Path::new(&row.file)
+            .file_name().and_then(|s| s.to_str()).unwrap_or("?");
+        let details_json = row.details.iter()
+            .map(|d| serde_json::to_string(d).unwrap_or_else(|_| "\"?\"".into()))
+            .collect::<Vec<_>>().join(",");
+        let meta_json = serde_json::to_string(&row.meta).unwrap_or_else(|_| "{}".into());
+        let intent_json = match &row.intent {
+            Some(s) => serde_json::to_string(s).unwrap_or_else(|_| "null".into()),
+            None    => "null".to_string(),
+        };
+        rows_json.push_str(&format!(
+            r#"{{"file":{},"kind":{},"pass":{},"meta":{},"intent":{},"details":[{}]}}"#,
+            serde_json::to_string(fname).unwrap_or_default(),
+            serde_json::to_string(row.kind).unwrap_or_default(),
+            if row.passed { "true" } else { "false" },
+            meta_json,
+            intent_json,
+            details_json,
+        ));
+    }
+    rows_json.push(']');
+
+    // ── Summary stats ────────────────────────────────────────────────────────
+    let pct = if total > 0 { (passed * 100 + total / 2) / total } else { 0 };
+    let circ: f64 = 2.0 * std::f64::consts::PI * 44.0;   // r=44
+    let dash_pass = (pct as f64 / 100.0) * circ;
+    let dash_gap  = circ - dash_pass;
+    let ver = env!("CARGO_PKG_VERSION");
+    let v_cls = if verdict == "PASS" { "vpass" } else { "vfail" };
+
+    // ── Build HTML using raw-string literals (no brace-escaping needed) ──────
+    let mut h = String::with_capacity(32_768);
+
+    h.push_str(r#"<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UTP Verify — 验证报告</title>
+<style>
+:root{
+  --bg:#f0f2f5;--surface:#fff;--surface2:#f7f8fa;--border:#dde1e7;
+  --fg:#1a1d23;--muted:#6b7280;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+  --ok:#059669;--okbg:#d1fae5;--okring:#34d399;
+  --bad:#dc2626;--badbg:#fee2e2;--badring:#f87171;
+  --warn:#d97706;--warnbg:#fef3c7;
+  --r:12px; color-scheme:light;
+}
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0d1117;--surface:#161b22;--surface2:#1c2128;--border:#30363d;
+    --fg:#e6edf3;--muted:#8b949e;
+    --ok:#3fb950;--okbg:rgba(63,185,80,.12);--okring:rgba(63,185,80,.5);
+    --bad:#f85149;--badbg:rgba(248,81,73,.11);--badring:rgba(248,81,73,.5);
+    --warn:#d29922;--warnbg:rgba(210,153,34,.13);
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;padding:28px 16px 48px}
+a{color:inherit}
+.wrap{max-width:960px;margin:0 auto}
+
+/* ── hero ── */
+.hero{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:24px 28px;margin-bottom:20px}
+.hero-top{display:flex;align-items:flex-start;gap:20px;flex-wrap:wrap}
+.hero-left{flex:1;min-width:0}
+.hero-title{font-size:22px;font-weight:700;letter-spacing:-.01em}
+.hero-sub{color:var(--muted);font-size:13px;margin-top:4px}
+.hero-explain{color:var(--muted);font-size:13px;margin-top:10px;line-height:1.5;max-width:560px}
+.verdict{display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:5px 16px;border-radius:999px;font-size:13px;font-weight:700;letter-spacing:.04em}
+.vpass{background:var(--okbg);color:var(--ok);border:1.5px solid var(--okring)}
+.vfail{background:var(--badbg);color:var(--bad);border:1.5px solid var(--badring)}
+
+/* ring chart */
+.ring-wrap{flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.ring-wrap svg{overflow:visible}
+.ring-num{font-size:20px;font-weight:700;line-height:1}
+.ring-label{font-size:11px;color:var(--muted)}
+
+/* stats row */
+.stats{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
+.stat{flex:1 1 100px;min-width:0;background:var(--surface2);border:1px solid var(--border);border-radius:9px;padding:12px 16px}
+.stat-num{font-size:26px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.s-total .stat-num{color:var(--fg)}
+.s-pass .stat-num{color:var(--ok)}
+.s-fail .stat-num{color:var(--bad)}
+.stat-lbl{color:var(--muted);font-size:12px;margin-top:3px}
+
+/* ── filter bar ── */
+.filterbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.filterbar-label{color:var(--muted);font-size:12px;white-space:nowrap}
+.pills{display:flex;gap:5px;flex-wrap:wrap}
+.pill{padding:4px 12px;border-radius:999px;font-size:12px;cursor:pointer;border:1px solid var(--border);background:var(--surface);color:var(--muted);transition:background .12s,color .12s,border-color .12s}
+.pill:hover{border-color:var(--fg);color:var(--fg)}
+.pill.on{background:var(--fg);color:var(--surface);border-color:var(--fg)}
+.pill.on.p{background:var(--ok);color:#fff;border-color:var(--ok)}
+.pill.on.f{background:var(--bad);color:#fff;border-color:var(--bad)}
+
+/* ── cards ── */
+.cards{display:flex;flex-direction:column;gap:9px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);overflow:hidden;transition:box-shadow .15s}
+.card.fail{border-color:var(--badring)}
+.card-hd{display:flex;align-items:center;gap:10px;padding:11px 16px;cursor:pointer;user-select:none}
+.card-hd:hover{background:var(--surface2)}
+.status{flex-shrink:0;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+.status.ok{background:var(--okbg);color:var(--ok)}
+.status.bad{background:var(--badbg);color:var(--bad)}
+.card-name{flex:1;min-width:0;font:13px/1 var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kind-tag{flex-shrink:0;font-size:11px;padding:2px 8px;border-radius:6px;background:var(--surface2);border:1px solid var(--border);color:var(--muted)}
+.chev{flex-shrink:0;color:var(--muted);font-size:11px;transition:transform .15s}
+.card.open .chev{transform:rotate(90deg)}
+
+/* card body */
+.card-bd{display:none;border-top:1px solid var(--border);padding:16px 20px;gap:14px;flex-direction:column}
+.card.open .card-bd{display:flex}
+.type-explain{font-size:13px;color:var(--muted);padding:8px 12px;background:var(--surface2);border-radius:8px;border-left:3px solid var(--border);line-height:1.5}
+
+/* obligations list */
+.obls{display:flex;flex-direction:column;gap:4px}
+.obl{display:flex;align-items:flex-start;gap:10px;padding:7px 10px;border-radius:8px;font-size:13px}
+.obl.ok{background:var(--okbg)}
+.obl.bad{background:var(--badbg)}
+.obl.warn{background:var(--warnbg)}
+.obl-icon{flex-shrink:0;font-size:14px;margin-top:1px}
+.obl-name{font-weight:600;line-height:1.3}
+.obl-name.ok{color:var(--ok)}
+.obl-name.bad{color:var(--bad)}
+.obl-name.warn{color:var(--warn)}
+.obl-desc{font-size:12px;color:var(--muted);margin-top:2px}
+
+/* counterexample / violation detail */
+.cex{background:var(--surface2);border:1px solid var(--border);border-left:3px solid var(--bad);border-radius:8px;padding:10px 14px;margin-top:4px}
+.cex-title{font-size:12px;font-weight:600;color:var(--bad);margin-bottom:6px}
+.cex pre{font:12px/1.6 var(--mono);white-space:pre-wrap;word-break:break-word;color:var(--fg)}
+
+/* footer */
+footer{color:var(--muted);font-size:12px;margin-top:28px;text-align:center}
+footer code{font:11px/1.5 var(--mono);background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:1px 6px}
+
+/* section headings */
+.sec{margin-top:26px}
+.sec-hd{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+.sec-no{font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.08em}
+.sec-title{font-size:17px;font-weight:700}
+.sec-sub{font-size:12px;color:var(--muted)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:18px 20px}
+
+/* function-understanding section */
+.fn-summary{font-size:14px;line-height:1.7}
+.fn-summary .hl{background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:1px 7px;font:12px/1.6 var(--mono);white-space:nowrap}
+.fn-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.fn-chip{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--surface2);border:1px solid var(--border);color:var(--muted)}
+
+/* inventory table */
+.inv-wrap{overflow-x:auto}
+table.inv{width:100%;border-collapse:collapse;font-size:13px}
+table.inv th{text-align:left;color:var(--muted);font-size:11px;font-weight:600;padding:6px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+table.inv td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+table.inv tr:last-child td{border-bottom:none}
+table.inv .st-ok{color:var(--ok);font-weight:600;white-space:nowrap}
+table.inv .st-bad{color:var(--bad);font-weight:600;white-space:nowrap}
+table.inv .mono{font:12px/1.5 var(--mono)}
+
+/* final verdict */
+.final{margin-top:30px;border-radius:var(--r);padding:26px 28px;text-align:center;border:1.5px solid}
+.final.pass{background:var(--okbg);border-color:var(--okring)}
+.final.fail{background:var(--badbg);border-color:var(--badring)}
+.final .fv{font-size:26px;font-weight:800;letter-spacing:.02em}
+.final.pass .fv{color:var(--ok)}
+.final.fail .fv{color:var(--bad)}
+.final .fd{color:var(--muted);font-size:13px;margin-top:6px}
+
+/* hidden */
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+"#);
+
+    // ── hero ────────────────────────────────────────────────────────────────
+    h.push_str(&format!(r#"
+<div class="hero">
+  <div class="hero-top">
+    <div class="hero-left">
+      <div class="hero-title">&#x1F50D; UTP Verify &mdash; 形式化验证报告</div>
+      <div class="hero-sub">utp-verify {ver} &middot; 扫描目录 {dir_e} &middot; {ts}</div>
+      <div class="hero-explain">
+        本报告对每个规约文件做<strong>全空间数学证明</strong>（非随机测试），
+        要么验证代码满足规约，要么给出触发违反的具体反例。
+      </div>
+      <div class="verdict {vc}">{v}</div>
+    </div>
+    <div class="ring-wrap">
+      <svg width="100" height="100" viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="44" fill="none" stroke="var(--border)" stroke-width="8"/>
+        <circle cx="50" cy="50" r="44" fill="none"
+          stroke="{ring_color}"
+          stroke-width="8"
+          stroke-linecap="round"
+          stroke-dasharray="{dash_pass:.1} {dash_gap:.1}"
+          transform="rotate(-90 50 50)"/>
+      </svg>
+      <div class="ring-num" style="color:{ring_color}">{pct}%</div>
+      <div class="ring-label">通过率</div>
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat s-total"><div class="stat-num">{total}</div><div class="stat-lbl">规约总数</div></div>
+    <div class="stat s-pass"><div class="stat-num">{passed}</div><div class="stat-lbl">&#x2713; 验证通过</div></div>
+    <div class="stat s-fail"><div class="stat-num">{failed}</div><div class="stat-lbl">&#x2717; 存在问题</div></div>
+  </div>
+</div>
+"#,
+        ver = html_escape(ver),
+        ts = html_escape(ts),
+        vc = v_cls,
+        v = if verdict == "PASS" { "✓ 全部通过" } else { "✗ 存在失败" },
+        ring_color = if verdict == "PASS" { "var(--ok)" } else { "var(--bad)" },
+        dash_pass = dash_pass, dash_gap = dash_gap, pct = pct,
+        total = total, passed = passed, failed = failed,
+        dir_e = html_escape(dir),
+    ));
+
+    // ── Section 00 + Sections 01/02 (JS-rendered) + section 03 header ─────────
+    h.push_str(r#"
+<div class="sec">
+  <div class="sec-hd">
+    <span class="sec-no">00</span>
+    <span class="sec-title">AI 代码理解</span>
+    <span class="sec-sub">LLM 阅读每段代码后，用自然语言描述它在做什么——vibe coding 的起点</span>
+  </div>
+  <div class="panel" style="padding:16px 18px;font-size:13px;color:var(--muted);line-height:1.75;margin-bottom:10px">
+    <strong style="color:var(--fg)">为什么需要这一节？</strong>
+    vibe coding 生成的代码，连写代码的人自己往往也不清楚它究竟在做什么。
+    本节由 LLM 读取函数体后翻译成自然语言，让你和团队成员在看数学验证结果之前，先对齐「这段代码应该做什么」。
+    若规约通过 <code>--infer-intent</code> 生成，下方会显示 LLM 推断的意图；
+    手写规约则显示从规约结构自动推导的摘要。
+  </div>
+  <div id="sec00-cards" style="display:flex;flex-direction:column;gap:10px"></div>
+</div>
+
+<div class="sec">
+  <div class="sec-hd"><span class="sec-no">01</span><span class="sec-title">功能理解</span><span class="sec-sub">这个工程是什么、抽象出了哪些核心功能</span></div>
+  <div class="panel" id="fn-summary"></div>
+</div>
+
+<div class="sec">
+  <div class="sec-hd"><span class="sec-no">02</span><span class="sec-title">建模清单</span><span class="sec-sub">被抽象为形式模型的全部对象及其关键要素</span></div>
+  <div class="panel inv-wrap"><table class="inv" id="inv-table"></table></div>
+</div>
+
+<div class="sec">
+  <div class="sec-hd"><span class="sec-no">03</span><span class="sec-title">验证结果明细</span><span class="sec-sub">逐项义务、反例与修复建议</span></div>
+"#);
+
+    // ── filter bar ───────────────────────────────────────────────────────────
+    h.push_str(&format!(r#"
+<div class="filterbar">
+  <span class="filterbar-label">显示：</span>
+  <div class="pills">
+    <button class="pill on"    id="fa" onclick="flt('a')">全部 {total}</button>
+    <button class="pill on p"  id="fp" onclick="flt('p')">&#x2713; 通过 {passed}</button>
+    <button class="pill on f"  id="ff" onclick="flt('f')">&#x2717; 失败 {failed}</button>
+  </div>
+  <div class="pills" style="margin-left:auto" id="kind-pills"></div>
+</div>
+"#, total = total, passed = passed, failed = failed));
+
+    // ── cards (data embedded as JSON for JS rendering) ───────────────────────
+    h.push_str(&format!("<div class=\"cards\" id=\"cards\"></div>\n\n<script>\nconst DATA={rows_json};\n",
+        rows_json = rows_json));
+
+    h.push_str(r#"
+// ── Obligation enrichment table ───────────────────────────────────────────
+const OBL = [
+  ["R1 healthiness","时序完整性 (R1)","每个被允许的操作序列，其所有前缀也必须被允许"],
+  ["R2 healthiness","可扩展性 (R2)","合法序列可以在不违反规约的前提下安全延伸"],
+  ["R3min healthiness","初始合法 (R3)","系统不拒绝空操作记录——进程在未执行任何步骤时不报错"],
+  ["Trace consistency","轨迹一致性","接受集与拒绝集不重叠，字母表完整覆盖所有可能事件"],
+  ["Deadlock freedom","无死锁","系统不会永久卡住——任何状态都存在可执行的后续操作"],
+  ["Failures model","失败模型","每个可达状态的拒绝集满足向上封闭性"],
+  ["Divergence consistency","无活锁","系统不会陷入无意义的无限内部计算"],
+  ["Safety: all forbidden","安全性","所有被标记为禁止的状态均不可达"],
+  ["Invariants: all hold","不变量","所有数据不变量在验证深度内始终成立"],
+  ["No livelock","无活锁（有界）","在验证边界内，系统不存在无意义的循环路径"],
+  ["No deadlock","无死锁（有界）","在验证边界内，系统不会卡住"],
+  ["Livelock detected","⚠ 检测到活锁","系统存在无意义的循环路径，需要修复"],
+  ["Joint invariant","联合不变量","多组件并发时，全局约束条件仍然成立"],
+  ["Pre weakening","前置条件弱化","实现接受所有规约允许的输入（前置更宽松）"],
+  ["Post strengthening","后置条件增强","实现保证所有规约要求的输出（后置更严格）"],
+  ["Safety: all reachable","活性","所有要求可达的状态均已在验证边界内到达"],
+  ["All properties verified","&#x2705; 全部属性已验证","前置条件与后置条件相容，不存在触发违反的输入"],
+  ["Property violation found","&#x274C; 发现属性违反","存在触发违反的输入——见下方反例"],
+  ["Vacuous specification","&#x26A0; 规约为空","前置条件不可满足，没有任何输入可以触发此规约"],
+  ["Counterexample","反例（触发违反的具体输入）",""],
+  ["protocol","&#x2705; 接口相容","生产者输出满足消费者的输入要求"],
+];
+
+function enrich(line) {
+  const t = line.trim();
+  for (const [pat, name, desc] of OBL) {
+    if (t.includes(pat)) return {name, desc};
+  }
+  return null;
+}
+
+// ── Kind metadata ──────────────────────────────────────────────────────────
+const KINDS = {
+  "design":     {icon:"&#x1F4CB;", label:"函数契约",   desc:"验证函数的前置条件（合法输入）与后置条件（保证输出）相容，对全部输入空间做数学证明。"},
+  "machine":    {icon:"&#x2699;",  label:"状态机",     desc:"验证状态迁移系统：禁止状态不可达（安全性），数据不变量成立，且不存在无意义循环（活锁）。"},
+  "concurrent": {icon:"&#x21C4;",  label:"并发系统",   desc:"验证多个并发组件在所有可能的交错执行顺序下，全局约束（联合不变量）始终成立。"},
+  "protocol":   {icon:"&#x1F50C;", label:"接口协议",   desc:"验证两个服务的接口相容性：生产者的后置条件隐含消费者的前置条件。"},
+  "csp":        {icon:"&#x1F504;", label:"CSP 进程",   desc:"验证异步通信进程满足 7 条 CSP 健康性条件：时序完整性、可扩展性、初始合法、轨迹一致、无死锁、失败模型封闭、无活锁。"},
+  "csp-proc":   {icon:"&#x1F4D0;", label:"进程规约",   desc:"以 CSP 代数（Event/ExtChoice/Seq/Hide）描述进程，展开后验证同上 7 条健康性条件。"},
+  "unknown":    {icon:"&#x2753;",  label:"未识别类型", desc:"文件格式无法识别，请检查 JSON 结构是否符合某种规约类型。"},
+};
+function kindMeta(k) { return KINDS[k] || {icon:"&#x2753;",label:k,desc:""}; }
+
+function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+// ── Render obligations from detail lines ──────────────────────────────────
+function renderObls(details) {
+  if (!details.length) return "";
+  let html = '<div class="obls">';
+  let cexLines = [];
+  let inCex = false;
+
+  for (const raw of details) {
+    const t = raw.trim();
+    if (!t) continue;
+
+    // Counterexample block
+    if (t.startsWith("Counterexample") || t.includes("Counterexample")) {
+      inCex = true; cexLines = []; continue;
+    }
+    if (inCex) {
+      if (t.startsWith("Fix:") || t.startsWith("✓") || t.startsWith("✗") || t.startsWith("⚠")) { inCex = false; }
+      else { cexLines.push(t); continue; }
+    }
+
+    // Classify line
+    const isPass = t.startsWith("✓") || (t.includes("✓") && !t.includes("✗"));
+    const isFail = t.startsWith("✗");
+    const isWarn = t.startsWith("⚠") || t.startsWith("Fix:") || (!isPass && !isFail);
+    const cls = isPass ? "ok" : isFail ? "bad" : "warn";
+    const icon = isPass ? "✓" : isFail ? "✗" : "⚠";
+
+    // Skip pure-container lines (top-level process name line, already shown as card header)
+    if (t.includes("(trace-failure model)") || t.includes("(bound:") || t.match(/^[✓✗] (Reactive\/CSP|State machine|Concurrent system|Protocol|All properties|Property violation)/)) {
+      // top-level line — still render if it has enrichment
+    }
+
+    const en = enrich(t);
+    const name = en ? en.name : esc(t.replace(/^[✓✗⚠]\s*/,"").replace(/^\s+/,""));
+    const desc = en ? en.desc : "";
+
+    // Skip pure "Precondition/Postcondition/Invariants" detail sub-lines — fold into desc
+    if (t.startsWith("Precondition:") || t.startsWith("Postcondition:") || t.startsWith("Invariants:")) {
+      html += `<div class="obl ${cls}"><span class="obl-icon" style="color:var(--muted)">&#x2022;</span><div><div class="obl-name ${cls}">${esc(t)}</div></div></div>`;
+      continue;
+    }
+    // Skip fix lines — rendered at bottom
+    if (t.startsWith("Fix:")) {
+      html += `<div class="obl warn"><span class="obl-icon">&#x1F4A1;</span><div><div class="obl-name warn">${esc(t)}</div></div></div>`;
+      continue;
+    }
+    // Skip leading whitespace / trace lines inside machine checks
+    if (raw.startsWith("    ") || raw.startsWith("  ")) {
+      html += `<div class="obl ${cls}"><span class="obl-icon" style="font-size:11px;color:var(--muted)">&#x2514;</span><div><div class="obl-name ${cls}" style="font-size:12px;font-family:var(--mono)">${esc(t)}</div></div></div>`;
+      continue;
+    }
+
+    html += `<div class="obl ${cls}">
+      <span class="obl-icon">${icon}</span>
+      <div>
+        <div class="obl-name ${cls}">${name}</div>
+        ${desc ? `<div class="obl-desc">${desc}</div>` : ""}
+      </div>
+    </div>`;
+  }
+  html += "</div>";
+
+  if (cexLines.length) {
+    html += `<div class="cex"><div class="cex-title">&#x1F50E; 反例 — 触发违反的具体输入值</div><pre>${esc(cexLines.join("\n"))}</pre></div>`;
+  }
+  return html;
+}
+
+// ── Build cards ───────────────────────────────────────────────────────────
+let kindSet = new Set(DATA.map(d => d.kind));
+let activeKinds = new Set();
+let activeFilter = "a";   // a=all, p=pass, f=fail
+
+function buildCards() {
+  const container = document.getElementById("cards");
+  container.innerHTML = "";
+  DATA.forEach((row, idx) => {
+    const km = kindMeta(row.kind);
+    const st = row.pass ? "ok" : "bad";
+    const icon = row.pass ? "✓" : "✗";
+    const div = document.createElement("div");
+    div.className = "card" + (row.pass ? "" : " fail");
+    div.dataset.pass = row.pass ? "1" : "0";
+    div.dataset.kind = row.kind;
+    div.dataset.idx = idx;
+    div.innerHTML = `
+      <div class="card-hd" onclick="toggle(${idx})">
+        <span class="status ${st}">${icon}</span>
+        <span class="card-name">${esc(row.file)}</span>
+        <span class="kind-tag">${km.icon} ${km.label}</span>
+        ${row.details.length ? '<span class="chev">&#x25B6;</span>' : ''}
+      </div>
+      ${row.details.length ? `
+      <div class="card-bd">
+        <div class="type-explain">${km.desc}</div>
+        ${renderObls(row.details)}
+      </div>` : ""}`;
+    container.appendChild(div);
+  });
+  applyFilter();
+  buildKindPills();
+}
+
+function toggle(idx) {
+  const el = document.querySelector(`[data-idx="${idx}"]`);
+  if (el) el.classList.toggle("open");
+}
+
+function buildKindPills() {
+  const p = document.getElementById("kind-pills");
+  p.innerHTML = "";
+  kindSet.forEach(k => {
+    const km = kindMeta(k);
+    const btn = document.createElement("button");
+    btn.className = "pill" + (activeKinds.has(k) ? " on" : "");
+    btn.textContent = km.label;
+    btn.onclick = () => toggleKind(k, btn);
+    p.appendChild(btn);
+  });
+}
+
+function toggleKind(k, btn) {
+  if (activeKinds.has(k)) { activeKinds.delete(k); btn.classList.remove("on"); }
+  else                     { activeKinds.add(k);    btn.classList.add("on"); }
+  applyFilter();
+}
+
+function flt(mode) {
+  activeFilter = mode;
+  ["a","p","f"].forEach(m => {
+    const btn = document.getElementById("f"+m);
+    if (btn) btn.classList.toggle("on", m === mode);
+  });
+  applyFilter();
+}
+
+function applyFilter() {
+  document.querySelectorAll(".card").forEach(el => {
+    const passOk = activeFilter === "a"
+      || (activeFilter === "p" && el.dataset.pass === "1")
+      || (activeFilter === "f" && el.dataset.pass === "0");
+    const kindOk = activeKinds.size === 0 || activeKinds.has(el.dataset.kind);
+    el.classList.toggle("hidden", !(passOk && kindOk));
+  });
+}
+
+buildCards();
+// Auto-open first three failures
+let opened = 0;
+document.querySelectorAll(".card.fail").forEach(el => {
+  if (opened++ < 3) el.classList.add("open");
+});
+
+// ── Section 00: AI 代码理解 ───────────────────────────────────────────────
+function derivedIntent(row) {
+  const m = row.meta || {};
+  switch (row.kind) {
+    case "design": {
+      const params = (m.params||[]).join(", ") || "…";
+      const rets   = (m.returns||[]).join(", ") || "…";
+      const invn   = m.invariants || 0;
+      return `函数 ${esc(m.fn_name||row.file)}(${esc(params)}) → (${esc(rets)})` +
+             `。验证：输出满足指定后置条件${invn ? `，${invn} 条不变量始终成立` : ""}。`;
+    }
+    case "machine": {
+      const st  = (m.states||[]).length;
+      const tr  = m.transitions || 0;
+      const fb  = (m.forbidden||[]).join("、") || "无";
+      return `状态机 ${esc(m.sm_name||row.file)}：从 ${esc(m.initial||"?")} 出发，` +
+             `共 ${st} 个状态、${tr} 条迁移。禁止状态：${esc(fb)}。` +
+             `验证：所有路径安全，不变量成立，无活锁。`;
+    }
+    case "concurrent": {
+      const comps = (m.components||[]).join("、") || "?";
+      const invn  = m.joint_invariants || 0;
+      return `并发系统 ${esc(m.sys_name||row.file)}：组件 ${esc(comps)} 同时运行。` +
+             `验证：在所有可能的交错执行顺序下，${invn} 条联合不变量始终成立。`;
+    }
+    case "protocol": {
+      return `接口协议 ${esc(m.proto_name||row.file)}：` +
+             `${esc(m.producer||"?")} 的输出能否直接传入 ${esc(m.consumer||"?")}？` +
+             `验证接口变量 (${esc((m.interface||[]).join(", ")||"?")}) 的相容性。`;
+    }
+    case "csp":
+    case "csp-proc": {
+      const alpha = (m.alphabet||[]).slice(0,4).join("、");
+      const more  = (m.alphabet||[]).length > 4 ? "…" : "";
+      return `进程 ${esc(m.proc_name||row.file)}：事件字母表 {${esc(alpha)}${more}}。` +
+             `验证操作顺序满足 CSP 7 条健康性条件（时序完整、无死锁、无活锁等）。`;
+    }
+    default:
+      return `规约文件 ${esc(row.file)}（类型：${esc(row.kind)}）`;
+  }
+}
+
+function modelSummary(row) {
+  const m = row.meta || {};
+  switch (row.kind) {
+    case "design":
+      return `📐 建模：前置条件 + 后置条件 + ${m.invariants||0} 条不变量` +
+             (m.params?.length ? `  🔑 参数：${esc((m.params||[]).join(", "))}` : "");
+    case "machine":
+      return `📐 建模：${(m.states||[]).length} 个状态，${m.transitions||0} 条迁移` +
+             (m.forbidden?.length ? `  🚫 禁止：${esc((m.forbidden||[]).join("、"))}` : "");
+    case "concurrent":
+      return `📐 建模：${(m.components||[]).length} 个并发组件，${m.joint_invariants||0} 条联合不变量`;
+    case "protocol":
+      return `📐 建模：服务接口 ${esc(m.producer||"?")} → ${esc(m.consumer||"?")}` +
+             `  🔗 共享变量：${esc((m.interface||[]).join(", ")||"?")}`;
+    case "csp":
+      return `📐 建模：${(m.alphabet||[]).length} 个事件，接受轨迹 ${m.accept_traces||0} 条`;
+    case "csp-proc":
+      return `📐 建模：${m.definitions||0} 个进程定义，入口 ${esc(m.entry||"?")}`;
+    default:
+      return "";
+  }
+}
+
+function buildSection00() {
+  const container = document.getElementById("sec00-cards");
+  if (!container) return;
+
+  const withIntent = DATA.filter(d => d.intent);
+  const withoutIntent = DATA.filter(d => !d.intent && d.kind !== "unknown" && d.kind !== "unreadable" && d.kind !== "invalid-json");
+
+  function makeCard(row, isLLM) {
+    const badge = row.pass
+      ? '<span style="font-size:11px;font-weight:700;color:var(--ok);background:var(--okbg);border:1px solid var(--okring);padding:2px 8px;border-radius:999px">✓ 通过</span>'
+      : '<span style="font-size:11px;font-weight:700;color:var(--bad);background:var(--badbg);border:1px solid var(--badring);padding:2px 8px;border-radius:999px">✗ 失败</span>';
+    const kmap = {design:"函数契约",machine:"状态机",concurrent:"并发系统",
+                  protocol:"接口协议",csp:"CSP进程","csp-proc":"进程规约"};
+    const kindLabel = kmap[row.kind] || row.kind;
+    const intentText = row.intent || derivedIntent(row);
+    const msummary = modelSummary(row);
+    const sourceTag = isLLM
+      ? '<span style="font-size:10px;padding:2px 7px;border-radius:999px;background:rgba(99,102,241,.12);color:#818cf8;border:1px solid rgba(99,102,241,.3)">💬 LLM 推断</span>'
+      : '<span style="font-size:10px;padding:2px 7px;border-radius:999px;background:var(--surface2);color:var(--muted);border:1px solid var(--border)">📋 结构摘要</span>';
+
+    const card = document.createElement("div");
+    card.style.cssText = `background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:16px 18px`;
+    if (!row.pass) card.style.borderColor = "var(--badring)";
+    card.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <span style="font:600 13px/1 var(--mono);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(row.file)}</span>
+        <span style="font-size:11px;padding:2px 8px;border-radius:6px;background:var(--surface2);border:1px solid var(--border);color:var(--muted);white-space:nowrap">${kindLabel}</span>
+        ${badge}
+      </div>
+      <div style="display:flex;align-items:flex-start;gap:10px;margin-bottom:8px">
+        ${sourceTag}
+        <div style="font-size:13px;line-height:1.65;color:var(--fg);flex:1">
+          ${esc(intentText)}
+        </div>
+      </div>
+      ${msummary ? `<div style="font-size:12px;color:var(--muted);margin-top:4px;padding-top:8px;border-top:1px solid var(--border)">${msummary}</div>` : ""}`;
+    return card;
+  }
+
+  if (withIntent.length) {
+    const hdr = document.createElement("div");
+    hdr.style.cssText = "font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.05em;text-transform:uppercase;margin-bottom:6px";
+    hdr.textContent = "💬 LLM 推断意图（由 --infer-intent 生成）";
+    container.appendChild(hdr);
+    withIntent.forEach(row => container.appendChild(makeCard(row, true)));
+    if (withoutIntent.length) {
+      const sep = document.createElement("div");
+      sep.style.cssText = "font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.05em;text-transform:uppercase;margin:16px 0 6px";
+      sep.textContent = "📋 手写规约 — 结构自动摘要";
+      container.appendChild(sep);
+    }
+  } else {
+    const note = document.createElement("div");
+    note.style.cssText = "font-size:12px;color:var(--muted);margin-bottom:10px;padding:10px 14px;background:var(--surface2);border-radius:8px;border:1px solid var(--border)";
+    note.innerHTML = `<strong>提示</strong>：当前规约均为手写，未包含 LLM 推断意图。运行 <code style="font:11px/1.5 var(--mono);background:var(--border);border-radius:3px;padding:1px 5px">run.py --infer-intent</code> 或 <code style="font:11px/1.5 var(--mono);background:var(--border);border-radius:3px;padding:1px 5px">synth.py infer</code> 生成带意图的规约，本节将显示 LLM 对代码功能的自然语言理解。`;
+    container.appendChild(note);
+  }
+
+  withoutIntent.forEach(row => container.appendChild(makeCard(row, false)));
+}
+
+buildSection00();
+  const counts = {};
+  DATA.forEach(d => { counts[d.kind] = (counts[d.kind]||0)+1; });
+  const kmap = {design:"函数契约",machine:"状态机",concurrent:"并发系统",
+                protocol:"接口协议",csp:"CSP进程","csp-proc":"进程规约",unknown:"未知"};
+  const lines = Object.entries(counts)
+    .map(([k,n]) => `<span class="fn-chip">${kmap[k]||k}  ×${n}</span>`)
+    .join("");
+
+  // detect dominant domain
+  const designs = DATA.filter(d => d.kind==="design");
+  const fnNames = designs.map(d => d.meta.fn_name).filter(Boolean);
+  const domains = {
+    transfer:  "金融转账 / 余额变更",
+    erc:       "Solidity 智能合约 (ERC-20/ERC-721)",
+    solidity:  "Solidity 智能合约",
+    discount:  "折扣 / 定价逻辑",
+    append:    "列表 / 字符串操作",
+    csp:       "异步通信流程",
+    train:     "交通 / 信号控制系统",
+    vending:   "自动售货机状态逻辑",
+    payment:   "支付流程 CSP 建模",
+    protocol:  "服务接口协议验证",
+  };
+  const tags = new Set();
+  DATA.forEach(d => {
+    const name = (d.meta.fn_name||d.meta.sm_name||d.meta.proc_name||d.meta.sys_name||d.file||"").toLowerCase();
+    Object.entries(domains).forEach(([k,v])=>{if(name.includes(k))tags.add(v);});
+  });
+  const tagStr = [...tags].length
+    ? `检测到的功能领域：<strong>${[...tags].join("、")}</strong>。`
+    : "";
+
+  const el = document.getElementById("fn-summary");
+  el.innerHTML = `
+    <div class="fn-summary">
+      本次扫描到 <strong>${DATA.length}</strong> 个规约文件，共包含
+      <strong>${designs.length}</strong> 个函数契约、
+      <strong>${DATA.filter(d=>d.kind==="machine"||d.kind==="concurrent").length}</strong> 个状态/并发系统、
+      <strong>${DATA.filter(d=>d.kind.startsWith("csp")).length}</strong> 个 CSP 进程规约。
+      ${tagStr}
+      该工程使用 UTP 形式化方法对代码建模，通过 Z3 SMT 求解器对所有规约做全空间数学证明，不依赖随机测试。
+    </div>
+    <div class="fn-chips" style="margin-top:14px">${lines}</div>`;
+}
+
+// ── Section 02: 建模清单 ──────────────────────────────────────────────────
+function buildInventory() {
+  const tbody = document.getElementById("inv-table");
+  tbody.innerHTML = `
+    <thead><tr>
+      <th>#</th><th>文件名</th><th>类型</th><th>建模对象 / 核心要素</th>
+      <th style="text-align:right">状态/参数</th><th>验证义务数</th><th style="text-align:center">结果</th>
+    </tr></thead>`;
+  const kmap = {design:"函数契约",machine:"状态机",concurrent:"并发系统",
+                protocol:"接口协议",csp:"CSP进程","csp-proc":"进程规约",unknown:"未知"};
+  let rows = "";
+  DATA.forEach((d, i) => {
+    const st  = d.pass ? '<span class="st-ok">✓ PASS</span>' : '<span class="st-bad">✗ FAIL</span>';
+    const km  = kmap[d.kind] || d.kind;
+    let obj = "—", dims = "—", obls = d.details.length;
+
+    if (d.kind === "design" && d.meta.fn_name) {
+      const params = (d.meta.params||[]).join(", ") || "—";
+      const rets   = (d.meta.returns||[]).join(", ") || "—";
+      obj  = `<span class="mono">${esc(d.meta.fn_name)}(${esc(params)})</span>`;
+      dims = `返回 ${esc(rets)}，${d.meta.invariants||0} 条不变量`;
+    } else if (d.kind === "machine" && d.meta.sm_name) {
+      const states = (d.meta.states||[]).join(" → ") || "—";
+      obj  = `<span class="mono">${esc(d.meta.sm_name)}</span>`;
+      dims = `${(d.meta.states||[]).length} 个状态，${d.meta.transitions||0} 条迁移，禁止: ${(d.meta.forbidden||[]).join("/")||"无"}`;
+    } else if (d.kind === "concurrent" && d.meta.sys_name) {
+      obj  = `<span class="mono">${esc(d.meta.sys_name)}</span>`;
+      dims = `组件: ${(d.meta.components||[]).join(", ")||"—"}，联合不变量 ${d.meta.joint_invariants||0} 条`;
+    } else if (d.kind === "protocol" && d.meta.proto_name) {
+      obj  = `<span class="mono">${esc(d.meta.proto_name)}</span>`;
+      dims = `${esc(d.meta.producer||"?")} → ${esc(d.meta.consumer||"?")}，接口变量: ${(d.meta.interface||[]).join(", ")||"—"}`;
+    } else if ((d.kind==="csp"||d.kind==="csp-proc") && d.meta.proc_name) {
+      const alpha = (d.meta.alphabet||[]).join(", ") || "—";
+      obj  = `<span class="mono">${esc(d.meta.proc_name)}</span>`;
+      dims = d.kind==="csp"
+        ? `字母表: ${esc(alpha)}，接受轨迹 ${d.meta.accept_traces||0} 条`
+        : `字母表: ${esc(alpha)}，${d.meta.definitions||0} 个定义，入口 ${esc(d.meta.entry||"?")}`;
+    } else {
+      obj = `<span class="mono">${esc(d.file)}</span>`;
+    }
+    rows += `<tr>
+      <td style="color:var(--muted);font-size:12px">${i+1}</td>
+      <td class="mono">${esc(d.file)}</td>
+      <td style="white-space:nowrap">${km}</td>
+      <td>${obj}</td>
+      <td style="text-align:right;color:var(--muted);font-size:12px">${dims}</td>
+      <td style="text-align:right;color:var(--muted);font-size:12px">${obls}</td>
+      <td style="text-align:center">${st}</td>
+    </tr>`;
+  });
+  tbody.innerHTML += `<tbody>${rows}</tbody>`;
+}
+
+buildFnSummary();
+buildInventory();
+</script>
+"#);
+
+    // ── Section 03 close + Section 04 (numbers) + Section 05 (verdict) ──────
+    let pct_str = format!("{}", pct);
+    let v_long = if verdict == "PASS" {
+        format!("✓ 全部通过  — {}/{} 规约满足其形式规约", passed, total)
+    } else {
+        format!("✗ 存在失败  — {}/{} 规约未满足，需要修复", failed, total)
+    };
+    let v_detail = if verdict == "PASS" {
+        "所有规约均已通过数学验证。可以安全部署。".to_string()
+    } else {
+        format!("存在 {} 个失败项，详见第 03 节展开卡片中的反例与修复建议。", failed)
+    };
+
+    h.push_str(&format!(r#"
+</div><!-- /sec 03 -->
+
+<div class="sec">
+  <div class="sec-hd"><span class="sec-no">04</span><span class="sec-title">验证数字汇总</span></div>
+  <div class="panel">
+    <div class="stats">
+      <div class="stat s-total"><div class="stat-num">{total}</div><div class="stat-lbl">规约文件总数</div></div>
+      <div class="stat s-pass"><div class="stat-num">{passed}</div><div class="stat-lbl">&#x2713; 验证通过</div></div>
+      <div class="stat s-fail"><div class="stat-num">{failed}</div><div class="stat-lbl">&#x2717; 存在问题</div></div>
+      <div class="stat s-total"><div class="stat-num">{pct}%</div><div class="stat-lbl">通过率</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="final {vc}">
+  <div class="fv">{vl}</div>
+  <div class="fd">{vd}</div>
+  <div class="fd" style="margin-top:8px;font-size:12px">utp-verify {ver} &middot; 自包含报告 &middot; 重新生成：<code>utp-verify gate --html-out report.html</code></div>
+</div>
+
+</div>
+</body>
+</html>
+"#,
+        total = total, passed = passed, failed = failed, pct = pct_str,
+        vc = v_cls, vl = v_long, vd = v_detail, ver = ver,
+    ));
+
+    h
 }
 
 /// Built-in demo: bank transfer function

@@ -181,6 +181,62 @@ impl Report {
         for line in &self.details { println!("{}", line); }
     }
 
+    /// Render as a Markdown table — readable in Cursor chat, VS Code Markdown preview,
+    /// GitHub comments and any tool that renders GFM tables.
+    pub fn to_markdown(&self) -> String {
+        let status = if self.passed { "✅ PASS" } else { "❌ FAIL" };
+        let mut md = format!(
+            "## `{}` — {}\n\n| Obligation | Result | Detail |\n|---|---|---|\n",
+            self.design_name, status
+        );
+        for line in &self.details {
+            let stripped = line.trim();
+            if stripped.is_empty() { continue; }
+            // Parse "  ✓/✗/⚠ Label" lines into table rows.
+            let (icon, rest) = if stripped.starts_with('✓') {
+                ("✅", stripped.trim_start_matches('✓').trim())
+            } else if stripped.starts_with('✗') {
+                ("❌", stripped.trim_start_matches('✗').trim())
+            } else if stripped.starts_with('⚠') {
+                ("⚠️", stripped.trim_start_matches('⚠').trim())
+            } else if stripped.starts_with('?') {
+                ("❓", stripped.trim_start_matches('?').trim())
+            } else {
+                // Violation detail lines (start with "⚠ ") become italic sub-rows.
+                md.push_str(&format!("| | | *{}* |\n", stripped.replace('|', "\\|")));
+                continue;
+            };
+            // Split "Label — detail" or just use the whole as label.
+            let (label, detail) = if let Some(pos) = rest.find(" — ") {
+                (&rest[..pos], rest[pos + 3..].trim())
+            } else if let Some(pos) = rest.find(": ") {
+                (&rest[..pos + 1], rest[pos + 2..].trim())
+            } else {
+                (rest, "")
+            };
+            md.push_str(&format!(
+                "| {} | {} | {} |\n",
+                label.replace('|', "\\|"),
+                icon,
+                detail.replace('|', "\\|")
+            ));
+        }
+        // Violations block
+        if !self.passed {
+            let viols: Vec<&str> = self.details.iter()
+                .filter(|d| d.trim_start().starts_with('⚠'))
+                .map(|d| d.trim_start().trim_start_matches('⚠').trim())
+                .collect();
+            if !viols.is_empty() {
+                md.push_str("\n### Violations\n");
+                for v in viols {
+                    md.push_str(&format!("- {}\n", v));
+                }
+            }
+        }
+        md
+    }
+
     pub fn to_json(&self) -> String {
         serde_json::json!({
             "design": self.design_name,

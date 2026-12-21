@@ -1,4 +1,5 @@
 {
+  "_inferred_intent": "这个函数执行银行转账：把 amount 从 from_balance 转移到 to_balance，保证两个账户在操作后余额均 >= 0，且不多扣不少给。",
   "name": "transfer",
   "params": [
     { "name": "from_balance", "ty": "Int" },

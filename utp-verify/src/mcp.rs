@@ -29,6 +29,8 @@ use std::path::Path;
 struct CheckInput {
     /// UTP Design spec as a JSON string, or a path to a .json file
     spec: String,
+    /// Output format: "text" (default) or "markdown" (GFM table, readable in Cursor/VS Code)
+    format: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -37,30 +39,40 @@ struct RefineInput {
     spec: String,
     /// Implementation Design to verify: JSON string or file path
     imp: String,
+    /// Output format: "text" (default) or "markdown"
+    format: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 struct MachineInput {
     /// UTP StateMachine spec as a JSON string, or a path to a .json file
     spec: String,
+    /// Output format: "text" (default) or "markdown"
+    format: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 struct ProtocolInput {
     /// UTP Protocol spec as a JSON string, or a path to a .json file
     spec: String,
+    /// Output format: "text" (default) or "markdown"
+    format: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 struct ConcurrentInput {
     /// UTP ConcurrentSystem spec as a JSON string, or a path to a .json file
     spec: String,
+    /// Output format: "text" (default) or "markdown"
+    format: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 struct CspInput {
     /// UTP ReactiveDesign or CspProcessSpec as a JSON string, or a path to a .json file
     spec: String,
+    /// Output format: "text" (default) or "markdown"
+    format: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -75,6 +87,8 @@ struct CspRefineInput {
 struct CompleteInput {
     /// UTP Design spec as a JSON string, or a path to a .json file
     spec: String,
+    /// Output format: "text" (default) or "markdown"
+    format: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -132,6 +146,12 @@ impl UtpServer {
         if val.get("pre").is_some() && val.get("post").is_some() { return "design"; }
         "unknown"
     }
+
+    /// Render a Report either as plain text (default) or as a GFM Markdown
+    /// table when the caller passed `format: "markdown"`.
+    fn render(r: &Report, format: Option<&str>) -> String {
+        if format == Some("markdown") { r.to_markdown() } else { r.details.join("\n") }
+    }
 }
 
 #[tool(tool_box)]
@@ -144,7 +164,7 @@ impl UtpServer {
             Err(e) => return format!("ERROR: {e}"),
         };
         match self.checker.check_design(&design) {
-            Ok(result) => Report::from_check(&design, &result).details.join("\n"),
+            Ok(result) => Self::render(&Report::from_check(&design, &result), input.format.as_deref()),
             Err(e) => format!("ERROR: verification failed: {e}"),
         }
     }
@@ -161,13 +181,13 @@ impl UtpServer {
             Err(e) => return format!("ERROR loading impl: {e}"),
         };
         match self.checker.check_refinement(&spec, &imp) {
-            Ok(result) => Report::from_refinement(&result).details.join("\n"),
+            Ok(result) => Self::render(&Report::from_refinement(&result), input.format.as_deref()),
             Err(e) => format!("ERROR: refinement check failed: {e}"),
         }
     }
 
     /// Verify a UTP StateMachine: safety (forbidden states unreachable), liveness (required states reachable), and invariants within the bounded depth.
-    #[tool(description = "Verify a UTP StateMachine spec for safety, liveness, and data invariants using bounded reachability. Pass a JSON string or path to a .json file.")]
+    #[tool(description = "Verify a UTP StateMachine spec for safety, liveness, and data invariants using bounded reachability. Pass a JSON string or path to a .json file. Optional format: \"markdown\".")]
     fn check_machine(&self, #[tool(aggr)] input: MachineInput) -> String {
         let sm: StateMachine = match Self::load_json(&input.spec) {
             Ok(m) => m,
@@ -175,26 +195,26 @@ impl UtpServer {
         };
         let checker = SmMachineChecker::new(&self.z3);
         match checker.check(&sm) {
-            Ok(result) => result.report().join("\n"),
+            Ok(result) => Self::render(&Report::from_machine(&result), input.format.as_deref()),
             Err(e) => format!("ERROR: machine check failed: {e}"),
         }
     }
 
     /// Check two-service protocol compatibility: producer outputs must satisfy consumer preconditions on shared interface variables.
-    #[tool(description = "Verify that a producer service's postcondition implies a consumer service's precondition on the shared interface variables (UTP sequential composition feasibility). Pass a JSON string or file path.")]
+    #[tool(description = "Verify that a producer service's postcondition implies a consumer service's precondition on the shared interface variables (UTP sequential composition feasibility). Pass a JSON string or file path. Optional format: \"markdown\".")]
     fn check_protocol(&self, #[tool(aggr)] input: ProtocolInput) -> String {
         let proto: Protocol = match Self::load_json(&input.spec) {
             Ok(p) => p,
             Err(e) => return format!("ERROR: {e}"),
         };
         match self.checker.check_protocol(&proto) {
-            Ok(result) => Report::from_protocol(&result).details.join("\n"),
+            Ok(result) => Self::render(&Report::from_protocol(&result), input.format.as_deref()),
             Err(e) => format!("ERROR: protocol check failed: {e}"),
         }
     }
 
     /// Verify a ConcurrentSystem: joint invariants hold under all bounded interleavings, no deadlock.
-    #[tool(description = "Verify joint invariants and deadlock-freedom of a ConcurrentSystem (interleaving state machines) up to a bounded depth. Pass a JSON string or file path.")]
+    #[tool(description = "Verify joint invariants and deadlock-freedom of a ConcurrentSystem (interleaving state machines) up to a bounded depth. Pass a JSON string or file path. Optional format: \"markdown\".")]
     fn check_concurrent(&self, #[tool(aggr)] input: ConcurrentInput) -> String {
         let sys: ConcurrentSystem = match Self::load_json(&input.spec) {
             Ok(s) => s,
@@ -202,20 +222,20 @@ impl UtpServer {
         };
         let checker = ConcurrentChecker::new(&self.z3);
         match checker.check(&sys) {
-            Ok(result) => result.report().join("\n"),
+            Ok(result) => Self::render(&Report::from_concurrent(&result), input.format.as_deref()),
             Err(e) => format!("ERROR: concurrent check failed: {e}"),
         }
     }
 
     /// Check spec completeness: detect pre too strong or post too weak.
-    #[tool(description = "Check a UTP Design spec for completeness: detects if the precondition is unnecessarily strong (a clause can be removed and the spec still holds) or if the postcondition is too weak (trivially satisfied or missing an invariant gap). Pass a JSON string or file path.")]
+    #[tool(description = "Check a UTP Design spec for completeness: detects if the precondition is unnecessarily strong or the postcondition is too weak. Pass a JSON string or file path. Optional format: \"markdown\".")]
     fn check_complete(&self, #[tool(aggr)] input: CompleteInput) -> String {
         let design: Design = match Self::load_json(&input.spec) {
             Ok(d) => d,
             Err(e) => return format!("ERROR: {e}"),
         };
         match smt::check_completeness(&self.z3, &design) {
-            Ok(result) => Report::from_completeness(&design, &result).details.join("\n"),
+            Ok(result) => Self::render(&Report::from_completeness(&design, &result), input.format.as_deref()),
             Err(e) => format!("ERROR: completeness check failed: {e}"),
         }
     }
@@ -386,19 +406,17 @@ impl UtpServer {
     /// Verify a reactive/CSP process (trace-failure model: R1/R2/R3min, failures, divergence, deadlock).
     #[tool(description = "Verify a ReactiveDesign or CspProcessSpec: R1/R2/R3min healthiness, failures model, divergence consistency, deadlock freedom. Pass a JSON string or file path. CspProcessSpec (algebra form with 'defs'/'main') is expanded first.")]
     fn check_csp(&self, #[tool(aggr)] input: CspInput) -> String {
-        // Try ReactiveDesign first, then CspProcessSpec.
         let raw = match Self::load_json::<serde_json::Value>(&input.spec) {
             Ok(v) => v,
             Err(e) => return format!("ERROR: {e}"),
         };
         if raw.get("defs").is_some() {
-            // CspProcessSpec
             let ps: CspProcessSpec = match serde_json::from_value(raw) {
                 Ok(p) => p,
                 Err(e) => return format!("ERROR parsing CspProcessSpec: {e}"),
             };
             match smt::check_proc_spec(&ps) {
-                Ok(result) => result.report().join("\n"),
+                Ok(result) => Self::render(&Report::from_csp(&result), input.format.as_deref()),
                 Err(e) => format!("ERROR: CSP proc check failed: {e}"),
             }
         } else {
@@ -407,7 +425,7 @@ impl UtpServer {
                 Err(e) => return format!("ERROR parsing ReactiveDesign: {e}"),
             };
             match smt::check_reactive(&rd) {
-                Ok(result) => result.report().join("\n"),
+                Ok(result) => Self::render(&Report::from_csp(&result), input.format.as_deref()),
                 Err(e) => format!("ERROR: CSP check failed: {e}"),
             }
         }

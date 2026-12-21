@@ -155,6 +155,87 @@ def inc(x: int) -> int:
     check("T9 Add in post", "Add" in post9)
     check("T9 IntLit 1",    "1" in post9)
 
+    # ── T10: multi-level elif ─────────────────────────────────────────────────
+    print("T10: multi-level elif (3-way branch)")
+    src10 = """
+def classify(score: int) -> int:
+    if score >= 90:
+        grade = 1
+    elif score >= 60:
+        grade = 2
+    else:
+        grade = 3
+    return grade
+"""
+    impl10 = with_src_clean(src10, "classify")
+    post10 = json.dumps(impl10["post"])
+    check("T10 returns 1 var",    len(impl10["returns"]) == 1)
+    check("T10 has Implies",      "Implies" in post10)
+    # Three branches → at least two Implies in the And
+    check("T10 at least 2 Implies", post10.count('"Implies"') >= 2)
+    check("T10 grade=1 literal",  '"IntLit": 1' in post10 or '"IntLit":1' in post10)
+    check("T10 grade=3 literal",  '"IntLit": 3' in post10 or '"IntLit":3' in post10)
+
+    # ── T11: early return style (guard then main return) ──────────────────────
+    print("T11: early-return style (if cond: return x; return y)")
+    src11 = """
+def safe_div(a: int, b: int) -> int:
+    if b == 0:
+        return 0
+    result = a // b
+    return result
+"""
+    impl11 = with_src_clean(src11, "safe_div")
+    post11 = json.dumps(impl11["post"])
+    check("T11 has Implies",   "Implies" in post11)
+    # zero-branch must produce IntLit 0
+    check("T11 zero branch",   '"IntLit": 0' in post11 or '"IntLit":0' in post11)
+    # non-zero branch must produce Div
+    check("T11 Div in post",   "Div" in post11)
+
+    # ── T12: augmented-assignment chain (multiple +=/-=) ─────────────────────
+    print("T12: augmented-assignment chain")
+    src12 = """
+def accumulate(x: int, y: int, z: int) -> int:
+    total = x
+    total += y
+    total -= z
+    return total
+"""
+    impl12 = with_src_clean(src12, "accumulate")
+    post12 = json.dumps(impl12["post"])
+    check("T12 Add in post",   "Add" in post12)
+    check("T12 Sub in post",   "Sub" in post12)
+    check("T12 single return", len(impl12["returns"]) == 1)
+
+    # ── T13: boolean condition with and/or ────────────────────────────────────
+    print("T13: boolean condition (and / or)")
+    src13 = """
+def in_range(x: int, lo: int, hi: int) -> bool:
+    if x >= lo and x <= hi:
+        ok = True
+    else:
+        ok = False
+    return ok
+"""
+    impl13 = with_src_clean(src13, "in_range")
+    post13 = json.dumps(impl13["post"])
+    check("T13 Ge present",    "Ge" in post13)
+    check("T13 Le present",    "Le" in post13)
+    check("T13 And in cond",   "And" in post13)
+
+    # ── T14: unary minus ──────────────────────────────────────────────────────
+    print("T14: unary minus (negation)")
+    src14 = """
+def negate(x: int) -> int:
+    result = -x
+    return result
+"""
+    impl14 = with_src_clean(src14, "negate")
+    post14 = json.dumps(impl14["post"])
+    check("T14 Neg in post",   "Neg" in post14 or "Mul" in post14,
+          "unary minus encoded as Neg or Mul(-1,...)")
+
     # ── summary ───────────────────────────────────────────────────────────────
     total = len(_results)
     passed = sum(_results)
