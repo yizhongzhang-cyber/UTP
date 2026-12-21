@@ -1,0 +1,367 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>UTP Verify report</title>
+<meta name="claude:search" content="UTP Verify formal verification report for programmers. An AI code understanding section first states in plain language what the code does, then the report lists what was verified and whether it passed, with Z3 counterexamples for every failure. Zero-dependency HTML, works offline.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#f5f6fa;--surface:#fff;--surface2:#f0f2f8;--border:#e3e6ef;
+  --fg:#0f1623;--muted:#5c6478;--faint:#9aa0b4;
+  --ok:#059669;--okbg:#ecfdf5;--okring:#6ee7b7;
+  --bad:#dc2626;--badbg:#fef2f2;--badring:#fca5a5;
+  --warn:#d97706;--warnbg:#fffbeb;
+  --accent:#4f46e5;--accentbg:#eef2ff;
+  --mono:'JetBrains Mono',ui-monospace,Consolas,monospace;
+  --r:10px;color-scheme:light;
+}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0c0f19;--surface:#141828;--surface2:#1b2035;--border:#252d45;
+  --fg:#dde3f4;--muted:#7a85a3;--faint:#49526a;
+  --ok:#34d399;--okbg:rgba(52,211,153,.10);--okring:rgba(52,211,153,.30);
+  --bad:#f87171;--badbg:rgba(248,113,113,.10);--badring:rgba(248,113,113,.30);
+  --warn:#fbbf24;--warnbg:rgba(251,191,36,.10);
+  --accent:#818cf8;--accentbg:rgba(129,140,248,.10);
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0c0f19;--surface:#141828;--surface2:#1b2035;--border:#252d45;
+  --fg:#dde3f4;--muted:#7a85a3;--faint:#49526a;
+  --ok:#34d399;--okbg:rgba(52,211,153,.10);--okring:rgba(52,211,153,.30);
+  --bad:#f87171;--badbg:rgba(248,113,113,.10);--badring:rgba(248,113,113,.30);
+  --warn:#fbbf24;--warnbg:rgba(251,191,36,.10);
+  --accent:#818cf8;--accentbg:rgba(129,140,248,.10);
+  color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg);color:var(--fg);
+  font-family:'Inter',system-ui,sans-serif;font-size:14px;line-height:1.6;
+  padding-block:28px 64px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+.wrap{max-width:960px;margin:0 auto;display:flex;flex-direction:column;gap:24px}
+
+/* top bar */
+.topbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.logo{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--faint);text-transform:uppercase}
+.top-title{font-size:16px;font-weight:700;flex:1;min-width:0;line-height:1.3}
+.top-meta{font-size:11px;color:var(--faint)}
+.top-verdict{padding:4px 14px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.05em;border:1.5px solid;white-space:nowrap}
+.tv-pass{background:var(--okbg);color:var(--ok);border-color:var(--okring)}
+.tv-fail{background:var(--badbg);color:var(--bad);border-color:var(--badring)}
+
+/* progress bar */
+.pbar{height:6px;border-radius:999px;background:var(--border);overflow:hidden}
+.pbar-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--ok) 0%,#34d399 100%);transition:width .6s cubic-bezier(.4,0,.2,1)}
+.pbar-labels{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:5px}
+
+/* stat row */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px 16px}
+.stat-label{font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-bottom:4px}
+.stat-num{font-size:26px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.stat-sub{font-size:11px;color:var(--faint);margin-top:2px}
+.s-pass .stat-num{color:var(--ok)}.s-fail .stat-num{color:var(--bad)}.s-rate .stat-num{color:var(--accent)}
+
+/* section */
+.sec{display:flex;flex-direction:column;gap:10px}
+.sec-hd{display:flex;align-items:center;gap:10px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+.sec-num{font-size:11px;font-weight:700;color:var(--faint);letter-spacing:.08em;min-width:24px;flex-shrink:0}
+.sec-name{font-size:15px;font-weight:700;line-height:1.2}
+.sec-hint{font-size:12px;color:var(--muted)}
+
+/* intent cards */
+.intent-grid{display:flex;flex-direction:column;gap:8px}
+.icard{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
+.icard.pass{border-left:4px solid var(--ok)}.icard.fail{border-left:4px solid var(--bad)}
+.icard-hd{display:flex;align-items:center;gap:10px;padding:10px 14px;flex-wrap:wrap}
+.icard-fname{font:12px/1 var(--mono);color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.kind-pill{font-size:10px;padding:2px 8px;border-radius:999px;background:var(--surface2);border:1px solid var(--border);color:var(--muted);white-space:nowrap}
+.res-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.res-dot.ok{background:var(--ok)}.res-dot.bad{background:var(--bad)}
+.icard-body{padding:0 14px 14px}
+.intent-label{font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--accent);margin-bottom:5px;display:flex;align-items:center;gap:5px}
+.intent-text{font-size:13px;line-height:1.65;color:var(--fg);border-left:3px solid var(--accentbg);padding-left:10px;border-radius:0 6px 6px 0}
+.icard-meta{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px}
+.imeta{font-size:11px;padding:3px 9px;border-radius:7px;background:var(--surface2);border:1px solid var(--border);color:var(--muted)}
+
+/* explain panel */
+.explain-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:16px 20px;font-size:13px;line-height:1.75;color:var(--muted)}
+.explain-panel strong{color:var(--fg)}
+.explain-panel .hl{display:inline-block;background:var(--surface2);border:1px solid var(--border);border-radius:5px;padding:1px 7px;font:11.5px/1.6 var(--mono)}
+.explain-panel .compare{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.compare-col{background:var(--surface2);border-radius:8px;padding:12px 14px;border:1px solid var(--border)}
+.compare-col-hd{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-bottom:6px}
+.compare-col.bad-col .compare-col-hd{color:var(--bad)}.compare-col.ok-col .compare-col-hd{color:var(--ok)}
+.compare-col ul{padding-left:14px;font-size:12px;line-height:1.7}
+
+/* inventory table */
+.tbl-wrap{border:1px solid var(--border);border-radius:var(--r);overflow:hidden;overflow-x:auto}
+table.tbl{width:100%;border-collapse:collapse;font-size:13px}
+table.tbl thead th{text-align:left;padding:9px 13px;background:var(--surface2);border-bottom:1px solid var(--border);font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
+table.tbl tbody td{padding:10px 13px;border-bottom:1px solid var(--border);vertical-align:middle}
+table.tbl tbody tr:last-child td{border-bottom:none}
+table.tbl tbody tr.item:hover{background:var(--surface2);cursor:pointer}
+.item.open .chev{transform:rotate(90deg)}
+.t-name{font-weight:600}.t-fn{font:11.5px/1.4 var(--mono);color:var(--muted)}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.b-ok{background:var(--okbg);color:var(--ok)}.b-bad{background:var(--badbg);color:var(--bad)}
+.chev{color:var(--faint);font-size:10px;transition:transform .15s;display:inline-block}
+
+/* detail drawer */
+.drow{display:none}.drow.vis{display:table-row}
+.dcell{padding:0 13px 14px 40px!important;background:var(--surface2);border-bottom:1px solid var(--border)!important}
+.det{padding-top:10px;display:flex;flex-direction:column;gap:5px}
+.det-intro{font-size:12px;color:var(--muted);border-left:3px solid var(--border);padding:6px 10px;border-radius:0 6px 6px 0;background:var(--bg);margin-bottom:4px;line-height:1.5}
+.dline{display:flex;align-items:flex-start;gap:8px;padding:5px 9px;border-radius:7px;font-size:12.5px}
+.dline.ok{background:var(--okbg)}.dline.bad{background:var(--badbg)}.dline.warn{background:var(--warnbg)}
+.dline.info{background:var(--surface);border:1px solid var(--border)}
+.di{flex-shrink:0;margin-top:1px}.dt{flex:1;min-width:0}
+.dn{font-weight:600;line-height:1.3}.dn.ok{color:var(--ok)}.dn.bad{color:var(--bad)}.dn.warn{color:var(--warn)}.dn.info{color:var(--muted)}
+.dd{font-size:11px;opacity:.75;margin-top:1px}
+.cex{margin-top:8px;border-radius:8px;overflow:hidden;border:1px solid var(--badring)}
+.cex-hd{background:var(--badbg);padding:7px 12px;font-size:11px;font-weight:700;color:var(--bad);display:flex;gap:6px;align-items:center}
+.cex-code{padding:10px 12px;font:12px/1.7 var(--mono);white-space:pre-wrap;word-break:break-word;background:var(--surface);color:var(--fg)}
+
+/* verdict */
+.vblock{border-radius:var(--r);padding:28px 32px;text-align:center;border:1.5px solid}
+.vb-pass{background:var(--okbg);border-color:var(--okring)}.vb-fail{background:var(--badbg);border-color:var(--badring)}
+.vb-big{font-size:22px;font-weight:800;letter-spacing:-.01em}
+.vb-pass .vb-big{color:var(--ok)}.vb-fail .vb-big{color:var(--bad)}
+.vb-sub{font-size:13px;color:var(--muted);margin-top:8px}
+.vb-cmd{font:11px/1.5 var(--mono);color:var(--faint);margin-top:14px}
+
+/* filter */
+.filter-row{display:flex;gap:6px;flex-wrap:wrap}
+.pill{padding:4px 12px;border-radius:999px;font-size:12px;border:1px solid var(--border);background:var(--surface);color:var(--muted);cursor:pointer;user-select:none;transition:all .12s}
+.pill.on{background:var(--fg);color:var(--surface);border-color:var(--fg)}
+.pill.on.pp{background:var(--ok);color:#fff;border-color:var(--ok)}
+.pill.on.ff{background:var(--bad);color:#fff;border-color:var(--bad)}
+.hidden{display:none!important}
+</style>
+
+<div class="wrap">
+
+<div class="topbar">
+  <span class="logo">UTP Verify</span>
+  <span style="color:var(--border)">/</span>
+  <span class="top-title">AI-Generated Code · Formal Verification Report</span>
+  <span class="top-meta">v0.4.2 · examples/ · 104 specifications</span>
+  <span class="top-verdict tv-fail">✗ Failures found</span>
+</div>
+
+<div>
+  <div class="pbar"><div class="pbar-fill" style="width:75%"></div></div>
+  <div class="pbar-labels"><span>78 / 104 passed</span><span>75% pass rate</span></div>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="stat-label">Checked</div><div class="stat-num">104</div><div class="stat-sub">specification files</div></div>
+  <div class="stat s-pass"><div class="stat-label">Passed</div><div class="stat-num">78</div><div class="stat-sub">proved mathematically</div></div>
+  <div class="stat s-fail"><div class="stat-label">Failed</div><div class="stat-num">26</div><div class="stat-sub">bugs found, each with a counterexample</div></div>
+  <div class="stat s-rate"><div class="stat-label">Coverage</div><div class="stat-num">100%</div><div class="stat-sub">of the whole input space</div></div>
+</div>
+
+<!-- SECTION 00 -->
+<div class="sec">
+  <div class="sec-hd">
+    <span class="sec-num">00</span>
+    <span class="sec-name">AI Code Understanding</span>
+    <span class="sec-hint">The LLM first explains in plain language what this code does — step one of vibe coding</span>
+  </div>
+  <div class="intent-grid" id="intent-grid"></div>
+</div>
+
+<!-- SECTION 01 -->
+<div class="sec">
+  <div class="sec-hd">
+    <span class="sec-num">01</span>
+    <span class="sec-name">What does this tool do?</span>
+    <span class="sec-hint">Ordinary testing vs formal verification</span>
+  </div>
+  <div class="explain-panel">
+    Ordinary unit tests only check <strong>the handful of inputs you happened to write</strong>; this tool mathematically enumerates <strong>every possible input</strong>, either proving that the code satisfies its specification or producing a concrete counterexample that triggers the bug. You write a JSON specification (<span class="hl">precondition</span> = which inputs are allowed, <span class="hl">postcondition</span> = which output is guaranteed), and the Z3 SMT solver performs the proof automatically, without ever running the code.
+    <div class="compare">
+      <div class="compare-col bad-col">
+        <div class="compare-col-hd">Unit tests</div>
+        <ul><li>Sample only a few inputs</li><li>Passing ≠ bug-free</li><li>Bugs surface late, fixes cost more</li></ul>
+      </div>
+      <div class="compare-col ok-col">
+        <div class="compare-col-hd">This tool</div>
+        <ul><li>Covers 100% of the input space</li><li>Mathematical proof, nothing missed</li><li>Failures come with a reproducible counterexample</li></ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SECTION 02 -->
+<div class="sec">
+  <div class="sec-hd">
+    <span class="sec-num">02</span>
+    <span class="sec-name">Inventory of what was checked</span>
+    <span class="sec-hint">Click any row to expand its verification details</span>
+  </div>
+  <div class="filter-row">
+    <button class="pill on" id="f-all" onclick="flt('all')">All 8</button>
+    <button class="pill on pp" id="f-pass" onclick="flt('pass')">✓ Passed 4</button>
+    <button class="pill on ff" id="f-fail" onclick="flt('fail')">✗ Failed 4</button>
+  </div>
+  <div class="tbl-wrap">
+    <table class="tbl">
+      <thead><tr><th>Spec object</th><th>Type</th><th>Core question verified</th><th style="text-align:center">Result</th><th></th></tr></thead>
+      <tbody id="tbl-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- SECTION 03 -->
+<div class="vblock vb-fail">
+  <div class="vb-big">✗ 26 failures — fix before deploying</div>
+  <div class="vb-sub">78 / 104 specifications passed the mathematical proof (75% pass rate) · every failure ships a Z3 counterexample, shown in the expanded cards of section 02</div>
+  <div class="vb-cmd">utp-verify gate --dir examples --html-out report.html</div>
+</div>
+
+</div><!-- .wrap -->
+
+<script>
+const DATA = [
+ {file:"transfer_spec.json", kind:"design", pass:true, name:"transfer(from_balance, to_balance, amount)",
+  intent:"This function performs a bank transfer: it moves amount from from_balance to to_balance, ensuring both balances remain ≥ 0 after the operation and that the total is conserved — nothing is created or lost.",
+  chips:["📐 Function contract: precondition + postcondition + 2 invariants","🔑 Parameters: from_balance, to_balance, amount"],
+  what:"For every valid input, does the function output always satisfy the specification?",
+  obls:[
+   {c:"ok",i:"✓",n:"Precondition satisfiable",d:"Valid inputs exist (amount > 0, from_balance ≥ amount)"},
+   {c:"ok",i:"✓",n:"Postcondition holds",d:"from' = from − amount, to' = to + amount"},
+   {c:"ok",i:"✓",n:"Invariants hold",d:"Both account balances remain ≥ 0 after the operation"}]},
+ {file:"solidity_erc20_transfer.json", kind:"design", pass:true, name:"erc20_transfer(balances, from_addr, to_addr, amount)",
+  intent:"ERC-20 token transfer: moves amount tokens from from_addr to to_addr, returning false instead of reverting on insufficient balance, and preventing integer underflow.",
+  chips:["📐 Function contract: precondition + postcondition","🔑 Parameters: balances(Map), from_addr, to_addr, amount"],
+  what:"For every valid input, does the function output always satisfy the specification?",
+  obls:[
+   {c:"ok",i:"✓",n:"Precondition satisfiable",d:"balances[from] ≥ amount"},
+   {c:"ok",i:"✓",n:"Balance conservation",d:"Total token supply is unchanged by the transfer"},
+   {c:"ok",i:"✓",n:"No underflow",d:"Balances never go negative (uint256 overflow protection)"}]},
+ {file:"csp_payment.json", kind:"csp", pass:true, name:"payment_process",
+  intent:"Ordering constraints for a payment flow: submit must come before validate, which must come before pay or reject — steps cannot be skipped.",
+  chips:["🔄 CSP process: 5 events · 6 accepted traces","🔤 Alphabet: submit, validate, pay, confirm, reject"],
+  what:"Does the event ordering of this async flow satisfy the healthiness conditions?",
+  obls:[
+   {c:"ok",i:"✓",n:"Prefix closure (R1)",d:"Every prefix of an accepted trace is also accepted"},
+   {c:"ok",i:"✓",n:"Extendability (R2)",d:"Accepted traces can be safely extended"},
+   {c:"ok",i:"✓",n:"No deadlock",d:"No state exists from which the system is permanently stuck"},
+   {c:"ok",i:"✓",n:"Failures model closed",d:"Refusal sets satisfy the upward-closure property"}]},
+ {file:"train_gate_unsafe.json", kind:"concurrent", pass:false, name:"train_gate (railway crossing)",
+  intent:"Railway crossing safety control: a train and a gate run as two concurrent state machines; the gate must be closed whenever the train is in the crossing. This version lacks synchronisation and has a safety bug.",
+  chips:["⇌ Concurrent system: train + gate components","🔒 1 joint invariant: train in crossing ⇒ gate closed"],
+  what:"When components run concurrently, does the global safety constraint always hold?",
+  obls:[
+   {c:"ok",i:"✓",n:"No deadlock",d:"Passes within the concurrent boundary"},
+   {c:"bad",i:"✗",n:"Joint invariant violated",d:"train=in_crossing requires gate=closed, but the two state machines have no synchronisation"}],
+  cex:"Violation path (depth 2):\n  initial:  train=away,        gate=open\n  step 1:   train=approaching,  gate=open  (gate has not closed yet)\n  step 2:   train=in_crossing,  gate=open  \u2190 train entered the crossing while the gate is still open!\n\nFix: add a guard to train's 'enter' transition requiring gate=closed first (see train_gate_safe.json)"},
+ {file:"frame_violation.json", kind:"design", pass:false, name:"pure_double_violation(x, untouched)",
+  intent:"(No AI intent — hand-written spec) A function that claims to modify only x and leave untouched unchanged.",
+  chips:["📐 Function contract: precondition + postcondition","⚠ Frame condition: claims not to modify untouched"],
+  what:"For every valid input, does the function output always satisfy the specification?",
+  obls:[
+   {c:"ok",i:"✓",n:"Precondition satisfiable",d:"Valid inputs exist"},
+   {c:"bad",i:"✗",n:"Frame violation",d:"The postcondition allows untouched' \u2260 untouched, contradicting the claim that untouched is not modified"}],
+  cex:"Concrete input that triggers the violation:\n  untouched = 0, x = 0\nAfter execution (result that breaks the spec):\n  untouched' = 999   \u2190 should have stayed 0\n\nFix: add untouched' = untouched to the postcondition, or add it to the frame list."},
+ {file:"livelock_buggy.json", kind:"machine", pass:false, name:"livelock_buggy (counter)",
+  intent:"A counter state machine that starts from idle and enters a counting loop, but has no termination condition — the system cycles between idle and running forever (livelock).",
+  chips:["⚙ State machine: 3 states · N transitions","🛡 Checks: safety / invariants / livelock"],
+  what:"Along every reachable path, is the state machine safe and livelock-free?",
+  obls:[
+   {c:"ok",i:"✓",n:"Safety",d:"All forbidden states are unreachable"},
+   {c:"ok",i:"✓",n:"Invariants",d:"Data constraints hold within bounds"},
+   {c:"bad",i:"✗",n:"Livelock detected",d:"idle\u2192running\u2192idle cycles indefinitely with no net state change"}],
+  cex:"Livelock path:\n  idle \u2192 running \u2192 idle \u2192 running \u2192 ...\n\nFix: add a terminal state (done) or a counter upper bound so the loop eventually exits."},
+ {file:"vacuous_test.json", kind:"design", pass:false, name:"impossible(x, y)",
+  intent:"(No AI intent — hand-written spec) A test case for vacuous-spec detection: the precondition is self-contradictory.",
+  chips:["📐 Function contract","⚠ Vacuous spec detection sample"],
+  what:"For every valid input, does the function output always satisfy the specification?",
+  obls:[
+   {c:"warn",i:"⚠",n:"Vacuous specification",d:"Precondition x>0 \u2227 x<0 is never satisfiable — no input can trigger this spec, so nothing is actually verified"}]},
+ {file:"csp_payment_broken.json", kind:"csp", pass:false, name:"payment_broken (broken payment flow)",
+  intent:"(No AI intent — hand-written spec) The same flow as payment_process, but the accept set is missing the empty trace, demonstrating an R1 violation.",
+  chips:["🔄 CSP process · deliberately broken sample"],
+  what:"Does the event ordering of this async flow satisfy the healthiness conditions?",
+  obls:[
+   {c:"ok",i:"✓",n:"Extendability (R2)",d:"Passes"},
+   {c:"bad",i:"✗",n:"Prefix closure (R1) violated",d:"accept contains [submit, validate, pay] but not its prefix []"}],
+  cex:"R1 violation detail:\n  accept contains [\"submit\",\"validate\",\"pay\"]\n  but is missing its prefix [] (the empty trace)\n\nFix: add [] to the accept array."},
+];
+
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
+const KL={design:"Function contract",machine:"State machine",concurrent:"Concurrent system",protocol:"Interface protocol",csp:"CSP process","csp-proc":"Process spec"};
+
+/* Section 00: intent cards */
+const grid=document.getElementById("intent-grid");
+DATA.forEach(d=>{
+  const c=document.createElement("div");
+  c.className="icard "+(d.pass?"pass":"fail");
+  const chips=(d.chips||[]).map(t=>`<span class="imeta">${esc(t)}</span>`).join("");
+  c.innerHTML=`
+   <div class="icard-hd">
+     <span class="res-dot ${d.pass?"ok":"bad"}"></span>
+     <span class="icard-fname">${esc(d.file)}</span>
+     <span class="kind-pill">${KL[d.kind]||d.kind}</span>
+   </div>
+   <div class="icard-body">
+     <div class="intent-label">💬 AI Understanding — what this code does</div>
+     <div class="intent-text">${esc(d.intent)}</div>
+     <div class="icard-meta">${chips}</div>
+   </div>`;
+  grid.appendChild(c);
+});
+
+/* Section 02: inventory table with drawers */
+const tbody=document.getElementById("tbl-body");
+DATA.forEach((d,i)=>{
+  const badge=d.pass?'<span class="badge b-ok">✓ Passed</span>':'<span class="badge b-bad">✗ Failed</span>';
+  const tr=document.createElement("tr");
+  tr.className="item"; tr.dataset.pass=d.pass?"1":"0"; tr.dataset.id=i;
+  tr.innerHTML=`
+   <td><div class="t-name">${esc(d.name)}</div><div class="t-fn">${esc(d.file)}</div></td>
+   <td style="white-space:nowrap">${KL[d.kind]||d.kind}</td>
+   <td style="font-size:12px;color:var(--muted);max-width:280px">${esc(d.what)}</td>
+   <td style="text-align:center">${badge}</td>
+   <td style="width:28px;text-align:center"><span class="chev">▶</span></td>`;
+  tr.onclick=()=>toggleRow(i);
+  const dtr=document.createElement("tr");
+  dtr.className="drow"; dtr.dataset.detail=i;
+  let det=`<div class="det"><div class="det-intro">${esc(d.what)}</div>`;
+  (d.obls||[]).forEach(o=>{det+=`<div class="dline ${o.c}"><span class="di">${o.i}</span><div class="dt"><div class="dn ${o.c}">${esc(o.n)}</div><div class="dd">${esc(o.d)}</div></div></div>`});
+  if(d.cex){det+=`<div class="cex"><div class="cex-hd">🔍 Z3 counterexample — directly reproducible</div><div class="cex-code">${esc(d.cex)}</div></div>`}
+  det+="</div>";
+  dtr.innerHTML=`<td colspan="5" class="dcell">${det}</td>`;
+  tbody.appendChild(tr); tbody.appendChild(dtr);
+});
+
+function toggleRow(i){
+  const it=document.querySelector(`.item[data-id="${i}"]`),dr=document.querySelector(`.drow[data-detail="${i}"]`);
+  if(!it||!dr)return;const open=it.classList.contains("open");
+  it.classList.toggle("open",!open);dr.classList.toggle("vis",!open);
+}
+/* auto-open failures */
+DATA.forEach((d,i)=>{if(!d.pass)toggleRow(i)});
+
+let activeFilter="all";
+function flt(mode){
+  activeFilter=mode;
+  ["all","pass","fail"].forEach(m=>{
+    const b=document.getElementById("f-"+m);if(!b)return;
+    b.classList.toggle("on",mode==="all"||m===mode);
+    if(m==="pass")b.classList.toggle("pp",mode==="all"||mode==="pass");
+    if(m==="fail")b.classList.toggle("ff",mode==="all"||mode==="fail");
+  });
+  document.querySelectorAll(".item").forEach(tr=>{
+    const p=tr.dataset.pass==="1",id=tr.dataset.id;
+    const show=activeFilter==="all"||(activeFilter==="pass"&&p)||(activeFilter==="fail"&&!p);
+    tr.classList.toggle("hidden",!show);
+    const dr=document.querySelector(`.drow[data-detail="${id}"]`);
+    if(dr)dr.classList.toggle("hidden",!show);
+  });
+}
+</script>
+

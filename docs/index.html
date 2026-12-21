@@ -770,9 +770,9 @@ utp-verify probabilistic --spec examples/prob_test.json
   <div class="section-eyebrow">Verification Report</div>
   <h2 class="section-title"><span data-en>A report your whole team can read</span><span data-zh>全团队都看得懂的验证报告</span></h2>
   <p class="section-sub"><span data-en><code>gate --html-out</code> writes one self-contained HTML file: it opens with what the AI-written code actually does (LLM-inferred intent), then what was modelled, every obligation in plain language, Z3 counterexamples, and a final verdict. Zero dependencies — open it offline in any browser.</span><span data-zh><code>gate --html-out</code> 生成单个自包含 HTML 报告：先讲 AI 代码到底在做什么（LLM 推断意图），再列建模清单、逐条义务的通俗解释、Z3 反例，最后给出总裁决。零依赖，任何浏览器离线可开。</span></p>
-  <p style="margin:0 0 1.25rem"><a href="report-demo.html" target="_blank" style="color:var(--accent);font-weight:600">打开完整交互演示 →</a></p>
+  <p style="margin:0 0 1.25rem"><a href="report-demo.html" target="_blank" style="color:var(--accent);font-weight:600"><span data-en>Open the full interactive report →</span><span data-zh>打开完整交互报告 →</span></a></p>
   <div style="border:1px solid var(--rule);border-radius:10px;overflow:hidden;background:var(--bg2)">
-    <iframe src="report-demo.html" title="UTP Verify report demo" loading="lazy" style="width:100%;height:640px;border:0;display:block"></iframe>
+    <iframe id="report-iframe" src="report-demo.html" title="UTP Verify report demo" loading="lazy" style="width:100%;height:640px;border:0;display:block"></iframe>
   </div>
 </section>
 
@@ -963,6 +963,9 @@ document.getElementById('langBtn').addEventListener('click', () => {
   document.body.classList.toggle('lang-en', lang === 'en');
   document.body.classList.toggle('lang-zh', lang === 'zh');
   document.getElementById('langBtn').textContent = lang === 'en' ? '中文' : 'EN';
+  // Sync the report iframe src to language-specific demo
+  const iframe = document.getElementById('report-iframe');
+  if (iframe) iframe.src = lang === 'zh' ? 'report-demo.html' : 'report-demo-en.html';
 });
 
 // Theme toggle
