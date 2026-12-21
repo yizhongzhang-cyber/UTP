@@ -264,7 +264,7 @@ const DATA = [
   what:"这个函数对任意合法输入，输出是否始终满足规约？",
   obls:[
    {c:"ok",i:"✓",n:"前置条件可满足",d:"存在合法输入"},
-   {c:"bad",i:"✗",n:"帧条件违反",d:"后置条件允许 untouched' ≠ untouched，与"不修改 untouched"矛盾"}],
+   {c:"bad",i:"✗",n:"帧条件违反",d:"后置条件允许 untouched' ≠ untouched，与「不修改 untouched」的声明矛盾"}],
   cex:"触发违反的具体输入：\n  untouched = 0, x = 0\n执行后（违反规约的结果）：\n  untouched'= 999   ← 应保持 0\n\n修复：在后置条件中加入 untouched' = untouched，或把它列入 frame 列表。"},
  {file:"livelock_buggy.json", kind:"machine", pass:false, name:"livelock_buggy（计数器）",
   intent:"计数器状态机：从 idle 启动后循环计数，但缺少终止条件，导致系统在 idle→running→idle 之间无限循环（活锁）。",

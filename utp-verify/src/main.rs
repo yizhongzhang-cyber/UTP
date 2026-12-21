@@ -1765,6 +1765,9 @@ function buildSection00() {
 }
 
 buildSection00();
+
+// ── Section 01: 功能理解 ──────────────────────────────────────────────────
+function buildFnSummary() {
   const counts = {};
   DATA.forEach(d => { counts[d.kind] = (counts[d.kind]||0)+1; });
   const kmap = {design:"函数契约",machine:"状态机",concurrent:"并发系统",
