@@ -7,6 +7,7 @@ mod cache;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use ir::{Design, StateMachine, ConcurrentSystem, Protocol, Pred, Expr, CmpOp, Ty, Var, ProbabilisticDesign, ReactiveDesign};
+use ir::{CspProcessSpec};
 use smt::SmtChecker;
 use smt::machine::SmMachineChecker;
 use smt::concurrent::ConcurrentChecker;
@@ -182,7 +183,8 @@ enum Commands {
         #[arg(long)]
         no_cache: bool,
     },
-    /// Verify a reactive/CSP process (trace model, R1/R2/R3 healthiness, deadlock freedom)
+    /// Verify a reactive/CSP process (trace-failure model, R1/R2/R3 healthiness,
+    /// failures, divergence, deadlock freedom)
     Csp {
         #[arg(short, long)]
         spec: String,
@@ -193,6 +195,33 @@ enum Commands {
         #[arg(long)]
         sarif_out: Option<String>,
         /// Bypass the verification cache
+        #[arg(long)]
+        no_cache: bool,
+    },
+    /// Expand and verify a CSP process given in process-algebra syntax
+    /// (a→P, P □ Q, P ; Q, P \\ A, recursive named definitions)
+    CspProc {
+        #[arg(short, long)]
+        spec: String,
+        #[arg(long, default_value = "text")]
+        output: String,
+        #[arg(long)]
+        sarif_out: Option<String>,
+        #[arg(long)]
+        no_cache: bool,
+    },
+    /// Check trace-inclusion refinement: Q ⊑_T P (every trace of Q is a trace of P)
+    CspRefine {
+        /// Specification process (the more abstract one)
+        #[arg(long)]
+        spec: String,
+        /// Implementation process (must be a trace-subset of spec)
+        #[arg(long)]
+        imp: String,
+        #[arg(long, default_value = "text")]
+        output: String,
+        #[arg(long)]
+        sarif_out: Option<String>,
         #[arg(long)]
         no_cache: bool,
     },
@@ -456,16 +485,66 @@ fn main() -> Result<()> {
             cache::record(&spec, None, "csp", report.passed, no_cache);
             if !report.passed { std::process::exit(1); }
         }
+        Commands::CspProc { spec, output, sarif_out, no_cache } => {
+            if let Some(cached) = cache::lookup(&spec, None, "csp-proc", no_cache) {
+                let status = if cached { "pass" } else { "fail" };
+                println!("✓ cached: {} ({})", spec, status);
+                if !cached { std::process::exit(1); }
+                return Ok(());
+            }
+            let raw = std::fs::read_to_string(&spec)
+                .map_err(|e| anyhow::anyhow!("Cannot read {}: {}", spec, e))?;
+            let ps: CspProcessSpec = serde_json::from_str(&raw)
+                .map_err(|e| anyhow::anyhow!("JSON parse error: {}", e))?;
+            let result = smt::check_proc_spec(&ps)?;
+            let report = Report::from_csp(&result);
+            emit_report(&report, &output, &spec, &sarif_out);
+            cache::record(&spec, None, "csp-proc", report.passed, no_cache);
+            if !report.passed { std::process::exit(1); }
+        }
+        Commands::CspRefine { spec, imp, output, sarif_out, no_cache } => {
+            if let Some(cached) = cache::lookup(&spec, Some(&imp), "csp-refine", no_cache) {
+                let status = if cached { "pass" } else { "fail" };
+                println!("✓ cached: {} + {} ({})", spec, imp, status);
+                if !cached { std::process::exit(1); }
+                return Ok(());
+            }
+            // Both sides may be ReactiveDesign or CspProcessSpec — try both.
+            let spec_rd = load_csp_as_rd(&spec)?;
+            let imp_rd  = load_csp_as_rd(&imp)?;
+            let result  = smt::check_csp_refine(&spec_rd, &imp_rd)?;
+            let report  = Report::from_csp_refine(&result);
+            emit_report(&report, &output, &spec, &sarif_out);
+            cache::record(&spec, Some(&imp), "csp-refine", report.passed, no_cache);
+            if !report.passed { std::process::exit(1); }
+        }
     }
     Ok(())
 }
 
+/// Load a JSON file as ReactiveDesign — tries ReactiveDesign first,
+/// then CspProcessSpec (expanding it to ReactiveDesign).
+fn load_csp_as_rd(path: &str) -> anyhow::Result<ReactiveDesign> {
+    let raw = std::fs::read_to_string(path)
+        .map_err(|e| anyhow::anyhow!("Cannot read {}: {}", path, e))?;
+    // Try ReactiveDesign first (has `accept` field).
+    if let Ok(rd) = serde_json::from_str::<ReactiveDesign>(&raw) {
+        return Ok(rd);
+    }
+    // Fall back to CspProcessSpec (has `defs` / `main` fields).
+    let ps: CspProcessSpec = serde_json::from_str(&raw)
+        .map_err(|e| anyhow::anyhow!("Cannot parse {} as ReactiveDesign or CspProcessSpec: {}", path, e))?;
+    smt::csp::expand_proc_spec(&ps)
+        .map_err(|e| anyhow::anyhow!("expand_proc_spec failed for {}: {}", path, e))
+}
+
 /// Auto-detect spec type from JSON keys.
-/// Returns one of: "design", "machine", "concurrent", "protocol", "csp", "unknown".
+/// Returns one of: "design", "machine", "concurrent", "protocol", "csp", "csp-proc", "unknown".
 fn detect_spec_type(json: &serde_json::Value) -> &'static str {
     if json.get("components").is_some() { return "concurrent"; }
     if json.get("producer").is_some() && json.get("consumer").is_some() { return "protocol"; }
     if json.get("states").is_some() && json.get("transitions").is_some() { return "machine"; }
+    if json.get("defs").is_some() && json.get("main").is_some() { return "csp-proc"; }
     if json.get("alphabet").is_some() { return "csp"; }
     if json.get("pre").is_some() && json.get("post").is_some() { return "design"; }
     "unknown"
@@ -590,6 +669,20 @@ fn run_batch(
                     Ok(r) => Report::from_csp(&r),
                     Err(e) => {
                         eprintln!("  ✗ {} [csp] ERROR: {}", spec, e);
+                        fail_count += 1;
+                        continue;
+                    }
+                }
+            }
+            "csp-proc" => {
+                let ps: CspProcessSpec = match serde_json::from_value(val) {
+                    Ok(r) => r,
+                    Err(e) => { eprintln!("  skip {}: {}", spec, e); skip_count += 1; continue; }
+                };
+                match smt::check_proc_spec(&ps) {
+                    Ok(r) => Report::from_csp(&r),
+                    Err(e) => {
+                        eprintln!("  ✗ {} [csp-proc] ERROR: {}", spec, e);
                         fail_count += 1;
                         continue;
                     }
@@ -796,6 +889,19 @@ fn run_gate(
                             Ok(r) => (Report::from_csp(&r), None),
                             Err(e) => (Report { design_name: "?".into(), passed: false,
                                 details: vec![format!("csp check error: {}", e)], rule_id: "UTP006".into() }, None),
+                        }
+                    }
+                    Err(e) => (Report { design_name: "?".into(), passed: false,
+                        details: vec![format!("parse error: {}", e)], rule_id: "UTP006".into() }, None),
+                }
+            }
+            "csp-proc" => {
+                match serde_json::from_value::<CspProcessSpec>(val) {
+                    Ok(ps) => {
+                        match smt::check_proc_spec(&ps) {
+                            Ok(r) => (Report::from_csp(&r), None),
+                            Err(e) => (Report { design_name: "?".into(), passed: false,
+                                details: vec![format!("csp-proc error: {}", e)], rule_id: "UTP006".into() }, None),
                         }
                     }
                     Err(e) => (Report { design_name: "?".into(), passed: false,

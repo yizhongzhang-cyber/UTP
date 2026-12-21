@@ -4,6 +4,7 @@
 pub mod machine;
 pub mod concurrent;
 pub mod proof;
+pub mod csp;
 
 use anyhow::{anyhow, Result};
 use std::collections::BTreeSet;
@@ -2719,10 +2720,103 @@ fn collect_expr_vars(expr: &Expr, out: &mut Vec<String>) {
 }
 
 // ---------------------------------------------------------------------------
-// Reactive / CSP Design checker  (v0.4.0)
+// Reactive / CSP Design checker  (v0.4.1) — delegates to smt::csp
+// ---------------------------------------------------------------------------
+//
+// CspCheckResult is kept here for backward-compat (report/main import it
+// from smt::CspCheckResult).  The full implementation lives in smt::csp.
+
+/// Result of verifying a ReactiveDesign (CSP process, trace model).
+#[derive(Debug)]
+pub struct CspCheckResult {
+    pub name: String,
+    pub r1_ok: bool,
+    pub r2_ok: bool,
+    pub r3_ok: bool,
+    pub consistency_ok: bool,
+    pub deadlock_ok: bool,
+    pub failures_ok: bool,
+    pub divergence_ok: bool,
+    pub violations: Vec<String>,
+}
+
+impl CspCheckResult {
+    pub fn passed(&self) -> bool {
+        self.r1_ok && self.r2_ok && self.r3_ok
+            && self.consistency_ok && self.deadlock_ok
+            && self.failures_ok && self.divergence_ok
+    }
+
+    pub fn report(&self) -> Vec<String> {
+        let icon = if self.passed() { "✓" } else { "✗" };
+        let mut out = vec![format!(
+            "{} Reactive/CSP process `{}` (trace-failure model)",
+            icon, self.name
+        )];
+        let chk = |ok: bool, lbl: &str| format!("  {} {}", if ok { "✓" } else { "✗" }, lbl);
+        out.push(chk(self.r1_ok, "R1 healthiness (prefix closure)"));
+        out.push(chk(self.r2_ok, "R2 healthiness (extension freedom)"));
+        out.push(chk(self.r3_ok, "R3min healthiness (empty trace not refused)"));
+        out.push(chk(self.consistency_ok, "Trace consistency (accept ∩ refuse = ∅, alphabet complete)"));
+        out.push(chk(self.deadlock_ok, "Deadlock freedom"));
+        out.push(chk(self.failures_ok, "Failures model (per-state refusal closure)"));
+        out.push(chk(self.divergence_ok, "Divergence consistency"));
+        for v in &self.violations {
+            out.push(format!("    ⚠ {}", v));
+        }
+        out
+    }
+}
+
+/// Convert from the full result in smt::csp to CspCheckResult.
+impl From<csp::CspFullResult> for CspCheckResult {
+    fn from(r: csp::CspFullResult) -> Self {
+        CspCheckResult {
+            name: r.name,
+            r1_ok: r.r1_ok, r2_ok: r.r2_ok, r3_ok: r.r3_ok,
+            consistency_ok: r.consistency_ok,
+            deadlock_ok: r.deadlock_ok,
+            failures_ok: r.failures_ok,
+            divergence_ok: r.divergence_ok,
+            violations: r.violations,
+        }
+    }
+}
+
+/// Verify a ReactiveDesign — full 7-obligation pipeline.
+pub fn check_reactive(rd: &crate::ir::ReactiveDesign) -> anyhow::Result<CspCheckResult> {
+    csp::check_reactive_full(rd).map(CspCheckResult::from)
+}
+
+/// Refinement result re-exported for use in report/main.
+pub use csp::CspRefineResult;
+
+/// Verify Q ⊑_T P (trace-inclusion refinement).
+pub fn check_csp_refine(
+    spec: &crate::ir::ReactiveDesign,
+    imp:  &crate::ir::ReactiveDesign,
+) -> anyhow::Result<CspRefineResult> {
+    csp::check_csp_refine(spec, imp)
+}
+
+/// Expand a CspProcessSpec and verify it.
+pub fn check_proc_spec(ps: &crate::ir::CspProcessSpec) -> anyhow::Result<CspCheckResult> {
+    csp::check_proc_spec(ps).map(CspCheckResult::from)
+}
+
+/// Expand two CspProcessSpecs and check refinement.
+pub fn check_proc_spec_refine(
+    spec: &crate::ir::CspProcessSpec,
+    imp:  &crate::ir::CspProcessSpec,
+) -> anyhow::Result<CspRefineResult> {
+    csp::check_proc_spec_refine(spec, imp)
+}
+// Reactive / CSP Design checker  (v0.4.0) — legacy inline version, compiled out
+// in favour of smt::csp (v0.4.1).  Kept temporarily for reference.
 // ---------------------------------------------------------------------------
 
 /// Result of verifying a ReactiveDesign (CSP process, trace model).
+#[cfg(any())]
 #[derive(Debug)]
 pub struct CspCheckResult {
     pub name: String,
@@ -2734,6 +2828,7 @@ pub struct CspCheckResult {
     pub violations: Vec<String>,
 }
 
+#[cfg(any())]
 impl CspCheckResult {
     pub fn passed(&self) -> bool {
         self.r1_ok && self.r2_ok && self.r3_ok && self.consistency_ok && self.deadlock_ok
@@ -2775,6 +2870,7 @@ impl CspCheckResult {
 /// 5. **Deadlock freedom** (iff `deadlock_free` is set) — for every accepted
 ///    trace `t` with `|t| < trace_bound`, there exists at least one event `e`
 ///    such that `t ++ [e]` is not in refuse.
+#[cfg(any())]
 pub fn check_reactive(rd: &crate::ir::ReactiveDesign) -> anyhow::Result<CspCheckResult> {
     let mut result = CspCheckResult {
         name: rd.name.clone(),

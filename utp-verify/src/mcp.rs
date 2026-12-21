@@ -14,7 +14,7 @@ use rmcp::{
 };
 use std::sync::Arc;
 
-use ir::{Design, StateMachine, Protocol, ConcurrentSystem, ReactiveDesign};
+use ir::{Design, StateMachine, Protocol, ConcurrentSystem, ReactiveDesign, CspProcessSpec};
 use smt::SmtChecker;
 use smt::machine::SmMachineChecker;
 use smt::concurrent::ConcurrentChecker;
@@ -59,8 +59,16 @@ struct ConcurrentInput {
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 struct CspInput {
-    /// UTP ReactiveDesign spec as a JSON string, or a path to a .json file
+    /// UTP ReactiveDesign or CspProcessSpec as a JSON string, or a path to a .json file
     spec: String,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct CspRefineInput {
+    /// Specification process: JSON string or file path (ReactiveDesign or CspProcessSpec)
+    spec: String,
+    /// Implementation process: must be a trace-subset of the spec
+    imp: String,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -119,6 +127,7 @@ impl UtpServer {
         if val.get("components").is_some() { return "concurrent"; }
         if val.get("producer").is_some() && val.get("consumer").is_some() { return "protocol"; }
         if val.get("states").is_some() && val.get("transitions").is_some() { return "machine"; }
+        if val.get("defs").is_some() && val.get("main").is_some() { return "csp-proc"; }
         if val.get("alphabet").is_some() { return "csp"; }
         if val.get("pre").is_some() && val.get("post").is_some() { return "design"; }
         "unknown"
@@ -316,6 +325,16 @@ impl UtpServer {
                         Err(e) => { lines.push(format!("✗ {fname} [csp] ERROR: {e}")); fail += 1; continue; }
                     }
                 }
+                "csp-proc" => {
+                    let ps: CspProcessSpec = match serde_json::from_value(val) {
+                        Ok(x) => x,
+                        Err(e) => { lines.push(format!("skip {fname}: {e}")); skip += 1; continue; }
+                    };
+                    match smt::check_proc_spec(&ps) {
+                        Ok(r) => Report::from_csp(&r),
+                        Err(e) => { lines.push(format!("✗ {fname} [csp-proc] ERROR: {e}")); fail += 1; continue; }
+                    }
+                }
                 _ => { lines.push(format!("skip {fname}: unrecognised spec type")); skip += 1; continue; }
             };
 
@@ -364,16 +383,61 @@ impl UtpServer {
         )
     }
 
-    /// Verify a reactive/CSP process for R1/R2/R3 healthiness, trace consistency, deadlock freedom.
-    #[tool(description = "Verify a ReactiveDesign (CSP/reactive UTP process) for R1 prefix closure, R2 extension freedom, R3min (empty trace not refused), accept/refuse consistency, and optional deadlock freedom. Pass a JSON string or file path.")]
+    /// Verify a reactive/CSP process (trace-failure model: R1/R2/R3min, failures, divergence, deadlock).
+    #[tool(description = "Verify a ReactiveDesign or CspProcessSpec: R1/R2/R3min healthiness, failures model, divergence consistency, deadlock freedom. Pass a JSON string or file path. CspProcessSpec (algebra form with 'defs'/'main') is expanded first.")]
     fn check_csp(&self, #[tool(aggr)] input: CspInput) -> String {
-        let rd: ReactiveDesign = match Self::load_json(&input.spec) {
-            Ok(r) => r,
+        // Try ReactiveDesign first, then CspProcessSpec.
+        let raw = match Self::load_json::<serde_json::Value>(&input.spec) {
+            Ok(v) => v,
             Err(e) => return format!("ERROR: {e}"),
         };
-        match smt::check_reactive(&rd) {
+        if raw.get("defs").is_some() {
+            // CspProcessSpec
+            let ps: CspProcessSpec = match serde_json::from_value(raw) {
+                Ok(p) => p,
+                Err(e) => return format!("ERROR parsing CspProcessSpec: {e}"),
+            };
+            match smt::check_proc_spec(&ps) {
+                Ok(result) => result.report().join("\n"),
+                Err(e) => format!("ERROR: CSP proc check failed: {e}"),
+            }
+        } else {
+            let rd: ReactiveDesign = match serde_json::from_value(raw) {
+                Ok(r) => r,
+                Err(e) => return format!("ERROR parsing ReactiveDesign: {e}"),
+            };
+            match smt::check_reactive(&rd) {
+                Ok(result) => result.report().join("\n"),
+                Err(e) => format!("ERROR: CSP check failed: {e}"),
+            }
+        }
+    }
+
+    /// Check CSP trace-inclusion refinement: Q ⊑_T P (every trace of Q is a trace of P).
+    #[tool(description = "Verify Q ⊑_T P (trace-inclusion refinement): every trace of the implementation must also be a trace of the specification. Both sides accept ReactiveDesign or CspProcessSpec JSON strings or file paths.")]
+    fn check_csp_refinement(&self, #[tool(aggr)] input: CspRefineInput) -> String {
+        let load = |raw: &str| -> Result<ReactiveDesign, String> {
+            let v: serde_json::Value = Self::load_json(raw)?;
+            if v.get("defs").is_some() {
+                let ps: CspProcessSpec = serde_json::from_value(v)
+                    .map_err(|e| format!("parse CspProcessSpec: {e}"))?;
+                smt::csp::expand_proc_spec(&ps)
+                    .map_err(|e| format!("expand: {e}"))
+            } else {
+                serde_json::from_value(v).map_err(|e| format!("parse ReactiveDesign: {e}"))
+            }
+        };
+        let spec_rd = match load(&input.spec) {
+            Ok(r) => r,
+            Err(e) => return format!("ERROR loading spec: {e}"),
+        };
+        let imp_rd = match load(&input.imp) {
+            Ok(r) => r,
+            Err(e) => return format!("ERROR loading imp: {e}"),
+        };
+        match smt::check_csp_refine(&spec_rd, &imp_rd) {
             Ok(result) => result.report().join("\n"),
-            Err(e) => format!("ERROR: CSP check failed: {e}"),
+            Err(e) => format!("ERROR: CSP refinement check failed: {e}"),
         }
     }
 }
@@ -383,16 +447,17 @@ impl ServerHandler for UtpServer {
     fn get_info(&self) -> ServerInfo {
         ServerInfo {
             instructions: Some(
-                "UTP formal verifier with nine tools:\n\
-                 • check_spec       — Design consistency (pre/post/invariants)\n\
-                 • check_refinement — Implementation refines requirement spec\n\
-                 • check_machine    — StateMachine safety/liveness/invariants/LTL\n\
-                 • check_protocol   — Two-service interface compatibility\n\
-                 • check_concurrent — Concurrent system joint invariants & deadlock\n\
-                 • check_complete   — Spec completeness (pre too strong / post too weak)\n\
-                 • check_csp        — Reactive/CSP process (R1/R2/R3 healthiness, deadlock)\n\
-                 • batch_dir        — Verify all JSON specs in a directory\n\
-                 • spec_diff        — Semantic diff: EQUIVALENT/STRENGTHENING/BREAKING/INCOMPATIBLE"
+                "UTP formal verifier with ten tools:\n\
+                 • check_spec            — Design consistency (pre/post/invariants)\n\
+                 • check_refinement      — Implementation refines requirement spec\n\
+                 • check_machine         — StateMachine safety/liveness/invariants/LTL\n\
+                 • check_protocol        — Two-service interface compatibility\n\
+                 • check_concurrent      — Concurrent system joint invariants & deadlock\n\
+                 • check_complete        — Spec completeness (pre too strong / post too weak)\n\
+                 • check_csp             — Reactive/CSP process (R1/R2/R3min, failures, divergence, deadlock)\n\
+                 • check_csp_refinement  — CSP trace-inclusion refinement Q ⊑_T P\n\
+                 • batch_dir             — Verify all JSON specs in a directory\n\
+                 • spec_diff             — Semantic diff: EQUIVALENT/STRENGTHENING/BREAKING/INCOMPATIBLE"
                     .into(),
             ),
             capabilities: ServerCapabilities::builder().enable_tools().build(),

@@ -1,0 +1,33 @@
+{
+  "name": "payment_algebra",
+  "alphabet": [
+    {"name": "submit"},
+    {"name": "validate"},
+    {"name": "pay"},
+    {"name": "confirm"},
+    {"name": "reject"}
+  ],
+  "trace_bound": 6,
+  "defs": [
+    {
+      "name": "PAY",
+      "proc": {"Event": {"event": "submit", "next": {"Name": "AFTER_SUBMIT"}}}
+    },
+    {
+      "name": "AFTER_SUBMIT",
+      "proc": {"Event": {"event": "validate", "next": {"Name": "AFTER_VALIDATE"}}}
+    },
+    {
+      "name": "AFTER_VALIDATE",
+      "proc": {
+        "ExtChoice": [
+          {"Event": {"event": "pay",    "next": {"Event": {"event": "confirm", "next": null}}}},
+          {"Event": {"event": "reject", "next": null}}
+        ]
+      }
+    }
+  ],
+  "main": "PAY",
+  "deadlock_free": true,
+  "divergence_free": true
+}

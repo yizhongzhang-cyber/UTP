@@ -187,7 +187,9 @@ jobs:
             @{ spec = "examples/set_subset_bounded_test.json";       cmd = "check" },
             @{ spec = "examples/solidity_uint256_add.json";          cmd = "check" },
             @{ spec = "examples/map_haskey_bounded_test.json";       cmd = "check" },
-            @{ spec = "examples/csp_payment.json";                  cmd = "csp" }
+            @{ spec = "examples/csp_payment.json";                  cmd = "csp" },
+            @{ spec = "examples/csp_payment_full.json";             cmd = "csp" },
+            @{ spec = "examples/csp_payment_algebra.json";          cmd = "csp-proc" }
           )
           foreach ($case in $passSpecs) {
             if (Test-Path $case.spec) {
@@ -198,7 +200,7 @@ jobs:
               }
             }
           }
-          # Refinement checks
+          # Refinement checks (Design + CSP)
           $refineChecks = @(
             @{ spec = "examples/transfer_req_spec.json"; imp = "examples/transfer_impl_correct.json"; expect = 0 },
             @{ spec = "examples/transfer_req_spec.json"; imp = "examples/transfer_impl_buggy.json";   expect = 1 },
@@ -209,12 +211,27 @@ jobs:
             @{ spec = "examples/truncate_spec.json";     imp = "examples/truncate_impl_correct.json"; expect = 0 },
             @{ spec = "examples/truncate_spec.json";     imp = "examples/truncate_impl_buggy.json";   expect = 1 }
           )
+          # CSP trace-inclusion refinement checks
+          $cspRefineChecks = @(
+            @{ spec = "examples/csp_payment_full.json"; imp = "examples/csp_payment_algebra.json";        expect = 0 },
+            @{ spec = "examples/csp_payment_full.json"; imp = "examples/csp_payment_algebra_broken.json"; expect = 1 }
+          )
           foreach ($r in $refineChecks) {
             if ((Test-Path $r.spec) -and (Test-Path $r.imp)) {
               & $exe refine --spec $r.spec --imp $r.imp 2>$null
               if ($LASTEXITCODE -ne $r.expect) {
                 $label = if ($r.expect -eq 0) { "unexpectedly FAILED" } else { "unexpectedly PASSED" }
                 Write-Host "::error::refine $($r.imp) $label"
+                $fail = $true
+              }
+            }
+          }
+          foreach ($r in $cspRefineChecks) {
+            if ((Test-Path $r.spec) -and (Test-Path $r.imp)) {
+              & $exe csp-refine --spec $r.spec --imp $r.imp 2>$null
+              if ($LASTEXITCODE -ne $r.expect) {
+                $label = if ($r.expect -eq 0) { "unexpectedly FAILED" } else { "unexpectedly PASSED" }
+                Write-Host "::error::csp-refine $($r.imp) $label"
                 $fail = $true
               }
             }

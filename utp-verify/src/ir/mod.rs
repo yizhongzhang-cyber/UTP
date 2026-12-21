@@ -585,6 +585,79 @@ pub struct ReactiveDesign {
     /// Whether this process is claimed deadlock-free.
     #[serde(default)]
     pub deadlock_free: bool,
+    /// Per-state refusal sets (failures model): events refused after `trace`.
+    #[serde(default)]
+    pub refusals: Vec<CspStateRefusal>,
+    /// Traces claimed/observed to diverge (infinite internal evolution).
+    #[serde(default)]
+    pub divergences: Vec<Vec<String>>,
+    /// Whether this process is claimed divergence-free.
+    #[serde(default)]
+    pub divergence_free: bool,
+}
+
+/// A refusal-set entry in the failures model: after performing `trace`,
+/// the process can refuse every event in `refuses`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct CspStateRefusal {
+    pub trace: Vec<String>,
+    pub refuses: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------
+// CSP process-algebra IR (v0.4.1)
+// ---------------------------------------------------------------------------
+
+/// A CSP process term. Serialises externally tagged:
+/// `"Stop"`, `"Skip"`, `{"Event":{"event":"a","next":{...}}}`,
+/// `{"ExtChoice":[p,q]}`, `{"Seq":[p,q]}`,
+/// `{"Hide":{"inner":p,"events":["a"]}}`, `{"Name":"P"}`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum CspProc {
+    /// STOP — deadlocks immediately.
+    Stop,
+    /// SKIP — terminates immediately.
+    Skip,
+    /// a → P (next = None means SKIP).
+    Event {
+        event: String,
+        next: Option<Box<CspProc>>,
+    },
+    /// P □ Q — external choice.
+    ExtChoice(Vec<CspProc>),
+    /// P ; Q — sequential composition.
+    Seq(Box<CspProc>, Box<CspProc>),
+    /// P \\ A — hiding.
+    Hide {
+        inner: Box<CspProc>,
+        events: Vec<String>,
+    },
+    /// Reference to a named (possibly recursive) process definition.
+    Name(String),
+}
+
+/// One named process definition inside a `CspProcessSpec`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct CspDef {
+    pub name: String,
+    pub proc: CspProc,
+}
+
+/// A CSP process given in algebra form. Expanded deterministically into a
+/// `ReactiveDesign` (trace set + refusals + divergences) within
+/// `trace_bound`, then verified with the same healthiness pipeline.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct CspProcessSpec {
+    pub name: String,
+    pub alphabet: Vec<CspEvent>,
+    #[serde(default = "default_trace_bound")]
+    pub trace_bound: usize,
+    pub defs: Vec<CspDef>,
+    pub main: String,
+    #[serde(default)]
+    pub deadlock_free: bool,
+    #[serde(default)]
+    pub divergence_free: bool,
 }
 
 fn default_trace_bound() -> usize { 8 }

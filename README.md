@@ -13,7 +13,7 @@
 
 # UTP Verify
 
-**Version 0.4.0**
+**Version 0.4.1**
 
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Give it a function and a plain-English requirement; it proves whether the code satisfies the requirement or hands you a concrete counterexample.
 

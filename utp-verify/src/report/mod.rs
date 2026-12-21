@@ -1,6 +1,6 @@
 /// Report generation: formats verification results for humans and AI agents
 
-use crate::smt::{CheckResult, CompletenessResult, ProtocolResult, RefinementResult, CspCheckResult};
+use crate::smt::{CheckResult, CompletenessResult, ProtocolResult, RefinementResult, CspCheckResult, CspRefineResult};
 use crate::smt::machine::SmCheckResult;
 use crate::smt::concurrent::ConcurrentResult;
 use crate::ir::Design;
@@ -133,6 +133,16 @@ impl Report {
         Report {
             design_name: result.name.clone(),
             passed: result.passed(),
+            details: result.report(),
+            rule_id: "UTP006".into(),
+        }
+    }
+
+    /// Build a Report from a CSP trace-inclusion refinement result.
+    pub fn from_csp_refine(result: &CspRefineResult) -> Self {
+        Report {
+            design_name: result.impl_name.clone(),
+            passed: result.passed,
             details: result.report(),
             rule_id: "UTP006".into(),
         }

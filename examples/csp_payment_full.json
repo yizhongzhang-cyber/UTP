@@ -1,0 +1,32 @@
+{
+  "name": "payment_full",
+  "alphabet": [
+    {"name": "submit"},
+    {"name": "validate"},
+    {"name": "pay"},
+    {"name": "confirm"},
+    {"name": "reject"}
+  ],
+  "trace_bound": 6,
+  "accept": [
+    [],
+    ["submit"],
+    ["submit", "validate"],
+    ["submit", "validate", "pay"],
+    ["submit", "validate", "pay", "confirm"],
+    ["submit", "validate", "reject"]
+  ],
+  "refuse": [
+    ["pay"],
+    ["confirm"],
+    ["submit", "pay"]
+  ],
+  "deadlock_free": true,
+  "divergence_free": true,
+  "refusals": [
+    {"trace": [], "refuses": ["validate", "pay", "confirm", "reject"]},
+    {"trace": ["submit"], "refuses": ["submit", "pay", "confirm", "reject"]},
+    {"trace": ["submit", "validate"], "refuses": ["submit", "validate"]}
+  ],
+  "divergences": []
+}
