@@ -79,6 +79,7 @@ Downloads:
 - [Try the demo](#try-the-demo)
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
+- [Verification report](#html-verification-report-v042)
 - [Supported languages](#supported-languages)
 - [Verification types](#verification-types)
 - [Core commands](#core-commands)
@@ -261,6 +262,53 @@ The report is written for programmers who have never heard of UTP. Reading order
 | **05 · 总裁决** | Large PASS/FAIL verdict with actionable summary. |
 
 👉 **[Live demo of the report](docs/report-demo.html)** — open in any browser, no server needed.
+
+<details>
+<summary><strong>报告结构预览（点击展开）</strong></summary>
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│  🔍 UTP Verify — 形式化验证报告                 ✗ 存在失败      │
+│  v0.4.2 · examples/ · 104 个规约                                │
+│  ████████████████████████░░░░░░  78/104 通过 · 75%             │
+├─────────────────────────────────────────────────────────────────┤
+│  00 · AI 代码理解                                               │
+│  ┌──────────────────────────────────────────────────────────┐  │
+│  │ 💬 LLM 推断意图                                           │  │
+│  │  transfer_spec.json  [函数契约]  ✓ 通过                   │  │
+│  │  "这个函数执行银行转账：把 amount 从 from_balance 转移     │  │
+│  │   到 to_balance，保证两个账户余额均 ≥ 0，总金额守恒。"    │  │
+│  │  📐 前置条件 + 后置条件 + 2 条不变量                      │  │
+│  │  🔑 参数：from_balance, to_balance, amount                │  │
+│  └──────────────────────────────────────────────────────────┘  │
+│  ┌──────────────────────────────────────────────────────────┐  │
+│  │ 💬 LLM 推断意图                                           │  │
+│  │  train_gate_unsafe.json  [并发系统]  ✗ 失败               │  │
+│  │  "铁路道口安全控制：火车与闸门两个并发状态机，要求火车     │  │
+│  │   进入道口时闸门必须关闭——此版本缺少同步，存在漏洞。"     │  │
+│  └──────────────────────────────────────────────────────────┘  │
+├─────────────────────────────────────────────────────────────────┤
+│  02 · 建模清单（104 行，可按类型/结果筛选）                     │
+│  # │ 文件名                    │ 类型   │ 建模对象        │ 结果│
+│  1 │ transfer_spec.json        │ 函数契约│ transfer(...)  │ ✓  │
+│  2 │ csp_payment.json          │ CSP进程 │ payment_process│ ✓  │
+│  3 │ train_gate_unsafe.json    │ 并发系统│ train_gate     │ ✗  │
+│  …                                                              │
+├─────────────────────────────────────────────────────────────────┤
+│  03 · 验证结果明细（可折叠卡片）                                │
+│  ▼ train_gate_unsafe.json  [并发系统]  ✗ 失败                  │
+│    ✗ 联合不变量违反 — train=in_crossing 时 gate 应=closed      │
+│    🔍 Z3 反例：                                                 │
+│       步骤1：train=approaching, gate=open                       │
+│       步骤2：train=in_crossing,  gate=open ← 漏洞在此          │
+│    ✓ 无死锁                                                     │
+├─────────────────────────────────────────────────────────────────┤
+│  04 · 数字汇总   05 · 总裁决                                    │
+│  104规约  ✓78通过  ✗26失败  75%    ✗ 存在26项失败，需修复后部署 │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+</details>
 
 The same gate run can emit SARIF, Lean certificates, and a JSON manifest alongside the HTML report:
 
