@@ -561,9 +561,9 @@ pub struct CspEvent {
 /// Observation variables: ok/ok', wait/wait', tr/tr' (a trace is a finite
 /// sequence of events). Healthiness obligations checked:
 ///   - R1  (prefix closure): every prefix of an accepted trace is accepted
-///     or at least not refused.
-///   - R2  ( stutter extension): accepted traces are never listed as refused
-///     when extended by any single alphabet event without explicit refusal.
+///     and not refused; a non-empty accept set includes the empty trace.
+///   - R2  (extension freedom): if a continuation of an accepted trace is
+///     accepted, the intermediate one-step extension is not refused.
 ///   - R3min (empty trace): the empty trace is never refused.
 /// Additional checks: accept/refuse trace consistency (every event exists in
 /// the alphabet, no trace is both accepted and refused) and deadlock freedom

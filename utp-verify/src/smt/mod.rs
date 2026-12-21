@@ -2827,45 +2827,50 @@ pub fn check_reactive(rd: &crate::ir::ReactiveDesign) -> anyhow::Result<CspCheck
         }
     }
 
-    // ── Check R1 ─────────────────────────────────────────────────────────────
+    // ── Check R1 (prefix closure) ────────────────────────────────────────────
+    // Every accepted trace must keep all of its prefixes accepted, and those
+    // prefixes must not be refused. The empty trace is required whenever the
+    // process accepts anything.
+    if !rd.accept.is_empty() && !accept_set.contains(&Vec::new()) {
+        result.r1_ok = false;
+        result.violations.push("R1: empty trace [] is missing from the accept set".into());
+    }
     'r1: for trace in &rd.accept {
         for prefix_len in 0..trace.len() {
             let prefix: Vec<String> = trace[..prefix_len].to_vec();
+            if !accept_set.contains(&prefix) {
+                result.r1_ok = false;
+                result.violations.push(format!(
+                    "R1: prefix {:?} of accepted trace {:?} is not accepted",
+                    prefix, trace
+                ));
+                break 'r1;
+            }
             if refuse_set.contains(&prefix) {
                 result.r1_ok = false;
                 result.violations.push(format!(
                     "R1: prefix {:?} of accepted trace {:?} is in refuse set",
-                    &trace[..prefix_len], trace
+                    prefix, trace
                 ));
                 break 'r1;
             }
         }
     }
 
-    // ── Check R2 (extensions of accepted traces must not be improper refusals)
-    // We only flag a R2 violation when: an accepted trace T is a strict prefix
-    // of a refused trace R, AND |R| = |T| + 1 (single-event extension).
-    // This means the process accepts T but immediately refuses all single-event
-    // continuations listed, which is a stutter that could signal a design error.
-    for accept_trace in &rd.accept {
-        for refuse_trace in &rd.refuse {
-            if refuse_trace.len() == accept_trace.len() + 1
-                && refuse_trace.starts_with(accept_trace.as_slice())
-            {
-                // The process accepts T but refuses T ++ [e] for a specific e.
-                // This is NOT a healthiness violation per se (a process can
-                // refuse specific extensions), so we downgrade to a warning
-                // only if ALL single-event extensions of T are refused.
-                // Check: does any single-event extension of T appear as accepted?
-                let any_ext_accepted = rd.alphabet.iter().any(|ev| {
-                    let mut ext = accept_trace.clone();
-                    ext.push(ev.name.clone());
-                    accept_set.contains(&ext)
-                });
-                if !any_ext_accepted && !rd.accept.is_empty() {
-                    // All potential extensions are either refused or unspecified —
-                    // flag as R2 advisory only when deadlock_free is set.
-                    // (R2 itself is about trace suffixes, not single events.)
+    // ── Check R2 (extension freedom) ─────────────────────────────────────────
+    // If the process accepts a continuation of T, it cannot also refuse the
+    // intermediate one-step extension that leads to that continuation.
+    'r2: for trace in &rd.accept {
+        for longer in &rd.accept {
+            if longer.len() > trace.len() && longer.starts_with(trace.as_slice()) {
+                let step: Vec<String> = longer[..=trace.len()].to_vec();
+                if refuse_set.contains(&step) {
+                    result.r2_ok = false;
+                    result.violations.push(format!(
+                        "R2: accepted continuation {:?} refuses intermediate extension {:?}",
+                        longer, step
+                    ));
+                    break 'r2;
                 }
             }
         }

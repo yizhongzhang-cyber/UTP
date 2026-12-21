@@ -518,7 +518,7 @@ function activate(context) {
       if (!cfg.exePath) return;
       let text = '';
       try { text = doc.getText(); } catch { return; }
-      if (!/["'](pre|post|states|components|producer)["']/.test(text)) return;
+      if (!/["'](pre|post|states|components|producer|alphabet)["']/.test(text)) return;
       await verifyFile(filePath, { silent: true });
       return;
     }

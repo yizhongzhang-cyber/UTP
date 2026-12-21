@@ -44,7 +44,11 @@ jobs:
           Copy-Item ".utp-config.example.json"      "$dir/"
           Copy-Item "README.md"                     "$dir/"
           Copy-Item "LICENSE"                       "$dir/"
+          Copy-Item "VERSION"                       "$dir/"
           Copy-Item -Recurse "examples"             "$dir/examples"
+          New-Item -ItemType Directory -Force "$dir/tools" | Out-Null
+          Copy-Item "tools\py_translate.py"         "$dir/tools/"
+          Copy-Item "tools\spec_diff.py"            "$dir/tools/"
           Compress-Archive -Path "$dir" -DestinationPath "dist/utp-verify-$tag-windows-x64.zip" -Force
 
       - name: Package Linux release
@@ -66,7 +70,11 @@ jobs:
           Copy-Item ".utp-config.example.json"      "$dir/"
           Copy-Item "README.md"                     "$dir/"
           Copy-Item "LICENSE"                       "$dir/"
+          Copy-Item "VERSION"                       "$dir/"
           Copy-Item -Recurse "examples"             "$dir/examples"
+          New-Item -ItemType Directory -Force "$dir/tools" | Out-Null
+          Copy-Item "tools/py_translate.py"         "$dir/tools/"
+          Copy-Item "tools/spec_diff.py"            "$dir/tools/"
           tar -czf "dist/utp-verify-$tag-linux-x64.tar.gz" -C dist "utp-verify-$tag-linux-x64"
 
       - name: Upload Windows artifact
@@ -132,6 +140,26 @@ jobs:
 
             You vibe-code in seconds — UTP Verify proves whether the result
             actually does what you said, or hands you a concrete counterexample.
+
+            ### What's new in v0.4.0
+
+            - **Reactive / CSP verification** — new `csp` command checks trace-model
+              healthiness: R1 prefix closure, R2 extension freedom, R3min (empty
+              trace), accept/refuse consistency, and optional deadlock freedom.
+              `batch`, `gate`, and the MCP tool `check_csp` recognise CSP specs
+              via the `alphabet` key. SARIF rule: `UTP006`.
+            - **Deterministic Python → impl Design** — `tools/py_translate.py` and
+              `synth.py translate` turn a straight-line / `if`/`else` Python body
+              into an implementation Design with no LLM call. Unsupported
+              constructs fail loudly instead of guessing.
+            - **Intent inference** — `run.py --infer-intent` lets the LLM read the
+              function body and write a one-sentence requirement when `--req` is
+              omitted. Spec synthesis still sees only the signature.
+            - **Source-backed refinement** — `run.py --from-source` translates the
+              Python body to an impl Design, then refine-checks it against the
+              synthesised spec.
+            - Examples: `examples/csp_payment.json` (pass) and
+              `examples/csp_payment_broken.json` (fail).
 
             ### Quick install
 

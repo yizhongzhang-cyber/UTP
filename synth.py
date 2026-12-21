@@ -3024,7 +3024,8 @@ def main():
 
     args = parser.parse_args()
 
-    api_key = load_api_key()
+    # translate is deterministic and must run without an LLM key
+    api_key = "" if args.mode == "translate" else load_api_key()
 
     if args.mode == "auto":
         print(f"Auto-detecting language for {args.file}...")

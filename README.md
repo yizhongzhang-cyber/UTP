@@ -17,6 +17,13 @@
 
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Give it a function and a plain-English requirement; it proves whether the code satisfies the requirement or hands you a concrete counterexample.
 
+### What's new in 0.4.0
+
+- **Reactive / CSP** — `utp-verify csp` checks trace-model healthiness (R1 prefix closure, R2 extension freedom, R3min, accept/refuse consistency, deadlock freedom). `batch`, `gate`, and MCP `check_csp` pick up CSP specs from the `alphabet` key.
+- **Python → impl Design, no LLM** — `synth.py translate` and `tools/py_translate.py` convert a straight-line or `if`/`else` Python body into an implementation Design. Loops, calls, and other unsupported constructs raise an error.
+- **Intent inference** — `run.py --infer-intent` asks the LLM to read the function body and write a one-sentence requirement when `--req` is omitted. Spec synthesis still sees only the signature.
+- **Source-backed refinement** — `run.py --from-source` builds the impl Design from the Python body, then refine-checks it against the synthesised spec.
+
 **Why it exists**: vibe-coding tools generate code faster than humans can review it. Tests sample; this tool proves — for all inputs.
 
 <p align="center">
@@ -236,7 +243,7 @@ deterministic path only makes claims it can prove.
 ### Batch verify a directory of specs
 
 ```powershell
-# Verify every JSON spec in a directory (auto-detects design/machine/concurrent/protocol)
+# Verify every JSON spec in a directory (auto-detects design/machine/concurrent/protocol/csp)
 python run.py --spec-dir examples\
 
 # Equivalent direct binary call; write an aggregated SARIF file
@@ -360,8 +367,8 @@ UTP Verify has three layers. The **IR layer** (Rust `ir/mod.rs`) encodes program
 
 ```
 utp-verify/          Rust core (cargo build --release)
-  src/main.rs        CLI: check / refine / machine / concurrent / protocol / complete / batch / demo
-  src/mcp.rs         MCP server (8 tools) for Cursor / Claude Code / Codex CLI
+  src/main.rs        CLI: check / refine / machine / concurrent / protocol / complete / probabilistic / csp / batch / gate / demo
+  src/mcp.rs         MCP server (9 tools) for Cursor / Claude Code / Codex CLI
   src/ir/            UTP predicate IR (14 types, BigLit, MapDelete, SetRemove)
   src/smt/           Z3 encoding and dispatch (bound expansion for Map/Set quantifiers)
   src/report/        Result formatting (SARIF, JSON, text)
@@ -370,7 +377,7 @@ run.py               End-to-end pipeline (--file single / --spec-dir batch)
 examples/            Sample specs and source files used by the README and CI
 bench/               37 benchmark specs (functions / machines / concurrent / protocol / prob)
 docs/                Markdown documentation, homepage, and README artwork
-tools/               spec_diff.py and helper scripts
+tools/               spec_diff.py, py_translate.py, and helper scripts
 VERSION              Current software version
 lean/                Lean 4 proof certificates emitted by the verifier
 CONTRIBUTING.md      How to report bugs and send pull requests
@@ -496,7 +503,7 @@ utp-verify check --spec spec.json --output json
 
 # SARIF 2.1.0 (GitHub Code Scanning) — works for ALL commands:
 # check/refine → UTP001, machine → UTP002, concurrent → UTP003,
-# protocol → UTP004, complete → UTP005
+# protocol → UTP004, complete → UTP005, csp → UTP006
 utp-verify check      --spec spec.json        --output sarif
 utp-verify machine    --spec order_sm.json    --output sarif
 utp-verify concurrent --spec mutex.json       --output sarif
@@ -769,6 +776,8 @@ The `examples/` directory is included in this repository. It contains sample sou
 | `examples/transfer_impl_buggy.json` | Buggy implementation spec |
 | `examples/order_flow_correct.json` | State-machine example |
 | `examples/prob_test.json` | Probabilistic verification example |
+| `examples/csp_payment.json` | Passing reactive/CSP payment process |
+| `examples/csp_payment_broken.json` | Broken CSP process (prefix refused) |
 | `examples/solidity_erc20_transfer.json` | ERC-20 transfer template |
 
 Run a ready-made spec:
@@ -776,6 +785,7 @@ Run a ready-made spec:
 ```powershell
 utp-verify check --spec examples\transfer_req_spec.json
 utp-verify machine --spec examples\order_flow_correct.json
+utp-verify csp --spec examples\csp_payment.json
 ```
 
 ---

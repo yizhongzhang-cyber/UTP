@@ -119,6 +119,7 @@ impl UtpServer {
         if val.get("components").is_some() { return "concurrent"; }
         if val.get("producer").is_some() && val.get("consumer").is_some() { return "protocol"; }
         if val.get("states").is_some() && val.get("transitions").is_some() { return "machine"; }
+        if val.get("alphabet").is_some() { return "csp"; }
         if val.get("pre").is_some() && val.get("post").is_some() { return "design"; }
         "unknown"
     }
@@ -211,7 +212,7 @@ impl UtpServer {
     }
 
     /// Batch-verify all JSON spec files in a directory.
-    #[tool(description = "Verify every .json spec file in a directory. Auto-detects spec type (design/machine/concurrent/protocol) for each file. Accepts an optional glob-style filter (prefix/suffix * supported, e.g. \"solidity_*\"). Returns a per-file pass/fail summary and a totals line.")]
+    #[tool(description = "Verify every .json spec file in a directory. Auto-detects spec type (design/machine/concurrent/protocol/csp) for each file. Accepts an optional glob-style filter (prefix/suffix * supported, e.g. \"solidity_*\"). Returns a per-file pass/fail summary and a totals line.")]
     fn batch_dir(&self, #[tool(aggr)] input: BatchInput) -> String {
         let dir_path = Path::new(&input.dir);
         let mut entries: Vec<_> = match std::fs::read_dir(dir_path) {
@@ -303,6 +304,16 @@ impl UtpServer {
                     match self.checker.check_protocol(&p) {
                         Ok(r) => Report::from_protocol(&r),
                         Err(e) => { lines.push(format!("✗ {fname} [protocol] ERROR: {e}")); fail += 1; continue; }
+                    }
+                }
+                "csp" => {
+                    let rd: ReactiveDesign = match serde_json::from_value(val) {
+                        Ok(x) => x,
+                        Err(e) => { lines.push(format!("skip {fname}: {e}")); skip += 1; continue; }
+                    };
+                    match smt::check_reactive(&rd) {
+                        Ok(r) => Report::from_csp(&r),
+                        Err(e) => { lines.push(format!("✗ {fname} [csp] ERROR: {e}")); fail += 1; continue; }
                     }
                 }
                 _ => { lines.push(format!("skip {fname}: unrecognised spec type")); skip += 1; continue; }

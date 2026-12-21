@@ -4,9 +4,16 @@
 
 # UTP Verify 文档
 
-**版本：0.3.0**
+**版本：0.4.0**
 
 UTP Verify 是面向 AI 生成代码的形式化验证工具。给定函数和自然语言需求，它会证明代码是否满足该需求；若不满足，则给出具体反例。
+
+## 0.4.0 更新
+
+- **反应式 / CSP 验证**：新增 `csp` 命令，检查迹模型健康性（R1 前缀封闭、R2 扩展自由、R3min 空迹、接受/拒绝一致性、可选死锁自由）。`batch`、`gate` 与 MCP 工具 `check_csp` 通过 `alphabet` 字段识别 CSP 规格。
+- **确定性 Python → 实现 Design**：`synth.py translate` 与 `tools/py_translate.py` 把直线代码或 `if`/`else` 函数体译成实现规格，不调用 LLM；遇到循环、函数调用等不支持结构会直接报错。
+- **意图推断**：`run.py --infer-intent` 在未提供 `--req` 时，让 LLM 阅读函数体并写出一句需求。后续规格合成仍然只看函数签名。
+- **按源码精化**：`run.py --from-source` 从 Python 函数体生成实现 Design，再与合成规格做精化检查。
 
 <p align="center">
   <img src="assets/pipeline.png" alt="验证流程：需求、规格合成、UTP IR、Z3 与 Lean 4、证明或反例" width="920">
@@ -19,7 +26,7 @@ UTP Verify 是面向 AI 生成代码的形式化验证工具。给定函数和�
 - 项目网站：https://yizhongzhang-cyber.github.io/UTP/
 - 仓库首页说明：[README.md](../README.md)
 - 源码仓库：https://github.com/yizhongzhang-cyber/UTP
-- 下载 v0.3.0：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.3.0/utp-verify-v0.3.0-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.3.0/utp-verify-v0.3.0-linux-x64.tar.gz)
+- 下载 v0.4.0：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.4.0/utp-verify-v0.4.0-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.4.0/utp-verify-v0.4.0-linux-x64.tar.gz)
 - 参与贡献：[CONTRIBUTING.md](../CONTRIBUTING.md)
 
 ---
@@ -74,6 +81,7 @@ python run.py --file examples\banking.py --func transfer `
 | `protocol` | 服务接口兼容性 |
 | `complete` | 规格完备性（前置过强 / 后置过弱） |
 | `probabilistic` | 概率义务 |
+| `csp` | 反应式 / CSP 过程的健康性与死锁检查 |
 | `batch` | 批量验证目录中的 JSON 规格 |
 
 查看版本：
