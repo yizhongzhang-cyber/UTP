@@ -260,6 +260,8 @@ The report is written for programmers who have never heard of UTP. Reading order
 | **04 · 数字汇总** | Totals: checked / passed / failed / pass rate. |
 | **05 · 总裁决** | Large PASS/FAIL verdict with actionable summary. |
 
+👉 **[Live demo of the report](docs/report-demo.html)** — open in any browser, no server needed.
+
 The same gate run can emit SARIF, Lean certificates, and a JSON manifest alongside the HTML report:
 
 ```powershell
