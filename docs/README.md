@@ -4,16 +4,17 @@
 
 # UTP Verify 文档
 
-**版本：0.4.0**
+**版本：0.4.2**
 
 UTP Verify 是面向 AI 生成代码的形式化验证工具。给定函数和自然语言需求，它会证明代码是否满足该需求；若不满足，则给出具体反例。
 
-## 0.4.0 更新
+## 0.4.2 更新
 
-- **反应式 / CSP 验证**：新增 `csp` 命令，检查迹模型健康性（R1 前缀封闭、R2 扩展自由、R3min 空迹、接受/拒绝一致性、可选死锁自由）。`batch`、`gate` 与 MCP 工具 `check_csp` 通过 `alphabet` 字段识别 CSP 规格。
-- **确定性 Python → 实现 Design**：`synth.py translate` 与 `tools/py_translate.py` 把直线代码或 `if`/`else` 函数体译成实现规格，不调用 LLM；遇到循环、函数调用等不支持结构会直接报错。
-- **意图推断**：`run.py --infer-intent` 在未提供 `--req` 时，让 LLM 阅读函数体并写出一句需求。后续规格合成仍然只看函数签名。
-- **按源码精化**：`run.py --from-source` 从 Python 函数体生成实现 Design，再与合成规格做精化检查。
+- **HTML 验证报告**：`utp-verify gate --html-out report.html` 生成自包含、零依赖的报告，面向不了解 UTP 的程序员。报告先说明 AI 代码实际在做什么（LLM 推断意图，写入规格 JSON 的 `_inferred_intent`），再列出建模内容、每个被检查对象及其关键元素，最后给出逐条义务结果、Z3 反例和总裁决 PASS/FAIL。共六节，中文界面，支持浅色/深色主题，可离线在任意浏览器打开。
+- **MCP Markdown 输出**：每个验证工具（`check_spec`、`check_refinement`、`check_machine`、`check_protocol`、`check_concurrent`、`check_complete`、`check_csp`）都接受可选字段 `"format": "markdown"`，返回可在 Cursor 和 VS Code 中直接渲染的 GitHub 风格表格。
+- **意图链路贯通**：`run.py --infer-intent` 现在会把 `_inferred_intent` 和 `_requirement` 写入合成后的规格 JSON，报告中的「AI 代码理解」一节来自真实流水线输出。
+- **CSP 迹-失败模型**（0.4.1）：每个反应式过程检查 7 条义务：R1/R2/R3min 健康性、迹一致性、死锁自由、逐状态拒绝封闭、发散一致性。进程代数规格（`CspProcessSpec`：Event/ExtChoice/Seq/Hide/Name）会展开为同一组检查。
+- **确定性 Python → 实现 Design**（0.4.0）：`tools/py_translate.py` 把直线代码或 `if`/`else` 函数体译成实现规格，不调用 LLM；38/38 翻译测试通过。
 
 <p align="center">
   <img src="assets/pipeline.png" alt="验证流程：需求、规格合成、UTP IR、Z3 与 Lean 4、证明或反例" width="920">
