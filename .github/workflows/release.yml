@@ -141,25 +141,21 @@ jobs:
             You vibe-code in seconds — UTP Verify proves whether the result
             actually does what you said, or hands you a concrete counterexample.
 
-            ### What's new in v0.4.0
+            ### What's new in v0.4.2
 
-            - **Reactive / CSP verification** — new `csp` command checks trace-model
-              healthiness: R1 prefix closure, R2 extension freedom, R3min (empty
-              trace), accept/refuse consistency, and optional deadlock freedom.
-              `batch`, `gate`, and the MCP tool `check_csp` recognise CSP specs
-              via the `alphabet` key. SARIF rule: `UTP006`.
-            - **Deterministic Python → impl Design** — `tools/py_translate.py` and
-              `synth.py translate` turn a straight-line / `if`/`else` Python body
-              into an implementation Design with no LLM call. Unsupported
-              constructs fail loudly instead of guessing.
-            - **Intent inference** — `run.py --infer-intent` lets the LLM read the
-              function body and write a one-sentence requirement when `--req` is
-              omitted. Spec synthesis still sees only the signature.
-            - **Source-backed refinement** — `run.py --from-source` translates the
-              Python body to an impl Design, then refine-checks it against the
-              synthesised spec.
-            - Examples: `examples/csp_payment.json` (pass) and
-              `examples/csp_payment_broken.json` (fail).
+            - **HTML gate report** — `utp-verify gate --html-out report.html` writes a
+              self-contained report for programmers: inferred intent, modelling
+              summary, plain-language obligations, Z3 counterexamples, and a
+              PASS/FAIL verdict.
+            - **MCP markdown output** — verification tools accept `"format": "markdown"`
+              and return a GitHub-flavoured table for Cursor and VS Code.
+            - **Intent chain end-to-end** — `run.py --infer-intent` persists
+              `_inferred_intent` and `_requirement` into the synthesised spec JSON.
+            - **CSP trace-failure model** (v0.4.1) — 7 obligations per reactive
+              process, including deadlock freedom and divergence consistency.
+            - **Deterministic Python → impl Design** (v0.4.0) — `tools/py_translate.py`
+              turns straight-line and if/else Python bodies into implementation
+              Designs with no LLM call.
 
             ### Quick install
 
