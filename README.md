@@ -13,16 +13,17 @@
 
 # UTP Verify
 
-**Version 0.4.1**
+**Version 0.4.2**
 
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Give it a function and a plain-English requirement; it proves whether the code satisfies the requirement or hands you a concrete counterexample.
 
-### What's new in 0.4.0
+### What's new in 0.4.2
 
-- **Reactive / CSP** — `utp-verify csp` checks trace-model healthiness (R1 prefix closure, R2 extension freedom, R3min, accept/refuse consistency, deadlock freedom). `batch`, `gate`, and MCP `check_csp` pick up CSP specs from the `alphabet` key.
-- **Python → impl Design, no LLM** — `synth.py translate` and `tools/py_translate.py` convert a straight-line or `if`/`else` Python body into an implementation Design. Loops, calls, and other unsupported constructs raise an error.
-- **Intent inference** — `run.py --infer-intent` asks the LLM to read the function body and write a one-sentence requirement when `--req` is omitted. Spec synthesis still sees only the signature.
-- **Source-backed refinement** — `run.py --from-source` builds the impl Design from the Python body, then refine-checks it against the synthesised spec.
+- **HTML gate report** — `utp-verify gate --html-out report.html` writes a self-contained, zero-dependency report written for programmers who have never heard of UTP. It opens with what the AI-generated code actually does (LLM-inferred intent, persisted in the spec JSON as `_inferred_intent`), then explains what was modelled, lists every checked object with its key elements, and closes with per-obligation results, Z3 counterexamples, and an overall PASS/FAIL verdict. Six sections, Chinese UI, light/dark themes, works offline in any browser.
+- **MCP markdown output** — every verification tool (`check_spec`, `check_refinement`, `check_machine`, `check_protocol`, `check_concurrent`, `check_complete`, `check_csp`) accepts an optional `"format": "markdown"` field and returns a GitHub-flavoured table that renders directly in Cursor and VS Code.
+- **Intent chain end-to-end** — `run.py --infer-intent` now persists `_inferred_intent` and `_requirement` into the synthesised spec JSON, so the gate report's "AI code understanding" section is populated from real pipeline output, not hand-written summaries.
+- **CSP trace-failure model** (0.4.1) — 7 obligations per reactive process: R1/R2/R3min healthiness, trace consistency, deadlock freedom, per-state refusal closure, divergence consistency. Process-algebra specs (`CspProcessSpec`: Event/ExtChoice/Seq/Hide/Name) expand into the same checks.
+- **Python source translation** (0.4.0) — deterministic, no LLM: `tools/py_translate.py` turns straight-line and if/else Python bodies into implementation Designs; 38/38 translator tests.
 
 **Why it exists**: vibe-coding tools generate code faster than humans can review it. Tests sample; this tool proves — for all inputs.
 
@@ -240,6 +241,34 @@ augmented assignments, and `if`/`elif`/`else` with path-merging into an
 and attribute access raise `TranslationError` instead of guessing — the
 deterministic path only makes claims it can prove.
 
+### HTML verification report (v0.4.2)
+
+One command produces a complete, human-readable verification report as a single self-contained HTML file — no web server, no external assets, opens offline in any browser:
+
+```powershell
+utp-verify gate --dir examples\ --html-out report.html
+```
+
+The report is written for programmers who have never heard of UTP. Reading order follows how a reviewer actually thinks:
+
+| Section | What the reader sees |
+|---|---|
+| **00 · AI 代码理解** | For each verified object: the LLM-inferred plain-language description of what the code does (from `_inferred_intent`), plus the modelling summary and parameter list. For hand-written specs without intent, a plain description is derived from the model structure automatically. |
+| **01 · 什么是形式化验证** | One paragraph contrasting tests (sampling) with this tool (exhaustive proof over all inputs). |
+| **02 · 建模清单** | A table of every checked object — name, file, type (函数契约 / 状态机 / CSP 进程 / 并发系统 / 接口协议), key elements (params, states, transitions, event alphabet, interface vars), and pass/fail. |
+| **03 · 验证结果明细** | Collapsible cards: each obligation in plain Chinese with its explanation, Z3-generated counterexamples in a highlighted code block, and fix suggestions. |
+| **04 · 数字汇总** | Totals: checked / passed / failed / pass rate. |
+| **05 · 总裁决** | Large PASS/FAIL verdict with actionable summary. |
+
+The same gate run can emit SARIF, Lean certificates, and a JSON manifest alongside the HTML report:
+
+```powershell
+utp-verify gate --dir specs\ --sarif-out gate.sarif `
+  --manifest-out gate-manifest.json --html-out report.html
+```
+
+Specs synthesised with `run.py --infer-intent` carry their inferred intent automatically, so section 00 fills with real pipeline output.
+
 ### Batch verify a directory of specs
 
 ```powershell
@@ -347,9 +376,12 @@ Tools exposed (all accept a JSON string or a path to a .json file):
 | `check_protocol` | Two-service interface compatibility |
 | `check_concurrent` | Concurrent joint invariants & deadlock |
 | `check_complete` | Spec completeness (pre too strong / post too weak) |
-| `check_csp` | Reactive/CSP process healthiness (R1/R2/R3min, deadlock) |
+| `check_csp` | Reactive/CSP process healthiness (R1/R2/R3min, deadlock). Optional `"format": "markdown"`. |
+| `check_csp_refinement` | CSP trace-inclusion refinement: Q ⊑_T P |
 | `batch_dir` | Batch-verify a directory (`dir`, optional `filter` glob) |
 | `spec_diff` | Semantic diff: EQUIVALENT / STRENGTHENING / BREAKING / INCOMPATIBLE |
+
+All tools that return a `Report` accept `"format": "text"` (default) or `"format": "markdown"` for a GFM table renderable in Cursor and VS Code.
 
 ---
 
