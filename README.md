@@ -39,6 +39,7 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
   <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.5.1</a> ·
   <a href="docs/README.md">中文文档</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="docs/RELEASING.md">Releasing</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
   <a href="LICENSE">AGPL-3.0</a>
 </p>
@@ -527,6 +528,7 @@ tools/               spec_diff.py, py_translate.py, and helper scripts
 VERSION              Current software version
 lean/                Lean 4 proof certificates emitted by the verifier
 CONTRIBUTING.md      How to report bugs and send pull requests
+docs/RELEASING.md    How to push updates, refresh the banner, and publish a release
 ROADMAP.md           Public plan for the next releases
 SECURITY.md          How to report a vulnerability
 .utp-config.json     LLM + tool configuration (never committed — copy from .utp-config.example.json)

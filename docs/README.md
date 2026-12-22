@@ -34,6 +34,7 @@ UTP Verify 是面向 AI 生成代码的形式化验证工具。指向一个 vibe
 - 源码仓库：https://github.com/yizhongzhang-cyber/UTP
 - 下载 v0.5.1：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.1/utp-verify-v0.5.1-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.1/utp-verify-v0.5.1-linux-x64.tar.gz)
 - 参与贡献：[CONTRIBUTING.md](../CONTRIBUTING.md)
+- 更新与发布：[RELEASING.md](RELEASING.md)
 
 ---
 
@@ -109,6 +110,7 @@ Python、TypeScript / JavaScript、Go、Java / Kotlin、C#、C / C++、Verilog /
 | 文件 | 说明 |
 |---|---|
 | [README.md](../README.md) | 仓库首页 Markdown 说明 |
+| [RELEASING.md](RELEASING.md) | 更新、banner、密钥与发布清单 |
 | [index.html](index.html) | 项目介绍网页 |
 | [../bench/README.md](../bench/README.md) | 基准测试说明 |
 | [../LICENSE](../LICENSE) | AGPL-3.0 许可证 |
