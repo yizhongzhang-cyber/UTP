@@ -13,27 +13,30 @@
 
 # UTP Verify
 
-**Version 0.5.0**
+**Version 0.5.1**
 
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Point it at a vibe-coded project; it walks the source tree, understands what the project does, proves each function correct or hands you a Z3 counterexample, and writes a persistent ledger and a self-contained HTML report.
+
+### What's new in 0.5.1
+
+- **MCP agent JSON output** — all MCP verification tools now accept `"format": "json"`. The response is a structured object the calling AI (Cursor, Claude Code) can parse directly: `obligations[]` (each with status/label), `counterexample[]` (the exact Z3 witness values), and `next_steps[]` (concrete instructions — what failed, how to fix it, which tool to call again after editing). This closes the verify → fix → re-verify loop without any LLM inside the server.
 
 ### What's new in 0.5.0
 
 - **Whole-project scan** — `python tools/project_scan.py --project ./my-app` discovers every function across 13 language extensions, runs the full pipeline, and produces a ledger + report. No manual `--func` per function.
 - **Two-level AI understanding** — Pass 1 reads the directory tree, function signatures and README (never function bodies) in a single LLM call and returns a plain-English project summary, a module map, and a priority/orphan tag per function. Pass 2 injects that module context into each per-function intent inference, so intent accuracy improves substantially for functions that only make sense inside their module.
-- **Persistent ledger (`ledger.json`)** — crash-safe register (台账) updated after each function: id, file, language, module, priority, intent, obligations, counterexample, spec path, timestamps. `--resume` resumes an interrupted scan; `--phase report` regenerates HTML from the ledger without re-verifying.
-- **Project Understanding report section** — the HTML report opens with the AI-inferred project summary, module table, critical-path functions, and an orphan-function warning (functions the AI couldn't assign to any module — likely dead code or hallucinated helpers). Every inference is labelled "AI-inferred — confirm this matches what you built."
-- **HTML gate report** (0.4.2) — `utp-verify gate --html-out report.html` produces a programmer-readable single-file report: AI code understanding, inventory table, Z3 counterexamples, verdict. Light/dark themes, works offline.
-- **MCP markdown output** (0.4.2) — all 7 MCP tools accept `"format": "markdown"` for GitHub-flavoured tables in Cursor/VS Code.
-- **Intent chain** (0.4.2) — `run.py --infer-intent` persists `_inferred_intent` into the spec JSON for downstream gate reports.
-- **CSP trace-failure model** (0.4.1) — 7 obligations per reactive process: R1/R2/R3min, deadlock freedom, failures model, divergence consistency.
-- **Python source translation** (0.4.0) — deterministic, no LLM: `tools/py_translate.py`; 38/38 tests.
+- **Persistent ledger (`ledger.json`)** — crash-safe register (台账) updated after each function. `--resume` resumes an interrupted scan; `--phase report` regenerates HTML from the ledger without re-verifying.
+- **Project Understanding report section** — the HTML report opens with the AI-inferred project summary, module table, critical-path functions, and an orphan-function warning.
+- **HTML gate report** (0.4.2) — `utp-verify gate --html-out report.html` — programmer-readable, works offline.
+- **MCP markdown output** (0.4.2) — all MCP tools accept `"format": "markdown"` for GFM tables in Cursor/VS Code.
+- **CSP trace-failure model** (0.4.1) — 7 obligations per reactive process.
+- **Python source translation** (0.4.0) — `tools/py_translate.py`; 38/38 tests.
 
-**Why it exists**: vibe-coding tools generate code faster than humans can review it. Tests sample; this tool proves — for all inputs — and tells you what the project does before it starts.
+**Why it exists**: vibe-coding tools generate code faster than humans can review it. Tests sample; this tool proves — for all inputs — and tells the calling AI exactly what to fix.
 
 <p align="center">
   <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> ·
-  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.5.0</a> ·
+  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.5.1</a> ·
   <a href="docs/README.md">中文文档</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
@@ -75,8 +78,8 @@ Case 2: Buggy transfer (AI forgot balance check)
 
 Downloads:
 
-- Windows: [utp-verify-v0.5.0-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.0/utp-verify-v0.5.0-windows-x64.zip)
-- Linux: [utp-verify-v0.5.0-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.0/utp-verify-v0.5.0-linux-x64.tar.gz)
+- Windows: [utp-verify-v0.5.1-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.1/utp-verify-v0.5.1-windows-x64.zip)
+- Linux: [utp-verify-v0.5.1-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.1/utp-verify-v0.5.1-linux-x64.tar.gz)
 
 ## Contents
 
@@ -273,7 +276,7 @@ The report is written for programmers who have never heard of UTP. Reading order
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │  🔍 UTP Verify — 形式化验证报告                 ✗ 存在失败      │
-│  v0.5.0 · examples/ · 104 个规约                                │
+│  v0.5.1 · examples/ · 104 个规约                                │
 │  ████████████████████████░░░░░░  78/104 通过 · 75%             │
 ├─────────────────────────────────────────────────────────────────┤
 │  00 · AI 代码理解                                               │
@@ -458,12 +461,41 @@ Tools exposed (all accept a JSON string or a path to a .json file):
 | `check_protocol` | Two-service interface compatibility |
 | `check_concurrent` | Concurrent joint invariants & deadlock |
 | `check_complete` | Spec completeness (pre too strong / post too weak) |
-| `check_csp` | Reactive/CSP process healthiness (R1/R2/R3min, deadlock). Optional `"format": "markdown"`. |
+| `check_csp` | Reactive/CSP process healthiness (R1/R2/R3min, deadlock) |
 | `check_csp_refinement` | CSP trace-inclusion refinement: Q ⊑_T P |
 | `batch_dir` | Batch-verify a directory (`dir`, optional `filter` glob) |
 | `spec_diff` | Semantic diff: EQUIVALENT / STRENGTHENING / BREAKING / INCOMPATIBLE |
 
-All tools that return a `Report` accept `"format": "text"` (default) or `"format": "markdown"` for a GFM table renderable in Cursor and VS Code.
+All tools that return a `Report` accept three output formats:
+
+| `format` value | Output | Best for |
+|---|---|---|
+| `"text"` (default) | Plain text with ✓/✗ symbols | terminal, CI logs |
+| `"markdown"` | GFM table | Cursor chat, VS Code Markdown preview, GitHub comments |
+| `"json"` | Structured object | AI agents (Cursor, Claude Code) — parse obligations, counterexample, next steps programmatically |
+
+**Agent JSON format** (`"format": "json"`) — the response the calling AI gets when verification fails:
+```json
+{
+  "tool": "utp-verify",
+  "design": "transfer",
+  "passed": false,
+  "obligations": [
+    {"status": "passed", "label": "Precondition satisfiable"},
+    {"status": "failed", "label": "Frame violation: untouched' ≠ untouched"}
+  ],
+  "counterexample": ["untouched = 0", "x = 0", "untouched' = 999"],
+  "next_steps": [
+    "Fix `transfer` so the failing obligations above hold for ALL inputs, not just the sampled ones.",
+    "Repair the code in the editor/workspace yourself — do NOT ask this server to edit files.",
+    "Reproduce with this counterexample input first: untouched = 0; x = 0; untouched' = 999",
+    "After editing, call check_spec again with the updated spec to re-verify.",
+    "Repeat until passed=true — only then is the fix proved, not merely tested."
+  ]
+}
+```
+
+The server stays LLM-free and only provides ground truth. The calling agent edits the code, then calls back — the loop closes without any LLM inside the verifier.
 
 ---
 

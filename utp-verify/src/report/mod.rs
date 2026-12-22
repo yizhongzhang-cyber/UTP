@@ -237,6 +237,83 @@ impl Report {
         md
     }
 
+    /// Structured output for MCP agents: machine-parseable verdict,
+    /// per-obligation status, counterexample lines and concrete next steps.
+    /// The calling agent (Cursor / Claude Code) performs the code fix itself;
+    /// the server stays LLM-free and only provides ground truth.
+    pub fn to_agent_json(&self) -> String {
+        let mut obligations: Vec<serde_json::Value> = Vec::new();
+        let mut counterexample: Vec<String> = Vec::new();
+        let mut in_cex = false;
+        for line in &self.details {
+            let s = line.trim_start();
+            if s.starts_with("Counterexample") {
+                in_cex = true;
+                continue;
+            }
+            if in_cex {
+                let body = s.trim();
+                if body.starts_with("✗") || body.starts_with("Fix:") || body.starts_with("⚠") {
+                    in_cex = false;
+                } else if !body.is_empty() {
+                    counterexample.push(body.to_string());
+                    continue;
+                }
+            }
+            let (status, rest) = if let Some(r) = s.strip_prefix('✓') {
+                ("passed", r.trim())
+            } else if let Some(r) = s.strip_prefix('✗') {
+                ("failed", r.trim())
+            } else if let Some(r) = s.strip_prefix('⚠') {
+                ("warning", r.trim())
+            } else if let Some(r) = s.strip_prefix('?') {
+                ("unknown", r.trim())
+            } else {
+                continue;
+            };
+            obligations.push(serde_json::json!({
+                "status": status,
+                "label": rest,
+            }));
+        }
+        let next_steps: Vec<String> = if self.passed {
+            vec![
+                "All obligations discharged — the spec/implementation pair is proved correct for every input.".into(),
+                "Optionally re-run with a neighbouring spec to keep coverage growing.".into(),
+            ]
+        } else {
+            let mut steps = vec![
+                format!(
+                    "Fix `{}` so the failing obligations above hold for ALL inputs, not just the sampled ones.",
+                    self.design_name
+                ),
+                "Repair the code in the editor/workspace yourself — do NOT ask this server to edit files.".into(),
+            ];
+            if !counterexample.is_empty() {
+                steps.push(format!(
+                    "Reproduce with this counterexample input first: {}",
+                    counterexample.join("; ")
+                ));
+            }
+            steps.push(format!(
+                "After editing, call the same UTP tool again with the updated spec/implementation to re-verify.",
+            ));
+            steps.push("Repeat until the tool returns passed=true — only then is the fix proved, not merely tested.".into());
+            steps
+        };
+        serde_json::json!({
+            "tool": "utp-verify",
+            "design": self.design_name,
+            "rule_id": self.rule_id,
+            "passed": self.passed,
+            "obligations": obligations,
+            "counterexample": counterexample,
+            "details": self.details,
+            "next_steps": next_steps,
+        })
+        .to_string()
+    }
+
     pub fn to_json(&self) -> String {
         serde_json::json!({
             "design": self.design_name,

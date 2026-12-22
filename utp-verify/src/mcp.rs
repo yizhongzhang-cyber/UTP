@@ -29,7 +29,7 @@ use std::path::Path;
 struct CheckInput {
     /// UTP Design spec as a JSON string, or a path to a .json file
     spec: String,
-    /// Output format: "text" (default) or "markdown" (GFM table, readable in Cursor/VS Code)
+    /// Output format: "text" (default), "markdown" (GFM table for Cursor/VS Code), or "json" (structured: obligations[], counterexample[], next_steps[] — lets the calling AI fix the code and re-verify) (GFM table, readable in Cursor/VS Code)
     format: Option<String>,
 }
 
@@ -39,7 +39,7 @@ struct RefineInput {
     spec: String,
     /// Implementation Design to verify: JSON string or file path
     imp: String,
-    /// Output format: "text" (default) or "markdown"
+    /// Output format: "text" (default), "markdown" (GFM table for Cursor/VS Code), or "json" (structured: obligations[], counterexample[], next_steps[] — lets the calling AI fix the code and re-verify)
     format: Option<String>,
 }
 
@@ -47,7 +47,7 @@ struct RefineInput {
 struct MachineInput {
     /// UTP StateMachine spec as a JSON string, or a path to a .json file
     spec: String,
-    /// Output format: "text" (default) or "markdown"
+    /// Output format: "text" (default), "markdown" (GFM table for Cursor/VS Code), or "json" (structured: obligations[], counterexample[], next_steps[] — lets the calling AI fix the code and re-verify)
     format: Option<String>,
 }
 
@@ -55,7 +55,7 @@ struct MachineInput {
 struct ProtocolInput {
     /// UTP Protocol spec as a JSON string, or a path to a .json file
     spec: String,
-    /// Output format: "text" (default) or "markdown"
+    /// Output format: "text" (default), "markdown" (GFM table for Cursor/VS Code), or "json" (structured: obligations[], counterexample[], next_steps[] — lets the calling AI fix the code and re-verify)
     format: Option<String>,
 }
 
@@ -63,7 +63,7 @@ struct ProtocolInput {
 struct ConcurrentInput {
     /// UTP ConcurrentSystem spec as a JSON string, or a path to a .json file
     spec: String,
-    /// Output format: "text" (default) or "markdown"
+    /// Output format: "text" (default), "markdown" (GFM table for Cursor/VS Code), or "json" (structured: obligations[], counterexample[], next_steps[] — lets the calling AI fix the code and re-verify)
     format: Option<String>,
 }
 
@@ -71,7 +71,7 @@ struct ConcurrentInput {
 struct CspInput {
     /// UTP ReactiveDesign or CspProcessSpec as a JSON string, or a path to a .json file
     spec: String,
-    /// Output format: "text" (default) or "markdown"
+    /// Output format: "text" (default), "markdown" (GFM table for Cursor/VS Code), or "json" (structured: obligations[], counterexample[], next_steps[] — lets the calling AI fix the code and re-verify)
     format: Option<String>,
 }
 
@@ -87,7 +87,7 @@ struct CspRefineInput {
 struct CompleteInput {
     /// UTP Design spec as a JSON string, or a path to a .json file
     spec: String,
-    /// Output format: "text" (default) or "markdown"
+    /// Output format: "text" (default), "markdown" (GFM table for Cursor/VS Code), or "json" (structured: obligations[], counterexample[], next_steps[] — lets the calling AI fix the code and re-verify)
     format: Option<String>,
 }
 
@@ -147,10 +147,17 @@ impl UtpServer {
         "unknown"
     }
 
-    /// Render a Report either as plain text (default) or as a GFM Markdown
-    /// table when the caller passed `format: "markdown"`.
+    /// Render a Report as plain text (default), GFM Markdown, or structured
+    /// agent JSON. When format = "json", the response is machine-parseable:
+    /// obligations[], counterexample[], next_steps[] tell the calling AI
+    /// exactly what failed and what to do next — it can then fix the code
+    /// itself and call back to re-verify.
     fn render(r: &Report, format: Option<&str>) -> String {
-        if format == Some("markdown") { r.to_markdown() } else { r.details.join("\n") }
+        match format {
+            Some("markdown") => r.to_markdown(),
+            Some("json")     => r.to_agent_json(),
+            _                => r.details.join("\n"),
+        }
     }
 }
 
