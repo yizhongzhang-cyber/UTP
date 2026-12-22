@@ -319,6 +319,34 @@ utp-verify gate --dir specs\ --sarif-out gate.sarif `
 
 Specs synthesised with `run.py --infer-intent` carry their inferred intent automatically, so section 00 fills with real pipeline output.
 
+### Whole-project scan: discover, verify, ledger, report (v0.4.2)
+
+Point the scanner at any source tree — it walks the directory, discovers every function across supported languages (Python, TypeScript/JS, Go, Rust, Java/Kotlin/C#, C/C++, Solidity), runs the full pipeline per function (LLM intent inference → spec synthesis → Z3 verification), and maintains a crash-safe ledger.
+
+```powershell
+# Full pipeline: scan → verify → report
+python tools/project_scan.py --project ..\my-vibe-coded-app
+
+# Dry-run: discover functions only, no LLM calls
+python tools/project_scan.py --project .\examples --phase scan
+
+# Resume an interrupted scan; skip already-verified functions
+python tools/project_scan.py --project .\src --resume
+
+# Regenerate the HTML report from the ledger without re-verifying
+python tools/project_scan.py --project .\src --phase report
+```
+
+Outputs, all under `<project>/.utp/`:
+
+| File | Purpose |
+|---|---|
+| `ledger.json` | Persistent register (台账) of every scanned function: id, file, language, status, intent, obligations, counterexample, spec path, timestamps. Updated after each function, so an interrupted scan resumes losslessly. |
+| `specs/` | Synthesised spec JSONs, one per function (`<file>__<func>_spec.json`), each carrying `_inferred_intent`. |
+| `scan-report.html` | Self-contained report built **from the ledger**: intent cards per function (section 00), expandable inventory table with Z3 counterexamples (section 01), overall verdict. |
+
+Useful flags: `--langs .py,.ts` (extension filter), `--include-private`, `--max-funcs N` (cap the run), `--no-lean` (Z3 only), `--no-llm` (skip intent inference), `--force` (re-verify everything), `--exclude DIR` (skip extra dirs). Test directories (`test_*`, `*_test.*`, `*.spec.ts`), build artefacts (`node_modules`, `target`, `build`, `dist`), entry points (`main`/`init`) and dunder methods are skipped automatically.
+
 ### Batch verify a directory of specs
 
 ```powershell
