@@ -854,12 +854,14 @@ Spec format:
 
 ## VS Code extension
 
-A lightweight extension lives in `vscode\utp-verify\`. It adds three commands —
+A lightweight extension lives in `vscode\utp-verify\`. It adds five commands:
 `UTP: Verify current JSON spec` (runs `check` and turns `✗` / `?` output lines
 into Problems-panel diagnostics), `UTP: Produce SARIF for current spec`
 (runs `check --output sarif` and offers a Save dialog for the `.sarif` file),
-and `UTP: Batch verify a spec directory` (runs `batch --dir <dir>` and shows
-the summary line as a notification).
+`UTP: Batch verify a spec directory` (runs `batch --dir <dir>` and shows
+the summary line as a notification), `UTP: Open watch config` (generates a
+`.utp-watch.json` template), and `UTP: Repair current source file`
+(counterexample-driven repair via the `synth.py repair` loop).
 
 Two automatic behaviours:
 

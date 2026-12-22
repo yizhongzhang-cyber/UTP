@@ -356,6 +356,15 @@ def suggest_fix(py_file: str, func: str, req: str, failure_details: str):
         )
         resp.raise_for_status()
         body = resp.json()
+    except requests.HTTPError as e:
+        sc = e.response.status_code
+        hint = ""
+        if sc == 401:
+            hint = " — check your API key in .anthropic-key"
+        elif sc == 429:
+            hint = " — rate limited, try again shortly"
+        print(f"  (LLM suggestion unavailable: HTTP {sc}{hint})")
+        return
     except Exception as e:
         print(f"  (LLM suggestion unavailable: {e})")
         return
