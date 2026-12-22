@@ -1069,6 +1069,30 @@ API_TIMEOUT = int(
     or os.environ.get("UTP_TIMEOUT", "120")
 )
 
+
+def _relay_error(e: "requests.HTTPError") -> str:  # type: ignore[name-defined]
+    """Translate HTTP errors into actionable messages instead of raw abort."""
+    sc = e.response.status_code
+    if sc == 401:
+        return (
+            f"Relay returned HTTP 401 (Unauthorized). "
+            f"Your API key is missing or invalid.\n"
+            f"  Fix: add a valid key to .anthropic-key (or .utp-config.json → llm.api_key)."
+        )
+    if sc == 403:
+        return (
+            f"Relay returned HTTP 403 (Forbidden). "
+            f"Your key lacks access to model '{API_MODEL}'.\n"
+            f"  Fix: check quota/model access in your API provider dashboard."
+        )
+    if sc == 429:
+        return (
+            f"Relay returned HTTP 429 (Rate limit). "
+            f"Too many requests or quota exhausted.\n"
+            f"  Fix: wait a moment and retry, or check your usage limits."
+        )
+    return f"Relay returned HTTP {sc}: {e.response.text[:400]}"
+
 SYSTEM_PROMPT = """You are a formal methods expert specialising in UTP (Unifying Theories of Programming).
 Given a function signature and a natural-language requirement, you produce a UTP Design as JSON.
 
@@ -1372,7 +1396,7 @@ Produce the UTP Design JSON for this function."""
         resp.raise_for_status()
         body = resp.json()
     except requests.HTTPError as e:
-        raise SystemExit(f"Relay returned HTTP {e.response.status_code}: {e.response.text[:500]}")
+        raise SystemExit(_relay_error(e))
     except requests.RequestException as e:
         raise SystemExit(f"Could not reach relay at {API_BASE}: {e}")
 
@@ -1462,6 +1486,8 @@ def synthesize_spec_verified(func_info: dict, requirement: str, api_key: str,
             )
             resp.raise_for_status()
             body = resp.json()
+        except requests.HTTPError as e:
+            raise SystemExit(_relay_error(e))
         except Exception as e:
             raise SystemExit(f"Relay error (round {round_num}): {e}")
 
@@ -2072,6 +2098,8 @@ Produce the UTP StateMachine JSON for this system."""
         )
         resp.raise_for_status()
         body = resp.json()
+    except requests.HTTPError as e:
+        raise SystemExit(_relay_error(e))
     except Exception as e:
         raise SystemExit(f"Relay error: {e}")
 
@@ -2182,6 +2210,8 @@ def synthesize_hw_machine(interface_desc: str, behaviour_desc: str, api_key: str
         )
         resp.raise_for_status()
         body = resp.json()
+    except requests.HTTPError as e:
+        raise SystemExit(_relay_error(e))
     except Exception as e:
         raise SystemExit(f"Relay error: {e}")
 
@@ -2269,6 +2299,8 @@ def synthesize_concurrent(description: str, api_key: str) -> dict:
         )
         resp.raise_for_status()
         body = resp.json()
+    except requests.HTTPError as e:
+        raise SystemExit(_relay_error(e))
     except Exception as e:
         raise SystemExit(f"Relay error: {e}")
 
@@ -2481,6 +2513,8 @@ def synthesize_from_tests(func_name: str, test_cases: list, api_key: str) -> dic
         )
         resp.raise_for_status()
         body = resp.json()
+    except requests.HTTPError as e:
+        raise SystemExit(_relay_error(e))
     except Exception as e:
         raise SystemExit(f"Relay error: {e}")
 
