@@ -300,6 +300,7 @@ def synth_and_verify(
     api_key: Optional[str],
     no_lean: bool,
     verbose: bool,
+    module_ctx: str = "",
 ) -> dict:
     """Run the full pipeline for one function entry.
 
@@ -328,6 +329,8 @@ def synth_and_verify(
     ]
     if api_key:
         cmd += ["--infer-intent"]
+        if module_ctx:
+            cmd += ["--module-ctx", module_ctx]
     else:
         cmd += ["--req", f"{func_name} produces the correct output for all valid inputs"]
     if no_lean:
@@ -378,6 +381,68 @@ def synth_and_verify(
         update["error"] = str(exc)
 
     return update
+
+# ---------------------------------------------------------------------------
+# Project-level understanding pass (LLM reads tree + signatures, never bodies)
+# ---------------------------------------------------------------------------
+
+_README_NAMES = ("README.md", "README.rst", "README.txt", "readme.md")
+_MANIFEST_NAMES = ("package.json", "pyproject.toml", "Cargo.toml",
+                   "go.mod", "pom.xml", "setup.py")
+
+
+def _readme_excerpt(root: Path, limit: int = 1200) -> str:
+    for name in _README_NAMES + _MANIFEST_NAMES:
+        p = root / name
+        if p.is_file():
+            try:
+                return p.read_text(encoding="utf-8", errors="replace")[:limit]
+            except OSError:
+                pass
+    return ""
+
+
+def build_manifest(root: Path, entries: List[dict]) -> dict:
+    """Signature-only manifest for the project-level LLM pass.
+
+    Function bodies are NEVER included — mirrors the spec-synthesis rule,
+    so the project reading cannot launder implementation bugs into specs.
+    """
+    lines: List[str] = []
+    by_file: Dict[str, List[dict]] = {}
+    for e in entries:
+        by_file.setdefault(e["file_rel"], []).append(e)
+    for file_rel in sorted(by_file):
+        lines.append(file_rel)
+        for e in by_file[file_rel]:
+            lines.append(f"  fn {e['func']}  [{e['lang']}]")
+    return {
+        "project_root":  str(root),
+        "tree_text":     "\n".join(lines),
+        "readme_excerpt": _readme_excerpt(root),
+        "function_ids":  [e["id"] for e in entries],
+    }
+def apply_project_understanding(entries: List[dict], proj_data: dict) -> None:
+    """Write project_summary / module / priority / orphan back into each entry."""
+    assignments = proj_data.get("function_assignments") or {}
+    for e in entries:
+        asgn = assignments.get(e["id"]) or {}
+        e["module"]   = asgn.get("module", "")
+        e["priority"] = asgn.get("priority", "normal")
+        e["orphan"]   = asgn.get("orphan", False)
+
+
+def module_ctx_for(entry: dict, proj_data: dict) -> str:
+    """Build the one-line context string passed to infer_intent via --module-ctx."""
+    summary  = proj_data.get("project_summary", "")
+    module   = entry.get("module", "")
+    if not summary and not module:
+        return ""
+    modules  = proj_data.get("modules") or []
+    purpose  = next((m.get("purpose", "") for m in modules
+                     if m.get("name") == module), "")
+    parts = [p for p in [summary, f"module:{module}", purpose] if p]
+    return " | ".join(parts)[:300]
 
 # ---------------------------------------------------------------------------
 # HTML report generation from ledger
@@ -480,6 +545,17 @@ def _js(s: Optional[str]) -> str:
     return f'"{s}"'
 
 
+def _js_esc(s: Optional[str]) -> str:
+    """HTML-escape a string for direct embedding in markup."""
+    if not s:
+        return ""
+    return (str(s)
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;"))
+
+
 def generate_html_report(ledger: dict, html_out: Path) -> None:
     funcs    = ledger.get("functions", [])
     total    = len(funcs)
@@ -493,13 +569,75 @@ def generate_html_report(ledger: dict, html_out: Path) -> None:
     scanned_at   = ledger.get("scanned_at", "")[:10]
     files_n      = ledger.get("files_scanned", 0)
 
-    # Build JS DATA array
+    # Project-level understanding (from ledger.project_understanding)
+    proj = ledger.get("project_understanding") or {}
+    proj_summary = proj.get("project_summary", "")
+    modules      = proj.get("modules") or []
+
+    # Render project summary section HTML (empty string when no proj data)
+    if proj_summary or modules:
+        mod_items = "".join(
+            f'<div class="mod-row"><span class="mod-name">{_js_esc(m.get("name",""))}</span>'
+            f'<span class="mod-purpose">{_js_esc(m.get("purpose",""))}</span></div>'
+            for m in modules
+        )
+        priority_counts = {}
+        for f in funcs:
+            priority_counts[f.get("module", "?")] = (
+                priority_counts.get(f.get("module", "?"), 0) + 1
+            )
+        critical_funcs = [f for f in funcs if f.get("priority") == "critical"]
+        orphans        = [f for f in funcs if f.get("orphan")]
+        warn_html = ""
+        if orphans:
+            warn_html = (
+                f'<div class="proj-warn">⚠ {len(orphans)} function(s) could not be assigned '
+                f'to a module — may be AI-generated dead code or utility helpers. '
+                f'Review: {", ".join(o["func"] for o in orphans[:5])}'
+                + ("…" if len(orphans) > 5 else "") + "</div>"
+            )
+        proj_section_html = f"""
+<div class="sec">
+  <div class="sec-hd">
+    <span class="sec-num">P</span>
+    <span class="sec-name">Project Understanding</span>
+    <span class="sec-hint">AI read the directory tree and signatures (not function bodies) — verify this matches your intent</span>
+  </div>
+  <div class="proj-panel">
+    <div class="proj-summary">🏗 {_js_esc(proj_summary)}</div>
+    <div class="proj-ai-note">⚠ AI-inferred — confirm this matches what you asked the vibe-coding tool to build</div>
+    {"<div class='mod-grid'>" + mod_items + "</div>" if mod_items else ""}
+    {"<div class='proj-critical'>🔑 Critical-path functions (" + str(len(critical_funcs)) + "): " + ", ".join(f["func"] for f in critical_funcs[:8]) + ("…" if len(critical_funcs) > 8 else "") + "</div>" if critical_funcs else ""}
+    {warn_html}
+  </div>
+</div>"""
+    else:
+        proj_section_html = ""
+
+    proj_css = (
+        ".proj-panel{background:var(--surface);border:1px solid var(--border);"
+        "border-radius:var(--r);padding:16px 20px;display:flex;flex-direction:column;gap:10px}"
+        ".proj-summary{font-size:14px;font-weight:600;color:var(--fg);line-height:1.6}"
+        ".proj-ai-note{font-size:11px;color:var(--warn);background:var(--warnbg);"
+        "border-radius:6px;padding:5px 10px}"
+        ".mod-grid{display:flex;flex-direction:column;gap:4px}"
+        ".mod-row{display:flex;gap:10px;font-size:12px;align-items:baseline}"
+        ".mod-name{font:12px/1 var(--mono);color:var(--accent);min-width:120px;flex-shrink:0}"
+        ".mod-purpose{color:var(--muted)}"
+        ".proj-critical{font-size:12px;color:var(--muted)}"
+        ".proj-warn{font-size:12px;color:var(--warn);background:var(--warnbg);"
+        "border-radius:6px;padding:5px 10px}"
+    )
+
+    # Build JS DATA array — add module/priority/orphan fields
     items = []
     for f in funcs:
         obls_js  = json.dumps(f.get("obligations") or [], ensure_ascii=False)
         chips_js = json.dumps([
             f"🔤 {f.get('lang','')}",
             f"📁 {f.get('file_rel','')}",
+            *(["📦 " + f["module"]] if f.get("module") else []),
+            *(["🔑 critical"] if f.get("priority") == "critical" else []),
         ], ensure_ascii=False)
         status   = f.get("status", "pending")
         pass_js  = "true" if status == "passed" else "false"
@@ -522,16 +660,14 @@ def generate_html_report(ledger: dict, html_out: Path) -> None:
                 f"{vb_icon} {failed + errors} issue(s) found in {total} functions")
     vb_sub   = (f"{passed} / {total} functions passed · {pct}% pass rate"
                 + (f" · {errors} error(s)" if errors else ""))
-    vb_cmd   = (f"python tools/project_scan.py --project "
-                f"{ledger.get('project','.')}")
-
+    vb_cmd   = f"python tools/project_scan.py --project {ledger.get('project','.')}"
     fail_n   = failed + errors
     html = f"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>UTP Verify — {project_name} scan</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<style>{_HTML_CSS}</style>
+<style>{_HTML_CSS}{proj_css}</style>
 <div class="wrap">
 <div class="topbar">
   <span class="logo">UTP Verify</span>
@@ -550,6 +686,7 @@ def generate_html_report(ledger: dict, html_out: Path) -> None:
   <div class="stat s-fail"><div class="stat-label">Failed / Error</div><div class="stat-num">{fail_n}</div><div class="stat-sub">bugs found, with counterexamples</div></div>
   <div class="stat s-rate"><div class="stat-label">Coverage</div><div class="stat-num">{pct}%</div><div class="stat-sub">100% input space per function</div></div>
 </div>
+{proj_section_html}
 <div class="sec">
   <div class="sec-hd">
     <span class="sec-num">00</span>
@@ -786,17 +923,39 @@ def main() -> None:
 
     # ── Phase: verify ────────────────────────────────────────────────────────
     if args.phase in ("verify", "all"):
+
+        # Pass 1: project-level understanding (1 LLM call, signatures only)
+        proj_data: dict = {}
+        if api_key and not ledger.get("project_understanding"):
+            print(f"\n🏗  Pass 1 — project-level understanding ({len(entries)} signatures, no bodies)...")
+            import importlib.util as _ilu
+            _sspec = _ilu.spec_from_file_location("synth", ROOT_UTP / "synth.py")
+            _smod  = _ilu.module_from_spec(_sspec)
+            _sspec.loader.exec_module(_smod)
+            manifest   = build_manifest(project, entries)
+            proj_data  = _smod.infer_project(manifest, api_key)
+            apply_project_understanding(entries, proj_data)
+            ledger["project_understanding"] = proj_data
+            save_ledger(ledger, ledger_path)
+            print(f"    {proj_data.get('project_summary','')[:100]}")
+            print(f"    Modules: {[m.get('name') for m in proj_data.get('modules',[])[:6]]}")
+        elif ledger.get("project_understanding"):
+            proj_data = ledger["project_understanding"]
+            apply_project_understanding(entries, proj_data)
+
         to_verify = [e for e in entries
                      if args.force or e.get("status") not in ("passed", "failed")]
-        print(f"\n🔍  Verifying {len(to_verify)} function(s) ...")
+        print(f"\n🔍  Pass 2 — verifying {len(to_verify)} function(s) ...")
         if not to_verify:
             print("    Nothing to verify — use --force to re-run")
 
         for idx, entry in enumerate(to_verify, 1):
             tag = f"[{idx}/{len(to_verify)}]"
             print(f"  {tag} {entry['file_rel']}::{entry['func']}", flush=True)
+            ctx = module_ctx_for(entry, proj_data) if proj_data else ""
             update = synth_and_verify(entry, out_dir, api_key,
-                                      args.no_lean, args.verbose)
+                                      args.no_lean, args.verbose,
+                                      module_ctx=ctx)
             entry.update(update)
             icon = {"passed": "✓", "failed": "✗"}.get(entry.get("status", ""), "⚠")
             print(f"       {icon} {entry.get('status','?')} "

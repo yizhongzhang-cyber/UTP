@@ -422,6 +422,8 @@ def main():
                         help="Skip LLM counterexample explanation (also set UTP_NO_EXPLAIN=1)")
     parser.add_argument("--infer-intent", action="store_true", dest="infer_intent",
                         help="Infer requirement from function body via LLM (zero manual --req needed)")
+    parser.add_argument("--module-ctx", default="", dest="module_ctx",
+                        help="Optional project/module context sentence; primes --infer-intent with project-level understanding")
     parser.add_argument("--from-source", action="store_true", dest="from_source",
                         help="Translate Python function body to impl Design (no LLM); refine-checks against spec")
     # Batch-mode extras
@@ -470,7 +472,8 @@ def main():
         try:
             func_info = synth.extract_any(args.file, args.func)
             body = synth.extract_function_body(args.file, args.func)
-            args.req = synth.infer_intent(func_info, body, api_key)
+            args.req = synth.infer_intent(func_info, body, api_key,
+                                           module_ctx=args.module_ctx)
             ok(f"Inferred requirement: {args.req[:80]}")
         except Exception as e:
             abort(f"intent inference failed: {e}")

@@ -1179,7 +1179,97 @@ input, e.g.:
 Output ONLY that sentence, no JSON, no explanation, no prefix."""
 
 
-def infer_intent(func_info: dict, func_body: str, api_key: str) -> str:
+PROJECT_SYSTEM_PROMPT = """You are a senior software architect reviewing an unfamiliar repository.
+You receive: the project's directory tree (function signatures only, NO bodies),
+any README/package manifest text, and per-function summary counts.
+
+Return STRICT JSON, nothing else, with exactly these keys:
+{
+  "project_summary": "one or two sentences: what this project IS and does",
+  "modules": [{"name": "auth", "purpose": "issues and validates session tokens"}],
+  "function_assignments": {"auth::issue_token": {"module": "auth", "priority": "critical"}}
+}
+Rules:
+- function_assignments keys are "<file_rel>::<func_name>" exactly as given in the input.
+- priority is "critical" for money/auth/state-migration/safety paths, else "normal".
+- If a function's signature does not fit any module you can infer from names,
+  README, or directory semantics, still assign your best guess module but mark
+  priority "normal" and add key "orphan": true to that entry.
+- Never invent files or functions not listed."""
+
+
+def infer_project(manifest: dict, api_key: str) -> dict:
+    """Project-level understanding pass (one LLM call).
+
+    Input `manifest` is directory tree + README excerpt + function SIGNATURES
+    only — function bodies are never sent, mirroring the spec-synthesis rule.
+    Returns parsed JSON: project_summary, modules[], function_assignments{}.
+    Falls back to a degraded single-module result when no key/relay.
+    """
+    import requests
+
+    if os.environ.get("UTP_FAKE_LLM") == "1":
+        return {
+            "project_summary": manifest.get("readme_excerpt")
+            or "Application under formal audit.",
+            "modules": [{"name": "app", "purpose": "application logic"}],
+            "function_assignments": {
+                fid: {"module": "app", "priority": "normal"}
+                for fid in manifest.get("function_ids", [])
+            },
+        }
+
+    user_msg = (
+        "Project root: " + manifest.get("project_root", "?") + "\n\n"
+        "Directory tree (signatures only):\n"
+        + manifest.get("tree_text", "") + "\n\n"
+        "README / manifest excerpt:\n"
+        + (manifest.get("readme_excerpt") or "(none found)") + "\n\n"
+        "Function ids to assign:\n"
+        + "\n".join(manifest.get("function_ids", []))
+    )
+
+    fallback = {
+        "project_summary": "Application under formal audit.",
+        "modules": [{"name": "app", "purpose": "unclassified"}],
+        "function_assignments": {
+            fid: {"module": "app", "priority": "normal"}
+            for fid in manifest.get("function_ids", [])
+        },
+    }
+    try:
+        resp = requests.post(
+            API_BASE,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            json={
+                "model": API_MODEL,
+                "messages": [
+                    {"role": "system", "content": PROJECT_SYSTEM_PROMPT},
+                    {"role": "user", "content": user_msg},
+                ],
+            },
+            timeout=API_TIMEOUT,
+        )
+        resp.raise_for_status()
+        text = (resp.json().get("choices") or [{}])[0] \
+            .get("message", {}).get("content", "").strip()
+        if text.startswith("```"):
+            text = "\n".join(text.split("\n")[1:])
+        if text.endswith("```"):
+            text = "\n".join(text.split("\n")[:-1])
+        data = json.loads(text)
+        if isinstance(data, dict) and "project_summary" in data:
+            return data
+    except Exception as e:
+        print(f"  project inference relay unavailable ({e}); using fallback")
+    return fallback
+
+
+def infer_intent(func_info: dict, func_body: str, api_key: str,
+                 module_ctx: str = "") -> str:
     """Read the function body and infer a one-sentence requirement via LLM.
 
     Used by --infer-intent when no --req and no docstring is available.
@@ -1194,7 +1284,9 @@ def infer_intent(func_info: dict, func_body: str, api_key: str) -> str:
         return f"Computes the result of {func_info['name']} correctly on valid inputs."
 
     lang = func_info.get("_lang", "python")
+    ctx_line = (f"Project context: {module_ctx}\n" if module_ctx else "")
     user_msg = (
+        f"{ctx_line}"
         f"Language: {lang}\n"
         f"Function signature:\n{func_info['source']}\n\n"
         f"Function body:\n{func_body}\n\n"
