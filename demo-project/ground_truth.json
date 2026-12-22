@@ -1,0 +1,11 @@
+{
+  "shop/cart.py::add_item":      "Adds qty of item to the cart; quantities never go negative.",
+  "shop/cart.py::remove_item":   "Removes qty of item from the cart; the entry disappears when its quantity reaches zero.",
+  "shop/cart.py::total_price":   "Sums price times quantity over every entry present in the cart.",
+  "shop/discount.py::apply_discount": "Applies percent (0..100) to amount with the discount capped at 50% and the result never below zero.",
+  "shop/discount.py::apply_coupon": "Subtracts the coupon value from amount exactly once; amount never goes below zero and the coupon is not reusable.",
+  "shop/orders.py::create_order": "Creates an order record with quantity capped by available stock.",
+  "shop/orders.py::cancel_order": "Cancels an order that is still in the created state; paid orders remain paid.",
+  "shop/payments.py::process_payment": "Charges amount against balance only when balance covers it; balance never goes negative.",
+  "shop/payments.py::refund":    "Refunds at most the amount actually paid, and only for a cancelled order."
+}
