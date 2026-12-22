@@ -143,6 +143,12 @@ jobs:
             You vibe-code in seconds — UTP Verify proves whether the result
             actually does what you said, or hands you a concrete counterexample.
 
+            ### What's new in v0.5.2
+
+            - **Incremental scan** — `--resume` re-verifies functions in files whose hash changed
+            - **Multi-model voting** — `--voted` in `run.py` and `tools/project_scan.py`
+            - **Docs** — homepage hero and closed-loop diagram redesign
+
             ### What's new in v0.5.1
 
             - **MCP agent JSON output** — verification tools accept `"format": "json"`
