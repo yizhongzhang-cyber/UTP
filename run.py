@@ -32,6 +32,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import synth  # reuse key loading + relay config
 
+# Windows consoles often default to a legacy code page (e.g. GBK) that cannot
+# encode ✓/✗/•. Force UTF-8 with replacement so the pipeline never crashes on
+# a plain cmd window.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+if os.name == "nt":
+    os.system("")  # enable VT escape sequences in classic cmd.exe
+
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------

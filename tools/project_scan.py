@@ -58,6 +58,15 @@ ROOT_UTP    = HERE.parent                        # repo root (where run.py lives
 RUN_PY      = ROOT_UTP / "run.py"
 VERSION     = "0.5.0"
 
+# Windows consoles often default to a legacy code page (GBK etc.) that cannot
+# encode ✓/✗/📂/🔍/📊. Force UTF-8 with replacement so scanning never crashes
+# on a plain cmd window.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 # ---------------------------------------------------------------------------
 # Directories / files / functions to skip during scan
 # ---------------------------------------------------------------------------
