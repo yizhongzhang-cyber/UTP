@@ -13,23 +13,27 @@
 
 # UTP Verify
 
-**Version 0.4.2**
+**Version 0.5.0**
 
-Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Give it a function and a plain-English requirement; it proves whether the code satisfies the requirement or hands you a concrete counterexample.
+Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Point it at a vibe-coded project; it walks the source tree, understands what the project does, proves each function correct or hands you a Z3 counterexample, and writes a persistent ledger and a self-contained HTML report.
 
-### What's new in 0.4.2
+### What's new in 0.5.0
 
-- **HTML gate report** — `utp-verify gate --html-out report.html` writes a self-contained, zero-dependency report written for programmers who have never heard of UTP. It opens with what the AI-generated code actually does (LLM-inferred intent, persisted in the spec JSON as `_inferred_intent`), then explains what was modelled, lists every checked object with its key elements, and closes with per-obligation results, Z3 counterexamples, and an overall PASS/FAIL verdict. Six sections, Chinese UI, light/dark themes, works offline in any browser.
-- **MCP markdown output** — every verification tool (`check_spec`, `check_refinement`, `check_machine`, `check_protocol`, `check_concurrent`, `check_complete`, `check_csp`) accepts an optional `"format": "markdown"` field and returns a GitHub-flavoured table that renders directly in Cursor and VS Code.
-- **Intent chain end-to-end** — `run.py --infer-intent` now persists `_inferred_intent` and `_requirement` into the synthesised spec JSON, so the gate report's "AI code understanding" section is populated from real pipeline output, not hand-written summaries.
-- **CSP trace-failure model** (0.4.1) — 7 obligations per reactive process: R1/R2/R3min healthiness, trace consistency, deadlock freedom, per-state refusal closure, divergence consistency. Process-algebra specs (`CspProcessSpec`: Event/ExtChoice/Seq/Hide/Name) expand into the same checks.
-- **Python source translation** (0.4.0) — deterministic, no LLM: `tools/py_translate.py` turns straight-line and if/else Python bodies into implementation Designs; 38/38 translator tests.
+- **Whole-project scan** — `python tools/project_scan.py --project ./my-app` discovers every function across 13 language extensions, runs the full pipeline, and produces a ledger + report. No manual `--func` per function.
+- **Two-level AI understanding** — Pass 1 reads the directory tree, function signatures and README (never function bodies) in a single LLM call and returns a plain-English project summary, a module map, and a priority/orphan tag per function. Pass 2 injects that module context into each per-function intent inference, so intent accuracy improves substantially for functions that only make sense inside their module.
+- **Persistent ledger (`ledger.json`)** — crash-safe register (台账) updated after each function: id, file, language, module, priority, intent, obligations, counterexample, spec path, timestamps. `--resume` resumes an interrupted scan; `--phase report` regenerates HTML from the ledger without re-verifying.
+- **Project Understanding report section** — the HTML report opens with the AI-inferred project summary, module table, critical-path functions, and an orphan-function warning (functions the AI couldn't assign to any module — likely dead code or hallucinated helpers). Every inference is labelled "AI-inferred — confirm this matches what you built."
+- **HTML gate report** (0.4.2) — `utp-verify gate --html-out report.html` produces a programmer-readable single-file report: AI code understanding, inventory table, Z3 counterexamples, verdict. Light/dark themes, works offline.
+- **MCP markdown output** (0.4.2) — all 7 MCP tools accept `"format": "markdown"` for GitHub-flavoured tables in Cursor/VS Code.
+- **Intent chain** (0.4.2) — `run.py --infer-intent` persists `_inferred_intent` into the spec JSON for downstream gate reports.
+- **CSP trace-failure model** (0.4.1) — 7 obligations per reactive process: R1/R2/R3min, deadlock freedom, failures model, divergence consistency.
+- **Python source translation** (0.4.0) — deterministic, no LLM: `tools/py_translate.py`; 38/38 tests.
 
-**Why it exists**: vibe-coding tools generate code faster than humans can review it. Tests sample; this tool proves — for all inputs.
+**Why it exists**: vibe-coding tools generate code faster than humans can review it. Tests sample; this tool proves — for all inputs — and tells you what the project does before it starts.
 
 <p align="center">
   <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> ·
-  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.4.2</a> ·
+  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.5.0</a> ·
   <a href="docs/README.md">中文文档</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
@@ -71,8 +75,8 @@ Case 2: Buggy transfer (AI forgot balance check)
 
 Downloads:
 
-- Windows: [utp-verify-v0.4.2-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.4.2/utp-verify-v0.4.2-windows-x64.zip)
-- Linux: [utp-verify-v0.4.2-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.4.2/utp-verify-v0.4.2-linux-x64.tar.gz)
+- Windows: [utp-verify-v0.5.0-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.0/utp-verify-v0.5.0-windows-x64.zip)
+- Linux: [utp-verify-v0.5.0-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.0/utp-verify-v0.5.0-linux-x64.tar.gz)
 
 ## Contents
 
@@ -269,7 +273,7 @@ The report is written for programmers who have never heard of UTP. Reading order
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │  🔍 UTP Verify — 形式化验证报告                 ✗ 存在失败      │
-│  v0.4.2 · examples/ · 104 个规约                                │
+│  v0.5.0 · examples/ · 104 个规约                                │
 │  ████████████████████████░░░░░░  78/104 通过 · 75%             │
 ├─────────────────────────────────────────────────────────────────┤
 │  00 · AI 代码理解                                               │
@@ -319,7 +323,7 @@ utp-verify gate --dir specs\ --sarif-out gate.sarif `
 
 Specs synthesised with `run.py --infer-intent` carry their inferred intent automatically, so section 00 fills with real pipeline output.
 
-### Whole-project scan: discover, verify, ledger, report (v0.4.2)
+### Whole-project scan: discover, verify, ledger, report (v0.5.0)
 
 Point the scanner at any source tree — it walks the directory, discovers every function across supported languages (Python, TypeScript/JS, Go, Rust, Java/Kotlin/C#, C/C++, Solidity), runs the full pipeline per function (LLM intent inference → spec synthesis → Z3 verification), and maintains a crash-safe ledger.
 

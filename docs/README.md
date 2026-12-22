@@ -4,17 +4,21 @@
 
 # UTP Verify 文档
 
-**版本：0.4.2**
+**版本：0.5.0**
 
-UTP Verify 是面向 AI 生成代码的形式化验证工具。给定函数和自然语言需求，它会证明代码是否满足该需求；若不满足，则给出具体反例。
+UTP Verify 是面向 AI 生成代码的形式化验证工具。指向一个 vibe-coding 工程目录，它自动遍历源码树，AI 先理解整个工程是什么（模块划分 + 功能摘要），再逐函数推断意图、合成规约、Z3 验证，输出持久化台账和 HTML 报告。
 
-## 0.4.2 更新
+## 0.5.0 更新
 
-- **HTML 验证报告**：`utp-verify gate --html-out report.html` 生成自包含、零依赖的报告，面向不了解 UTP 的程序员。报告先说明 AI 代码实际在做什么（LLM 推断意图，写入规格 JSON 的 `_inferred_intent`），再列出建模内容、每个被检查对象及其关键元素，最后给出逐条义务结果、Z3 反例和总裁决 PASS/FAIL。共六节，中文界面，支持浅色/深色主题，可离线在任意浏览器打开。
-- **MCP Markdown 输出**：每个验证工具（`check_spec`、`check_refinement`、`check_machine`、`check_protocol`、`check_concurrent`、`check_complete`、`check_csp`）都接受可选字段 `"format": "markdown"`，返回可在 Cursor 和 VS Code 中直接渲染的 GitHub 风格表格。
-- **意图链路贯通**：`run.py --infer-intent` 现在会把 `_inferred_intent` 和 `_requirement` 写入合成后的规格 JSON，报告中的「AI 代码理解」一节来自真实流水线输出。
-- **CSP 迹-失败模型**（0.4.1）：每个反应式过程检查 7 条义务：R1/R2/R3min 健康性、迹一致性、死锁自由、逐状态拒绝封闭、发散一致性。进程代数规格（`CspProcessSpec`：Event/ExtChoice/Seq/Hide/Name）会展开为同一组检查。
-- **确定性 Python → 实现 Design**（0.4.0）：`tools/py_translate.py` 把直线代码或 `if`/`else` 函数体译成实现规格，不调用 LLM；38/38 翻译测试通过。
+- **工程级扫描**：`python tools/project_scan.py --project ./my-app` 一条命令覆盖 13 类语言扩展名下的所有函数，无需逐函数手动指定。
+- **两级 AI 理解**：Pass 1 读取目录树 + 函数签名 + README（不传函数体）发出一次 LLM 调用，返回工程摘要、模块表、每个函数的模块归属和优先级标注；Pass 2 带着模块上下文逐函数推断意图，意图准确率大幅提升。
+- **持久化台账（`ledger.json`）**：每验证完一个函数即落盘，断点可用 `--resume` 续扫；`--phase report` 从台账重新生成报告，无需重跑验证。
+- **报告「工程理解」节**：HTML 报告最前面展示 AI 推断的工程摘要、模块表、关键路径函数列表，以及孤儿函数警告（AI 无法归模块的函数——可能是死代码或幻觉产物），每条均标注「AI 推断，请人工确认」。
+- **HTML 验证报告**（0.4.2）：`utp-verify gate --html-out report.html` 生成面向程序员的自包含报告。
+- **MCP Markdown 输出**（0.4.2）：所有 7 个 MCP 工具支持 `"format": "markdown"`。
+- **意图链路贯通**（0.4.2）：`run.py --infer-intent` 把意图写入规格 JSON。
+- **CSP 迹-失败模型**（0.4.1）：7 条义务，R1/R2/R3min、死锁、发散。
+- **确定性 Python → 实现 Design**（0.4.0）：`tools/py_translate.py`，38/38 测试通过。
 
 <p align="center">
   <img src="assets/pipeline.png" alt="验证流程：需求、规格合成、UTP IR、Z3 与 Lean 4、证明或反例" width="920">
@@ -27,7 +31,7 @@ UTP Verify 是面向 AI 生成代码的形式化验证工具。给定函数和�
 - 项目网站：https://yizhongzhang-cyber.github.io/UTP/
 - 仓库首页说明：[README.md](../README.md)
 - 源码仓库：https://github.com/yizhongzhang-cyber/UTP
-- 下载 v0.4.2：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.4.2/utp-verify-v0.4.2-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.4.2/utp-verify-v0.4.2-linux-x64.tar.gz)
+- 下载 v0.5.0：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.0/utp-verify-v0.5.0-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.0/utp-verify-v0.5.0-linux-x64.tar.gz)
 - 参与贡献：[CONTRIBUTING.md](../CONTRIBUTING.md)
 
 ---

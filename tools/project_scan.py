@@ -56,7 +56,7 @@ from typing import Dict, List, Optional
 HERE        = Path(__file__).parent.resolve()
 ROOT_UTP    = HERE.parent                        # repo root (where run.py lives)
 RUN_PY      = ROOT_UTP / "run.py"
-VERSION     = "0.4.2"
+VERSION     = "0.5.0"
 
 # ---------------------------------------------------------------------------
 # Directories / files / functions to skip during scan
