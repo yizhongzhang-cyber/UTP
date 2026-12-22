@@ -400,3 +400,71 @@ fn describe_pred(pred: &crate::ir::Pred) -> String {
     }
 }
 
+
+#[cfg(test)]
+mod agent_json_tests {
+    use super::*;
+
+    fn failing_report() -> Report {
+        Report {
+            design_name: "transfer".into(),
+            passed: false,
+            details: vec![
+                "✗ Property violation found in `transfer`".into(),
+                "  Counterexample:".into(),
+                "    from = 0".into(),
+                "    amount = 5".into(),
+                "  Fix: review postcondition or implementation logic.".into(),
+            ],
+            rule_id: "UTP001".into(),
+        }
+    }
+
+    #[test]
+    fn agent_json_failed_has_counterexample_and_steps() {
+        let js: serde_json::Value =
+            serde_json::from_str(&failing_report().to_agent_json()).unwrap();
+        assert_eq!(js["tool"], "utp-verify");
+        assert_eq!(js["design"], "transfer");
+        assert_eq!(js["passed"], false);
+        assert_eq!(js["rule_id"], "UTP001");
+        let cex = js["counterexample"].as_array().unwrap();
+        assert!(cex.iter().any(|w| w.as_str().unwrap().contains("amount = 5")));
+        let steps = js["next_steps"].as_array().unwrap();
+        assert!(steps.iter().any(|s| s.as_str().unwrap().contains("re-verify")));
+        assert!(steps.iter().any(|s| s.as_str().unwrap().contains("passed=true")));
+    }
+
+    #[test]
+    fn agent_json_passed_has_positive_steps() {
+        let r = Report {
+            design_name: "ok_fn".into(),
+            passed: true,
+            details: vec!["✓ All properties verified for `ok_fn`".into()],
+            rule_id: "UTP001".into(),
+        };
+        let js: serde_json::Value = serde_json::from_str(&r.to_agent_json()).unwrap();
+        assert_eq!(js["passed"], true);
+        assert_eq!(js["counterexample"].as_array().unwrap().len(), 0);
+        let steps = js["next_steps"].as_array().unwrap();
+        assert!(steps.iter().any(|s| s.as_str().unwrap().contains("proved correct")));
+    }
+
+    #[test]
+    fn agent_json_obligations_parsed_from_details() {
+        let r = Report {
+            design_name: "m".into(),
+            passed: false,
+            details: vec![
+                "✓ Precondition satisfiable".into(),
+                "✗ Postcondition strengthening failed".into(),
+            ],
+            rule_id: "UTP001".into(),
+        };
+        let js: serde_json::Value = serde_json::from_str(&r.to_agent_json()).unwrap();
+        let obls = js["obligations"].as_array().unwrap();
+        assert_eq!(obls.len(), 2);
+        assert_eq!(obls[0]["status"], "passed");
+        assert_eq!(obls[1]["status"], "failed");
+    }
+}
