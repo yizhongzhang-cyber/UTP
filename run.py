@@ -444,6 +444,8 @@ def main():
                         help="Infer requirement from function body via LLM (zero manual --req needed)")
     parser.add_argument("--module-ctx", default="", dest="module_ctx",
                         help="Optional project/module context sentence; primes --infer-intent with project-level understanding")
+    parser.add_argument("--voted", action="store_true",
+                        help="Use multi-model voting for spec synthesis (set UTP_MODELS=model1,model2,...)")
     parser.add_argument("--from-source", action="store_true", dest="from_source",
                         help="Translate Python function body to impl Design (no LLM); refine-checks against spec")
     # Batch-mode extras
@@ -484,7 +486,10 @@ def main():
 
     # ── Resolve requirement: --req > --infer-intent (LLM reads the body) ──────
     if not args.req and args.infer_intent:
-        step("Inferring intent from function body (LLM)")
+        if getattr(args, "voted", False):
+            step("Multi-model voting synthesis (UTP_MODELS)")
+        else:
+            step("Inferring intent from function body (LLM)")
         try:
             api_key = synth.load_api_key()
         except SystemExit:
@@ -492,9 +497,18 @@ def main():
         try:
             func_info = synth.extract_any(args.file, args.func)
             body = synth.extract_function_body(args.file, args.func)
-            args.req = synth.infer_intent(func_info, body, api_key,
-                                           module_ctx=args.module_ctx)
-            ok(f"Inferred requirement: {args.req[:80]}")
+            if getattr(args, "voted", False) and os.environ.get("UTP_MODELS"):
+                models = [m.strip() for m in os.environ["UTP_MODELS"].split(",") if m.strip()]
+                voted_design = synth.synthesize_spec_voted(func_info, None, api_key, models=models)
+                args.req = (voted_design.get("_inferred_intent")
+                            or voted_design.get("_requirement")
+                            or f"{args.func} produces the correct output for all valid inputs")
+                vote_info = voted_design.get("_vote", {})
+                ok(f"Voted requirement ({vote_info.get('votes',1)} votes): {args.req[:80]}")
+            else:
+                args.req = synth.infer_intent(func_info, body, api_key,
+                                               module_ctx=args.module_ctx)
+                ok(f"Inferred requirement: {args.req[:80]}")
         except Exception as e:
             abort(f"intent inference failed: {e}")
 

@@ -42,6 +42,7 @@ Options:
 
 import argparse
 import ast
+import hashlib
 import json
 import os
 import re
@@ -56,7 +57,14 @@ from typing import Dict, List, Optional
 HERE        = Path(__file__).parent.resolve()
 ROOT_UTP    = HERE.parent                        # repo root (where run.py lives)
 RUN_PY      = ROOT_UTP / "run.py"
-VERSION     = "0.5.0"
+VERSION     = "0.5.2"
+
+
+def _file_sha256(path: Path) -> str:
+    """Return hex SHA-256 of file contents for change detection."""
+    h = hashlib.sha256()
+    h.update(path.read_bytes())
+    return h.hexdigest()
 
 # Windows consoles often default to a legacy code page (GBK etc.) that cannot
 # encode ✓/✗/📂/🔍/📊. Force UTF-8 with replacement so scanning never crashes
@@ -234,6 +242,7 @@ def scan_project(
                     "safe_id":    safe_id,
                     "file_rel":   str(rel).replace("\\", "/"),
                     "file_abs":   str(fpath),
+                    "file_hash":  _file_sha256(fpath),
                     "func":       fn,
                     "lang":       lang,
                     "status":     "pending",
@@ -340,6 +349,9 @@ def synth_and_verify(
         cmd += ["--infer-intent"]
         if module_ctx:
             cmd += ["--module-ctx", module_ctx]
+        # pass --voted through if set in args (checked via env as a fallback)
+        if os.environ.get("UTP_MODELS") and os.environ.get("UTP_VOTED", "") == "1":
+            cmd += ["--voted"]
     else:
         cmd += ["--req", f"{func_name} produces the correct output for all valid inputs"]
     if no_lean:
@@ -866,6 +878,10 @@ def main() -> None:
     ap.add_argument("--phase", choices=["scan", "verify", "report", "all"],
                     default="all")
     ap.add_argument("--key-file", default=None)
+    ap.add_argument("--verbose", action="store_true",
+                    help="Show per-obligation output")
+    ap.add_argument("--voted", action="store_true",
+                    help="Use multi-model voting for spec synthesis (set UTP_MODELS=model1,model2,...)")
     args = ap.parse_args()
 
     project = Path(args.project).resolve()
@@ -904,7 +920,13 @@ def main() -> None:
             for e in entries:
                 prev = existing_map.get(e["id"])
                 if prev and prev.get("status") in ("passed", "failed"):
-                    merged.append(prev)
+                    # re-verify if the source file has changed since last scan
+                    current_hash = e.get("file_hash") or _file_sha256(Path(e["file_abs"]))
+                    if prev.get("file_hash") == current_hash:
+                        merged.append(prev)
+                    else:
+                        print(f"  ↺  {e['func']} — source changed, re-verifying")
+                        merged.append(e)
                 else:
                     merged.append(e)
             entries = merged
@@ -941,6 +963,8 @@ def main() -> None:
             _sspec = _ilu.spec_from_file_location("synth", ROOT_UTP / "synth.py")
             _smod  = _ilu.module_from_spec(_sspec)
             _sspec.loader.exec_module(_smod)
+            if getattr(args, "voted", False) and os.environ.get("UTP_MODELS"):
+                print(f"    Multi-model voting enabled (UTP_MODELS={os.environ['UTP_MODELS']})")
             manifest   = build_manifest(project, entries)
             proj_data  = _smod.infer_project(manifest, api_key)
             apply_project_understanding(entries, proj_data)
@@ -954,7 +978,11 @@ def main() -> None:
 
         to_verify = [e for e in entries
                      if args.force or e.get("status") not in ("passed", "failed")]
-        print(f"\n🔍  Pass 2 — verifying {len(to_verify)} function(s) ...")
+        voted_note = ""
+        if getattr(args, "voted", False) and os.environ.get("UTP_MODELS"):
+            os.environ["UTP_VOTED"] = "1"
+            voted_note = f" [voted: {os.environ['UTP_MODELS']}]"
+        print(f"\n🔍  Pass 2 — verifying {len(to_verify)} function(s) ...{voted_note}")
         if not to_verify:
             print("    Nothing to verify — use --force to re-run")
 
@@ -965,6 +993,8 @@ def main() -> None:
             update = synth_and_verify(entry, out_dir, api_key,
                                       args.no_lean, args.verbose,
                                       module_ctx=ctx)
+            # store file hash so --resume can detect changes next run
+            update["file_hash"] = entry.get("file_hash") or _file_sha256(Path(entry["file_abs"]))
             entry.update(update)
             icon = {"passed": "✓", "failed": "✗"}.get(entry.get("status", ""), "⚠")
             print(f"       {icon} {entry.get('status','?')} "

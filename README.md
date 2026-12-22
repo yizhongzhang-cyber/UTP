@@ -13,9 +13,15 @@
 
 # UTP Verify
 
-**Version 0.5.1**
+**Version 0.5.2**
 
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Point it at a vibe-coded project; it walks the source tree, understands what the project does, proves each function correct or hands you a Z3 counterexample, and writes a persistent ledger and a self-contained HTML report.
+
+### What's new in 0.5.2
+
+- **Incremental scan**: file-hash change detection — `--resume` now re-verifies functions in modified files automatically; unchanged files are still skipped
+- **Multi-model voting**: `--voted` flag in `run.py` and `tools/project_scan.py` calls `synthesize_spec_voted` for higher-accuracy specs (set `UTP_MODELS=gpt-4o,deepseek-chat`)
+- **docs**: homepage hero and closed-loop diagram redesign
 
 ### What's new in 0.5.1
 
