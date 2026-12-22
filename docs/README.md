@@ -10,10 +10,11 @@ UTP Verify 是面向 AI 生成代码的形式化验证工具。指向一个 vibe
 
 ## 0.5.1 更新
 
-- **工程级扫描**：`python tools/project_scan.py --project ./my-app` 一条命令覆盖 13 类语言扩展名下的所有函数，无需逐函数手动指定。
-- **两级 AI 理解**：Pass 1 读取目录树 + 函数签名 + README（不传函数体）发出一次 LLM 调用，返回工程摘要、模块表、每个函数的模块归属和优先级标注；Pass 2 带着模块上下文逐函数推断意图，意图准确率大幅提升。
-- **持久化台账（`ledger.json`）**：每验证完一个函数即落盘，断点可用 `--resume` 续扫；`--phase report` 从台账重新生成报告，无需重跑验证。
-- **报告「工程理解」节**：HTML 报告最前面展示 AI 推断的工程摘要、模块表、关键路径函数列表，以及孤儿函数警告（AI 无法归模块的函数——可能是死代码或幻觉产物），每条均标注「AI 推断，请人工确认」。
+- **MCP Agent JSON 输出**：所有 MCP 验证工具支持 `"format": "json"`，返回 `obligations[]`、`counterexample[]`、`next_steps[]`，调用方 AI 可直接据此改代码并重新验证。
+- **工程级扫描**（0.5.0）：`python tools/project_scan.py --project ./my-app` 一条命令覆盖 13 类语言扩展名下的所有函数，无需逐函数手动指定。
+- **两级 AI 理解**（0.5.0）：Pass 1 读取目录树 + 函数签名 + README（不传函数体）发出一次 LLM 调用，返回工程摘要、模块表、每个函数的模块归属和优先级标注；Pass 2 带着模块上下文逐函数推断意图，意图准确率大幅提升。
+- **持久化台账（`ledger.json`）**（0.5.0）：每验证完一个函数即落盘，断点可用 `--resume` 续扫；`--phase report` 从台账重新生成报告，无需重跑验证。
+- **报告「工程理解」节**（0.5.0）：HTML 报告最前面展示 AI 推断的工程摘要、模块表、关键路径函数列表，以及孤儿函数警告（AI 无法归模块的函数——可能是死代码或幻觉产物），每条均标注「AI 推断，请人工确认」。
 - **HTML 验证报告**（0.4.2）：`utp-verify gate --html-out report.html` 生成面向程序员的自包含报告。
 - **MCP Markdown 输出**（0.4.2）：所有 7 个 MCP 工具支持 `"format": "markdown"`。
 - **意图链路贯通**（0.4.2）：`run.py --infer-intent` 把意图写入规格 JSON。
@@ -31,7 +32,7 @@ UTP Verify 是面向 AI 生成代码的形式化验证工具。指向一个 vibe
 - 项目网站：https://yizhongzhang-cyber.github.io/UTP/
 - 仓库首页说明：[README.md](../README.md)
 - 源码仓库：https://github.com/yizhongzhang-cyber/UTP
-- 下载 v0.5.0：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.1/utp-verify-v0.5.1-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.1/utp-verify-v0.5.1-linux-x64.tar.gz)
+- 下载 v0.5.1：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.1/utp-verify-v0.5.1-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.5.1/utp-verify-v0.5.1-linux-x64.tar.gz)
 - 参与贡献：[CONTRIBUTING.md](../CONTRIBUTING.md)
 
 ---

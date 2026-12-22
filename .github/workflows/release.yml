@@ -49,6 +49,7 @@ jobs:
           New-Item -ItemType Directory -Force "$dir/tools" | Out-Null
           Copy-Item "tools\py_translate.py"         "$dir/tools/"
           Copy-Item "tools\spec_diff.py"            "$dir/tools/"
+          Copy-Item "tools\project_scan.py"         "$dir/tools/"
           Compress-Archive -Path "$dir" -DestinationPath "dist/utp-verify-$tag-windows-x64.zip" -Force
 
       - name: Package Linux release
@@ -75,6 +76,7 @@ jobs:
           New-Item -ItemType Directory -Force "$dir/tools" | Out-Null
           Copy-Item "tools/py_translate.py"         "$dir/tools/"
           Copy-Item "tools/spec_diff.py"            "$dir/tools/"
+          Copy-Item "tools/project_scan.py"         "$dir/tools/"
           tar -czf "dist/utp-verify-$tag-linux-x64.tar.gz" -C dist "utp-verify-$tag-linux-x64"
 
       - name: Upload Windows artifact
@@ -141,21 +143,21 @@ jobs:
             You vibe-code in seconds — UTP Verify proves whether the result
             actually does what you said, or hands you a concrete counterexample.
 
-            ### What's new in v0.4.2
+            ### What's new in v0.5.1
 
-            - **HTML gate report** — `utp-verify gate --html-out report.html` writes a
-              self-contained report for programmers: inferred intent, modelling
-              summary, plain-language obligations, Z3 counterexamples, and a
-              PASS/FAIL verdict.
-            - **MCP markdown output** — verification tools accept `"format": "markdown"`
-              and return a GitHub-flavoured table for Cursor and VS Code.
-            - **Intent chain end-to-end** — `run.py --infer-intent` persists
-              `_inferred_intent` and `_requirement` into the synthesised spec JSON.
-            - **CSP trace-failure model** (v0.4.1) — 7 obligations per reactive
-              process, including deadlock freedom and divergence consistency.
-            - **Deterministic Python → impl Design** (v0.4.0) — `tools/py_translate.py`
-              turns straight-line and if/else Python bodies into implementation
-              Designs with no LLM call.
+            - **MCP agent JSON output** — verification tools accept `"format": "json"`
+              and return `obligations[]`, `counterexample[]`, and `next_steps[]`
+              so the calling AI can fix the code and re-verify.
+
+            ### What's new in v0.5.0
+
+            - **Whole-project scan** — `python tools/project_scan.py --project ./my-app`
+              discovers functions across the source tree, verifies them, and writes
+              a ledger plus HTML report.
+            - **Two-level AI understanding** — one project-level LLM pass, then
+              per-function intent inference with module context.
+            - **Persistent ledger** — `ledger.json` is updated after each function;
+              `--resume` continues an interrupted scan.
 
             ### Quick install
 
