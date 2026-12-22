@@ -309,6 +309,131 @@ footer{
 .footer-links a{color:var(--fg2);text-decoration:none;transition:color .15s}
 .footer-links a:hover{color:var(--accent)}
 
+/* ── CLOSED-LOOP DIAGRAM (circular, v3) ── */
+.loop-section-wrap{background:linear-gradient(160deg,#0d1120 0%,#0a0e1a 60%,#0d1120 100%);border-radius:16px;padding:2.5rem 2rem 2.5rem;margin-top:1.5rem;overflow:hidden;position:relative}
+.loop-section-wrap::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 60% 55% at 50% 50%,color-mix(in srgb,var(--accent) 8%,transparent) 0%,transparent 70%);pointer-events:none}
+/* ring container: tall enough so bottom node never overlaps arc labels */
+.loop-ring{position:relative;max-width:900px;margin:0 auto;height:820px}
+.loop-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+/* ── step badge (orange circle + white number) ── */
+.rn-badge{
+  position:absolute;top:-14px;left:-14px;
+  width:28px;height:28px;border-radius:50%;
+  background:#f7a94f;border:2px solid #0a0e1a;
+  display:flex;align-items:center;justify-content:center;
+  font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:.8rem;
+  color:#fff;line-height:1;z-index:3;
+  box-shadow:0 0 10px rgba(247,169,79,.45);
+}
+/*
+  Nodes repositioned to align with circle's cardinal points:
+  ① top   → vertically centered on top    point (450,170): top=14px OK
+  ② right → vertically centered on right  point (670,390): top = 390/820 = 47.6%
+  ③ bottom→ vertically centered on bottom point (450,610): bottom=14px OK
+  ④ left  → vertically centered on left   point (230,390): top = 390/820 = 47.6%
+*/
+.rn{position:absolute;border-radius:14px;padding:1.1rem 1.1rem 1rem;z-index:2;backdrop-filter:blur(8px)}
+.rn--ai{
+  width:220px;left:50%;top:14px;transform:translateX(-50%);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 18%,#0d1120),color-mix(in srgb,var(--accent) 8%,#0d1120));
+  border:1px solid color-mix(in srgb,var(--accent) 50%,transparent);
+  box-shadow:0 0 28px color-mix(in srgb,var(--accent) 20%,transparent),inset 0 1px 0 color-mix(in srgb,var(--accent) 30%,transparent);
+}
+.rn--files{
+  width:200px;right:14px;top:47.6%;transform:translateY(-50%);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--accent2) 15%,#0d1120),color-mix(in srgb,var(--accent2) 6%,#0d1120));
+  border:1px solid color-mix(in srgb,var(--accent2) 45%,transparent);
+  box-shadow:0 0 24px color-mix(in srgb,var(--accent2) 15%,transparent);
+}
+.rn--report{
+  width:200px;left:14px;top:47.6%;transform:translateY(-50%);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--warn) 15%,#0d1120),color-mix(in srgb,var(--warn) 6%,#0d1120));
+  border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);
+  box-shadow:0 0 24px color-mix(in srgb,var(--warn) 12%,transparent);
+}
+.rn--verify{
+  left:50%;bottom:14px;transform:translateX(-50%);width:430px;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 22%,#070c18),color-mix(in srgb,var(--accent2) 10%,#070c18));
+  border:1px solid color-mix(in srgb,var(--accent) 55%,transparent);
+  box-shadow:0 0 40px color-mix(in srgb,var(--accent) 22%,transparent),inset 0 1px 0 color-mix(in srgb,var(--accent) 35%,transparent);
+}
+.rn-label{font-family:'JetBrains Mono',monospace;font-size:.64rem;letter-spacing:.1em;margin-bottom:.45rem;opacity:.8}
+.rn--ai .rn-label{color:var(--accent)}
+.rn--files .rn-label{color:var(--accent2)}
+.rn--report .rn-label{color:var(--warn)}
+.rn--verify .rn-label{color:var(--accent2)}
+.rn-name{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:.97rem;margin-bottom:.35rem;color:#e8edf8}
+.rn-desc{font-size:.77rem;color:#8899bb;line-height:1.6}
+/* UTP verify steps grid */
+.rn-steps{display:grid;grid-template-columns:1fr 1fr;gap:.45rem;margin-top:.7rem}
+.rn-step{font-size:.73rem;color:#c8d4ee;background:color-mix(in srgb,#fff 4%,transparent);border:1px solid color-mix(in srgb,var(--accent) 20%,transparent);border-radius:7px;padding:.42rem .6rem;line-height:1.5}
+.rn-step b{font-family:'JetBrains Mono',monospace;color:var(--accent2);font-weight:600;font-size:.64rem;letter-spacing:.05em;display:block;margin-bottom:.18rem}
+/* hub — perfectly centered: SVG circle cy=390 / ring height 820 = 47.56% */
+.loop-hub{position:absolute;left:50%;top:47.56%;transform:translate(-50%,-50%);width:190px;height:190px;border-radius:50%;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+/* both rings spin clockwise */
+.loop-hub-ring{position:absolute;inset:0;border-radius:50%;border:2px solid color-mix(in srgb,var(--accent2) 65%,transparent);animation:lh-spin 10s linear infinite}
+.loop-hub-ring2{position:absolute;inset:12px;border-radius:50%;border:1.5px dashed color-mix(in srgb,var(--accent) 45%,transparent);animation:lh-spin 16s linear infinite}
+.loop-hub-bg{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--accent) 18%,#0a0e1a) 0%,#0a0e1a 72%)}
+.loop-hub-inner{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:.18rem}
+.loop-hub-icon{font-size:1.6rem;line-height:1;color:var(--accent2)}
+.loop-hub-label{font-size:.62rem;color:#6677aa;line-height:1.4;font-family:'JetBrains Mono',monospace;letter-spacing:.04em}
+@keyframes lh-spin{to{transform:rotate(360deg)}}
+/* arc labels — positioned at the geometric midpoint of each arc segment
+   Circle: cx=450,cy=390,r=220, viewBox=900×820
+   Midpoints computed on-arc, in the clear gap between each pair of nodes:
+     ① → ② (~48° from top): (615px,245px) → 68%,30%
+     ② → ③ (~125° from top): (630px,516px) → 70%,63%
+     ③ → ④ (~235° from top): (270px,516px) → 30%,63%
+     ④ → ① (~315° from top): (285px,245px) → 32%,30%
+*/
+/*
+  Arc midpoints at exact 45° of each quadrant (on-circle):
+  TR (45°):  x=450+220×sin45=606  y=390-220×cos45=234  → 67.3%, 28.5%
+  BR (135°): x=450+220×sin135=606 y=390+220×cos45=546  → 67.3%, 66.6%
+  BL (225°): x=450-220×sin45=294  y=390+220×cos45=546  → 32.7%, 66.6%
+  TL (315°): x=450-220×sin45=294  y=390-220×cos45=234  → 32.7%, 28.5%
+*/
+.arc-label{position:absolute;transform:translate(-50%,-50%);font-size:.68rem;color:#9baac8;background:rgba(10,14,26,.92);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);border-radius:999px;padding:.22rem .8rem;white-space:nowrap;z-index:5;backdrop-filter:blur(6px)}
+.arc--tr{left:67%;top:28%}
+.arc--br{left:67%;top:62%}
+.arc--bl{left:33%;top:62%}
+.arc--tl{left:33%;top:28%}
+/* light mode */
+:root[data-theme="light"] .loop-section-wrap{background:linear-gradient(160deg,#f0f4ff 0%,#e8eeff 60%,#f0f4ff 100%)}
+:root[data-theme="light"] .rn-badge{border-color:#fff}
+:root[data-theme="light"] .rn--ai{background:linear-gradient(135deg,#ddeaff,#eef4ff);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+:root[data-theme="light"] .rn--files{background:linear-gradient(135deg,#d6f8f0,#edfaf5);border-color:color-mix(in srgb,var(--accent2) 35%,transparent)}
+:root[data-theme="light"] .rn--report{background:linear-gradient(135deg,#fff3dd,#fff8ee);border-color:color-mix(in srgb,var(--warn) 35%,transparent)}
+:root[data-theme="light"] .rn--verify{background:linear-gradient(135deg,#ddeaff,#d6f8f0);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+:root[data-theme="light"] .rn-name,:root[data-theme="light"] .rn-desc{color:var(--fg)}
+:root[data-theme="light"] .rn-desc{color:var(--fg2)}
+:root[data-theme="light"] .rn-step{background:#f4f8ff;color:var(--fg);border-color:color-mix(in srgb,var(--accent) 20%,transparent)}
+:root[data-theme="light"] .rn-step b{color:var(--accent)}
+:root[data-theme="light"] .loop-hub-bg{background:radial-gradient(circle,#ddeaff 0%,#f0f4ff 70%)}
+:root[data-theme="light"] .arc-label{color:var(--fg2);background:rgba(240,244,255,.92)}
+@media(prefers-color-scheme:light){
+  :root:not([data-theme="dark"]) .loop-section-wrap{background:linear-gradient(160deg,#f0f4ff 0%,#e8eeff 60%,#f0f4ff 100%)}
+  :root:not([data-theme="dark"]) .rn-badge{border-color:#fff}
+  :root:not([data-theme="dark"]) .rn--ai{background:linear-gradient(135deg,#ddeaff,#eef4ff);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+  :root:not([data-theme="dark"]) .rn--files{background:linear-gradient(135deg,#d6f8f0,#edfaf5);border-color:color-mix(in srgb,var(--accent2) 35%,transparent)}
+  :root:not([data-theme="dark"]) .rn--report{background:linear-gradient(135deg,#fff3dd,#fff8ee);border-color:color-mix(in srgb,var(--warn) 35%,transparent)}
+  :root:not([data-theme="dark"]) .rn--verify{background:linear-gradient(135deg,#ddeaff,#d6f8f0);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+  :root:not([data-theme="dark"]) .rn-name{color:var(--fg)}
+  :root:not([data-theme="dark"]) .rn-desc{color:var(--fg2)}
+  :root:not([data-theme="dark"]) .rn-step{background:#f4f8ff;color:var(--fg);border-color:color-mix(in srgb,var(--accent) 20%,transparent)}
+  :root:not([data-theme="dark"]) .rn-step b{color:var(--accent)}
+  :root:not([data-theme="dark"]) .loop-hub-bg{background:radial-gradient(circle,#ddeaff 0%,#f0f4ff 70%)}
+  :root:not([data-theme="dark"]) .arc-label{color:var(--fg2);background:rgba(240,244,255,.92)}
+}
+@media(max-width:760px){
+  .loop-section-wrap{padding:1.2rem 1rem;border-radius:10px}
+  .loop-ring{height:auto;display:flex;flex-direction:column;gap:.8rem;padding-top:.5rem}
+  .loop-svg,.loop-hub,.arc-label{display:none}
+  .rn{position:static;width:auto!important;transform:none!important}
+  .rn--verify{width:auto!important}
+  .rn-steps{grid-template-columns:1fr}
+}
+
 /* ── LANG SWITCH ── */
 [data-zh]{display:none}
 [data-en]{display:initial}
@@ -329,9 +454,10 @@ body.lang-zh .flex-zh{display:flex}
   <div class="nav-inner">
     <a class="nav-logo" href="#"><img src="assets/logo-rounded.png" alt="">UTP Verify <span style="font-weight:500;color:var(--fg2);font-size:.8rem">0.5.1</span></a>
     <div class="nav-links">
-      <a href="#install"><span data-en>Install</span><span data-zh>安装</span></a>
       <a href="#features"><span data-en>Features</span><span data-zh>功能</span></a>
+      <a href="#how-it-works"><span data-en>How it works</span><span data-zh>工作原理</span></a>
       <a href="#quickstart"><span data-en>Quick Start</span><span data-zh>快速上手</span></a>
+      <a href="#install"><span data-en>Install</span><span data-zh>安装</span></a>
       <a href="#verify-types"><span data-en>Commands</span><span data-zh>命令</span></a>
       <a href="#benchmark"><span data-en>Benchmark</span><span data-zh>测试</span></a>
       <a href="#integrations"><span data-en>Integrations</span><span data-zh>集成配置</span></a>
@@ -348,16 +474,16 @@ body.lang-zh .flex-zh{display:flex}
 <div class="hero">
   <div>
     <div class="hero-eyebrow">
-      <span data-en>Formal Verification · UTP · Z3 + Lean 4</span>
-      <span data-zh>形式化验证 · UTP · Z3 + Lean 4</span>
+      <span data-en>For Vibe Coding teams · Z3 + Lean 4</span>
+      <span data-zh>专为 Vibe Coding 团队 · Z3 + Lean 4</span>
     </div>
     <h1 class="hero-title">
-      <span data-en><em>Prove</em> your AI‑generated code correct</span>
-      <span data-zh><em>机器核查</em> AI 生成代码的正确性</span>
+      <span data-en>UTP Verify — the complete toolkit to <em>trust</em> your AI-generated code</span>
+      <span data-zh>UTP Verify：让 AI 生成代码<em>值得信任</em>的全套工具</span>
     </h1>
     <p class="hero-sub">
-      <span data-en>UTP Verify is a formal verification tool for AI-generated code. You vibe-code in seconds — but how do you know it actually does what you said? Version 0.5.1 scans your whole project: it walks the source tree, understands what the project does in a single LLM call, proves each function correct or hands you a Z3 counterexample, and writes a persistent ledger and a self-contained HTML report. <strong>Tests sample — this tool proves.</strong></span>
-      <span data-zh>UTP Verify 是一个面向 AI 生成代码的自动化形式化验证工具。你用 Vibe-Coding 几秒钟生成了代码——但你怎么知道它真的做了你说的事？0.5.1 新增工程级扫描：一条命令遍历整个源码树，AI 先理解整个工程是什么、翻译成自然语言，再逐函数推断意图、合成规约、Z3 验证，输出持久化台账和 HTML 报告。<strong>测试是抽样——这个工具是证明。</strong></span>
+      <span data-en>Vibe coding lets AI generate a whole project from a single sentence — and the more code it writes, the further it drifts from what you meant. That drift has no correction tool: you assume the AI will catch it, but it won't. UTP Verify is the missing piece. It scans your whole project, checks every function against your original intent, confirms mathematically that the code matches your design (UTP theory) — and hands the AI a precise report of exactly where it went wrong, so the loop closes itself.</span>
+      <span data-zh>Vibe Coding 可以根据一句话生成整个工程代码，但你会发现 AI 实现的和你想的有偏差，而且写得越多偏差越大。这个偏差一直没有修正工具，你以为 AI 自己会发现，其实少了一环。UTP Verify 补上这一环：扫描整个工程，逐函数核查代码是否符合你的原始意图，从数学上确认代码和你的构想一致（UTP 理论），把精确的偏差报告交回给 AI 修正，让闭环真正转起来。</span>
     </p>
     <div class="hero-actions flex-en">
       <a class="btn-primary" href="#quickstart">Get started</a>
@@ -393,6 +519,171 @@ python synth.py repair <span class="str">--file</span> bad.py \
 </div>
 </div>
 
+<!-- CLOSED-LOOP DIAGRAM -->
+<div id="how-it-works" style="border-bottom:1px solid var(--rule);background:var(--bg2)">
+<div style="max-width:1100px;margin:0 auto;padding:3rem 1rem 2.5rem">
+  <div class="section-eyebrow"><span data-en>How it works</span><span data-zh>工作原理</span></div>
+  <h2 class="section-title"><span data-en>A closed loop for AI-generated code</span><span data-zh>AI 生成代码的完整闭环</span></h2>
+  <p class="section-sub"><span data-en>UTP Verify fits right into your vibe-coding workflow. The report feeds directly back into Cursor or Claude, so the AI can fix what it got wrong — and the loop runs again.</span><span data-zh>UTP Verify 完整融入 Vibe Coding 工作流。报告直接返回 Cursor 或 Claude，让 AI 自己修正问题，闭环再次运行。</span></p>
+
+  <div class="loop-section-wrap">
+  <div class="loop-ring">
+
+    <!-- SVG ring & arrows — viewBox matches loop-ring height 820px -->
+    <svg class="loop-svg" viewBox="0 0 900 820" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      <defs>
+        <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="4" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <linearGradient id="g-tr" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#4f8ef7"/>
+          <stop offset="100%" stop-color="#38d9a9"/>
+        </linearGradient>
+        <linearGradient id="g-br" x1="0%" y1="0%" x2="80%" y2="100%">
+          <stop offset="0%" stop-color="#38d9a9"/>
+          <stop offset="100%" stop-color="#38d9a9"/>
+        </linearGradient>
+        <linearGradient id="g-bl" x1="100%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#38d9a9"/>
+          <stop offset="100%" stop-color="#f7a94f"/>
+        </linearGradient>
+        <linearGradient id="g-tl" x1="100%" y1="100%" x2="0%" y2="0%">
+          <stop offset="0%" stop-color="#f7a94f"/>
+          <stop offset="100%" stop-color="#4f8ef7"/>
+        </linearGradient>
+      </defs>
+
+      <!--
+        Ring container: 900×820 viewBox
+        Circle center: cx=450 cy=390 r=220
+
+        Layout (% of 820px height):
+          ① top node   top=14px,  card height≈150px → bottom edge ≈164px
+          ② right node top=35%=287px, card height≈145px → center ≈360px, bottom≈432px
+          ③ verify     bottom=14px, card height≈230px → top edge ≈576px
+          ④ left node  top=35%=287px, card height≈190px → center ≈382px, bottom≈477px
+
+        Arc endpoints on the circle connecting node edges:
+          ① → ②: start=(560,164)  end=(670,345)
+          ② → ③: start=(670,432)  end=(560,576)
+          ③ → ④: start=(340,576)  end=(230,432)
+          ④ → ①: start=(230,320)  end=(340,164)
+      -->
+
+      <!-- orbit ring (cx=450 cy=390 r=220) -->
+      <circle cx="450" cy="390" r="220" fill="none" stroke="#4f8ef7" stroke-width="1" stroke-dasharray="5 9" opacity="0.18"/>
+      <circle cx="450" cy="390" r="220" fill="none" stroke="#4f8ef7" stroke-width="1.5" stroke-dasharray="3 12" opacity="0.38"/>
+
+      <!--
+        Four equal quadrant arcs, each exactly 90°, endpoints ON the circle.
+        Circle: cx=450, cy=390, r=220
+          top    (450, 170)
+          right  (670, 390)
+          bottom (450, 610)
+          left   (230, 390)
+
+        Each arc covers one quadrant (90°), arrowhead placed at endpoint.
+        Gaps between arc endpoints and node edges are intentional spacing.
+
+        ① → ②  top → right   : (450,170) → (670,390)
+        ② → ③  right → bottom: (670,390) → (450,610)
+        ③ → ④  bottom → left : (450,610) → (230,390)
+        ④ → ①  left → top   : (230,390) → (450,170)
+      -->
+
+      <!-- ① → ②  top→right (blue→teal): arc ends at (670,390), tangent points downward -->
+      <path fill="none" stroke="url(#g-tr)" stroke-width="3" filter="url(#glow)"
+        d="M 450,170 A 220,220 0 0,1 670,390"/>
+      <!-- arrowhead: at (670,390) tangent is downward (0,+1) -->
+      <polygon fill="#38d9a9" filter="url(#glow)"
+        points="670,396  660,378  680,378"/>
+
+      <!-- ② → ③  right→bottom (teal): arc ends at (450,610), tangent points leftward -->
+      <path fill="none" stroke="url(#g-br)" stroke-width="3" filter="url(#glow)"
+        d="M 670,390 A 220,220 0 0,1 450,610"/>
+      <!-- arrowhead: at (450,610) tangent is leftward (-1,0) -->
+      <polygon fill="#38d9a9" filter="url(#glow)"
+        points="444,610  462,600  462,620"/>
+
+      <!-- ③ → ④  bottom→left (teal→orange): arc ends at (230,390), tangent points upward -->
+      <path fill="none" stroke="url(#g-bl)" stroke-width="3" filter="url(#glow)"
+        d="M 450,610 A 220,220 0 0,1 230,390"/>
+      <!-- arrowhead: at (230,390) tangent is upward (0,-1) -->
+      <polygon fill="#f7a94f" filter="url(#glow)"
+        points="230,384  220,402  240,402"/>
+
+      <!-- ④ → ①  left→top (orange→blue): arc ends at (450,170), tangent points rightward -->
+      <path fill="none" stroke="url(#g-tl)" stroke-width="3" filter="url(#glow)"
+        d="M 230,390 A 220,220 0 0,1 450,170"/>
+      <!-- arrowhead: at (450,170) tangent is rightward (+1,0) -->
+      <polygon fill="#4f8ef7" filter="url(#glow)"
+        points="456,170  438,160  438,180"/>
+
+      <!-- center glow -->
+      <circle cx="450" cy="390" r="78" fill="#4f8ef7" opacity="0.04"/>
+      <circle cx="450" cy="390" r="100" fill="none" stroke="#38d9a9" stroke-width="1" opacity="0.08"/>
+    </svg>
+
+    <!-- arc labels — positioned on the midpoints of each arc quadrant -->
+    <div class="arc-label arc--tr"><span data-en>generate code →</span><span data-zh>生成代码文件 →</span></div>
+    <div class="arc-label arc--br"><span data-en>scan &amp; verify →</span><span data-zh>扫描 · 核查 →</span></div>
+    <div class="arc-label arc--bl"><span data-en>→ report out</span><span data-zh>→ 偏差报告</span></div>
+    <div class="arc-label arc--tl"><span data-en>→ fix &amp; loop</span><span data-zh>→ 修正重新生成</span></div>
+
+    <!-- center hub -->
+    <div class="loop-hub">
+      <div class="loop-hub-bg"></div>
+      <div class="loop-hub-ring"></div>
+      <div class="loop-hub-ring2"></div>
+      <div class="loop-hub-inner">
+        <div class="loop-hub-icon">↻</div>
+        <div class="loop-hub-label"><span data-en>closed<br>loop</span><span data-zh>闭环<br>迭代</span></div>
+      </div>
+    </div>
+
+    <!-- NODE 1 — top center -->
+    <div class="rn rn--ai">
+      <div class="rn-badge">1</div>
+      <div class="rn-label"><span data-en>YOU / AI LLM</span><span data-zh>你 / AI 大模型</span></div>
+      <div class="rn-name">🧑‍💻 <span data-en>Vibe Coding</span><span data-zh>Vibe Coding</span></div>
+      <div class="rn-desc"><span data-en>Describe a feature in plain language. Cursor, Claude, or another LLM generates the code — files, modules, an entire project.</span><span data-zh>用自然语言描述需求，Cursor / Claude 等大模型即刻生成代码文件、模块乃至整个工程。</span></div>
+    </div>
+
+    <!-- NODE 2 — right -->
+    <div class="rn rn--files">
+      <div class="rn-badge">2</div>
+      <div class="rn-label"><span data-en>OUTPUT</span><span data-zh>输出产物</span></div>
+      <div class="rn-name">📁 <span data-en>Generated code files</span><span data-zh>生成的代码文件</span></div>
+      <div class="rn-desc"><span data-en>Source files land in your repo — but nobody has checked if they match what you meant.</span><span data-zh>源文件落地到仓库，但此时没有任何工具核查它们是否符合你的原始意图。</span></div>
+    </div>
+
+    <!-- NODE 3 — bottom (wider, UTP Verify) -->
+    <div class="rn rn--verify">
+      <div class="rn-badge">3</div>
+      <div class="rn-label"><span data-en>VERIFICATION ENGINE</span><span data-zh>验证引擎</span></div>
+      <div class="rn-name">⚙️ UTP Verify</div>
+      <div class="rn-steps">
+        <div class="rn-step"><b>SCAN</b><span data-en>Walks the entire project tree; builds function inventory.</span><span data-zh>遍历工程目录，建立函数清单。</span></div>
+        <div class="rn-step"><b>UNDERSTAND</b><span data-en>LLM infers each function's intent from its signature.</span><span data-zh>LLM 仅凭签名推断每个函数的原始意图。</span></div>
+        <div class="rn-step"><b>VERIFY</b><span data-en>Z3 formal model — checks every possible input, not just samples.</span><span data-zh>翻译为 Z3 形式化模型，核查所有可能输入。</span></div>
+        <div class="rn-step"><b>REPORT</b><span data-en>HTML report + ledger with pass/fail verdicts &amp; counterexamples.</span><span data-zh>HTML 报告与台账，含裁决与具体反例。</span></div>
+      </div>
+    </div>
+
+    <!-- NODE 4 — left -->
+    <div class="rn rn--report">
+      <div class="rn-badge">4</div>
+      <div class="rn-label"><span data-en>FEEDBACK</span><span data-zh>反馈修正</span></div>
+      <div class="rn-name">📄 <span data-en>Report → AI fixes code</span><span data-zh>报告 → AI 修正代码</span></div>
+      <div class="rn-desc"><span data-en>Report (HTML or MCP JSON) goes back to the LLM with the exact mismatch and counterexample. AI fixes — loop restarts.</span><span data-zh>报告携带精确偏差描述和反例，交回大模型修正代码，闭环再次运行。</span></div>
+    </div>
+
+  </div>
+  </div><!-- .loop-section-wrap -->
+</div>
+</div>
+
 <!-- STATS -->
 <div class="stats-bar">
   <div class="stats-inner">
@@ -406,105 +697,6 @@ python synth.py repair <span class="str">--file</span> bad.py \
 
 
 
-
-<!-- INSTALL -->
-<section id="install" style="background:var(--bg2);max-width:100%;padding-block:4rem">
-<div style="max-width:1100px;margin:0 auto">
-  <div class="section-eyebrow">Install</div>
-  <h2 class="section-title"><span data-en>Get started in one command</span><span data-zh>一条命令完成安装</span></h2>
-  <p class="section-sub"><span data-en>Prerequisites: Git, Python 3.10+. Everything else (Rust, Z3) is downloaded automatically by the setup script.</span><span data-zh>前置条件：Git、Python 3.10+。其余依赖（Rust、Z3）由安装脚本自动下载。</span></p>
-
-  <div style="border:1px solid var(--rule);border-radius:8px;overflow:hidden;margin-bottom:2rem">
-    <div class="qs-tabs" id="installTabs">
-      <button class="qs-tab active" data-instab="windows">Windows</button>
-      <button class="qs-tab" data-instab="unix">Linux / macOS</button>
-    </div>
-
-    <div class="qs-pane active" id="instab-windows">
-      <div class="qs-block">
-        <pre><span class="cm2"># Step 1 — Clone</span>
-git clone https://github.com/yizhongzhang-cyber/UTP
-cd UTP
-
-<span class="cm2"># Step 2 — One-click setup (Rust + Z3 + build + smoke test)</span>
-.\setup.ps1
-
-<span class="cm2"># Step 3 — Configure your LLM</span>
-<span class="cm2"># Edit .utp-config.json (created automatically by setup.ps1)</span>
-{
-  <span class="str">"llm"</span>: {
-    <span class="str">"api_base"</span>: <span class="str">"https://api.openai.com/v1/chat/completions"</span>,
-    <span class="str">"api_key"</span>:  <span class="str">"sk-..."</span>,
-    <span class="str">"model"</span>:    <span class="str">"gpt-4o"</span>
-  }
-}
-
-<span class="cm2"># Step 4 — Verify your first function</span>
-python run.py --file examples\banking.py <span class="str">\</span>
-  --func transfer --req <span class="str">"balances stay non-negative"</span></pre>
-        <div class="qs-desc"><span data-en><code>setup.ps1</code> installs Rust (via rustup), downloads Z3 5.5.0, builds the Rust binary with <code>cargo build --release</code>, installs <code>requests</code>, creates <code>.utp-config.json</code> from the example template, and runs a smoke test.</span><span data-zh><code>setup.ps1</code> 安装 Rust（via rustup）、下载 Z3 5.5.0、执行 <code>cargo build --release</code>、安装 <code>requests</code>、从模板创建 <code>.utp-config.json</code>，并运行 smoke test。</span></div>
-      </div>
-    </div>
-
-    <div class="qs-pane" id="instab-unix">
-      <div class="qs-block">
-        <pre><span class="cm2"># Step 1 — Clone</span>
-git clone https://github.com/yizhongzhang-cyber/UTP
-cd UTP
-
-<span class="cm2"># Step 2 — One-click setup</span>
-bash setup.sh
-
-<span class="cm2"># Step 3 — Configure your LLM</span>
-<span class="cm2"># .utp-config.json is created automatically — edit it:</span>
-{
-  <span class="str">"llm"</span>: {
-    <span class="str">"api_base"</span>: <span class="str">"https://api.openai.com/v1/chat/completions"</span>,
-    <span class="str">"api_key"</span>:  <span class="str">"sk-..."</span>,
-    <span class="str">"model"</span>:    <span class="str">"gpt-4o"</span>
-  }
-}
-
-<span class="cm2"># Step 4 — Verify your first function</span>
-python run.py --file examples/banking.py \
-  --func transfer --req <span class="str">"balances stay non-negative"</span></pre>
-        <div class="qs-desc"><span data-en><code>setup.sh</code> supports Linux x86_64, macOS x64 and macOS arm64 (Apple Silicon). Z3 is downloaded for your platform automatically.</span><span data-zh><code>setup.sh</code> 支持 Linux x86_64、macOS x64 和 macOS arm64（Apple Silicon），Z3 按平台自动下载。</span></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- LLM compat table -->
-  <h3 style="font-family:'Inter',sans-serif;font-size:.87rem;font-weight:700;color:var(--accent);letter-spacing:.07em;text-transform:uppercase;margin-bottom:.8rem">
-    <span data-en>Compatible LLM providers</span><span data-zh>兼容的 LLM 服务商</span>
-  </h3>
-  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.7rem">
-    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
-      <div style="font-weight:600;margin-bottom:.2rem">OpenAI</div>
-      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">api.openai.com</div>
-    </div>
-    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
-      <div style="font-weight:600;margin-bottom:.2rem">Anthropic (Claude)</div>
-      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">via proxy / relay</div>
-    </div>
-    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
-      <div style="font-weight:600;margin-bottom:.2rem">DeepSeek</div>
-      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">api.deepseek.com</div>
-    </div>
-    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
-      <div style="font-weight:600;margin-bottom:.2rem">Qwen / 通义</div>
-      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">dashscope.aliyuncs.com</div>
-    </div>
-    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
-      <div style="font-weight:600;margin-bottom:.2rem">Ollama (local)</div>
-      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">localhost:11434</div>
-    </div>
-    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
-      <div style="font-weight:600;margin-bottom:.2rem"><span data-en>Any OpenAI-compatible</span><span data-zh>任意 OpenAI 兼容接口</span></div>
-      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">set api_base</div>
-    </div>
-  </div>
-</div>
-</section>
 
 <!-- LANGUAGES -->
 <section id="languages" style="padding-block:2.5rem 2rem;border-bottom:1px solid var(--rule)">
@@ -747,6 +939,104 @@ utp-verify probabilistic --spec examples/prob_test.json
 </div>
 </section>
 
+<!-- INSTALL -->
+<section id="install" style="background:var(--bg2);max-width:100%;padding-block:4rem">
+<div style="max-width:1100px;margin:0 auto">
+  <div class="section-eyebrow">Install</div>
+  <h2 class="section-title"><span data-en>Get started in one command</span><span data-zh>一条命令完成安装</span></h2>
+  <p class="section-sub"><span data-en>Prerequisites: Git, Python 3.10+. Everything else (Rust, Z3) is downloaded automatically by the setup script.</span><span data-zh>前置条件：Git、Python 3.10+。其余依赖（Rust、Z3）由安装脚本自动下载。</span></p>
+
+  <div style="border:1px solid var(--rule);border-radius:8px;overflow:hidden;margin-bottom:2rem">
+    <div class="qs-tabs" id="installTabs">
+      <button class="qs-tab active" data-instab="windows">Windows</button>
+      <button class="qs-tab" data-instab="unix">Linux / macOS</button>
+    </div>
+
+    <div class="qs-pane active" id="instab-windows">
+      <div class="qs-block">
+        <pre><span class="cm2"># Step 1 — Clone</span>
+git clone https://github.com/yizhongzhang-cyber/UTP
+cd UTP
+
+<span class="cm2"># Step 2 — One-click setup (Rust + Z3 + build + smoke test)</span>
+.\setup.ps1
+
+<span class="cm2"># Step 3 — Configure your LLM</span>
+<span class="cm2"># Edit .utp-config.json (created automatically by setup.ps1)</span>
+{
+  <span class="str">"llm"</span>: {
+    <span class="str">"api_base"</span>: <span class="str">"https://api.openai.com/v1/chat/completions"</span>,
+    <span class="str">"api_key"</span>:  <span class="str">"sk-..."</span>,
+    <span class="str">"model"</span>:    <span class="str">"gpt-4o"</span>
+  }
+}
+
+<span class="cm2"># Step 4 — Verify your first function</span>
+python run.py --file examples\banking.py <span class="str">\</span>
+  --func transfer --req <span class="str">"balances stay non-negative"</span></pre>
+        <div class="qs-desc"><span data-en><code>setup.ps1</code> installs Rust (via rustup), downloads Z3 5.5.0, builds the Rust binary with <code>cargo build --release</code>, installs <code>requests</code>, creates <code>.utp-config.json</code> from the example template, and runs a smoke test.</span><span data-zh><code>setup.ps1</code> 安装 Rust（via rustup）、下载 Z3 5.5.0、执行 <code>cargo build --release</code>、安装 <code>requests</code>、从模板创建 <code>.utp-config.json</code>，并运行 smoke test。</span></div>
+      </div>
+    </div>
+
+    <div class="qs-pane" id="instab-unix">
+      <div class="qs-block">
+        <pre><span class="cm2"># Step 1 — Clone</span>
+git clone https://github.com/yizhongzhang-cyber/UTP
+cd UTP
+
+<span class="cm2"># Step 2 — One-click setup</span>
+bash setup.sh
+
+<span class="cm2"># Step 3 — Configure your LLM</span>
+<span class="cm2"># .utp-config.json is created automatically — edit it:</span>
+{
+  <span class="str">"llm"</span>: {
+    <span class="str">"api_base"</span>: <span class="str">"https://api.openai.com/v1/chat/completions"</span>,
+    <span class="str">"api_key"</span>:  <span class="str">"sk-..."</span>,
+    <span class="str">"model"</span>:    <span class="str">"gpt-4o"</span>
+  }
+}
+
+<span class="cm2"># Step 4 — Verify your first function</span>
+python run.py --file examples/banking.py \
+  --func transfer --req <span class="str">"balances stay non-negative"</span></pre>
+        <div class="qs-desc"><span data-en><code>setup.sh</code> supports Linux x86_64, macOS x64 and macOS arm64 (Apple Silicon). Z3 is downloaded for your platform automatically.</span><span data-zh><code>setup.sh</code> 支持 Linux x86_64、macOS x64 和 macOS arm64（Apple Silicon），Z3 按平台自动下载。</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LLM compat table -->
+  <h3 style="font-family:'Inter',sans-serif;font-size:.87rem;font-weight:700;color:var(--accent);letter-spacing:.07em;text-transform:uppercase;margin-bottom:.8rem">
+    <span data-en>Compatible LLM providers</span><span data-zh>兼容的 LLM 服务商</span>
+  </h3>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.7rem">
+    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
+      <div style="font-weight:600;margin-bottom:.2rem">OpenAI</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">api.openai.com</div>
+    </div>
+    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
+      <div style="font-weight:600;margin-bottom:.2rem">Anthropic (Claude)</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">via proxy / relay</div>
+    </div>
+    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
+      <div style="font-weight:600;margin-bottom:.2rem">DeepSeek</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">api.deepseek.com</div>
+    </div>
+    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
+      <div style="font-weight:600;margin-bottom:.2rem">Qwen / 通义</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">dashscope.aliyuncs.com</div>
+    </div>
+    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
+      <div style="font-weight:600;margin-bottom:.2rem">Ollama (local)</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">localhost:11434</div>
+    </div>
+    <div style="background:var(--bg3);border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;font-size:.85rem">
+      <div style="font-weight:600;margin-bottom:.2rem"><span data-en>Any OpenAI-compatible</span><span data-zh>任意 OpenAI 兼容接口</span></div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg2)">set api_base</div>
+    </div>
+  </div>
+</div>
+</section>
 <!-- VERIFY TYPES -->
 <section id="verify-types">
   <div class="section-eyebrow">Commands</div>

@@ -1,6 +1,9 @@
 # Research folder — private; not part of the public release
 research/
 
+# Customer briefing materials — local only, never upload
+customer/
+
 # LLM + tool configuration (contains API key — never commit)
 .utp-config.json
 # Local MCP client config (machine-specific absolute paths — never commit)
