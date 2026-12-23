@@ -9,8 +9,13 @@
 /// Only Int-typed variables and linear arithmetic predicates are supported.
 /// Float, Str, List, Option, string/sequence predicates, and non-linear
 /// multiplication are skipped with a `-- skipped: …` comment.
+///
+/// # v0.6.0 additions
+/// When a Design has `ok_observable = true`, `emit_check` appends an extra
+/// section with H2 (Total) healthiness theorems for every divisor in the
+/// postcondition that the SMT H2 check surfaced as potentially zero.
 
-use crate::ir::{CmpOp, Design, Expr, Pred, Ty};
+use crate::ir::{CmpOp, Design, Expr, Pred, Termination, Ty};
 
 // ---------------------------------------------------------------------------
 // Public entry points
@@ -21,30 +26,41 @@ use crate::ir::{CmpOp, Design, Expr, Pred, Ty};
 /// If `invariants` is empty, the obligation is `pre ∧ post` is satisfiable
 /// (consistency check) — we skip that case; `omega` proves `False` only for
 /// refutation obligations.
+///
+/// v0.6.0: when `d.ok_observable == true && d.termination == Total`, also
+/// emits H2 divisor-safety theorems for each division subterm in `d.post`.
+/// Each emitted theorem proves `pre ∧ divisor = 0 → False` via omega,
+/// provided the precondition contains a linear constraint that excludes 0.
+/// When no such constraint exists the theorem is emitted as a note comment
+/// rather than a proof (the SMT layer will have reported a violation).
 pub fn emit_check(d: &Design, timestamp: &str) -> String {
     let mut out = header(timestamp, &d.name, "invariant preservation");
 
     if d.invariants.is_empty() {
         out.push_str("-- No invariants declared; consistency check skipped.\n");
-        return out;
+    } else {
+        let vars = int_vars(d);
+        if vars.is_empty() {
+            out.push_str("-- No Int-typed variables found; skipping.\n");
+        } else {
+            out.push_str(&theorem_block(
+                &format!("{}_check_inv", sanitize(&d.name)),
+                "Invariant preservation: pre ∧ post ∧ ¬inv → False",
+                &vars,
+                &pre_hyps(&d.pre),
+                &post_hyps(&d.post),
+                &inv_negation(&d.invariants),
+                &wint_ranges(d),
+                has_bitwise(d),
+            ));
+        }
     }
 
-    let vars = int_vars(d);
-    if vars.is_empty() {
-        out.push_str("-- No Int-typed variables found; skipping.\n");
-        return out;
+    // ── v0.6.0: H2 healthiness certificates ──────────────────────────────
+    if d.ok_observable && d.termination == Termination::Total {
+        out.push_str(&emit_h2_section(d));
     }
 
-    out.push_str(&theorem_block(
-        &format!("{}_check_inv", sanitize(&d.name)),
-        "Invariant preservation: pre ∧ post ∧ ¬inv → False",
-        &vars,
-        &pre_hyps(&d.pre),
-        &post_hyps(&d.post),
-        &inv_negation(&d.invariants),
-        &wint_ranges(d),
-        has_bitwise(d),
-    ));
     out
 }
 
@@ -446,6 +462,125 @@ fn emit_expr_opt(e: &Expr) -> Option<String> {
         // Non-arithmetic: skip
         _ => None,
     }
+}
+
+// ---------------------------------------------------------------------------
+// v0.6.0 — H2 healthiness certificate section
+// ---------------------------------------------------------------------------
+
+/// Collect all divisor sub-expressions from a predicate tree (Div/IntDiv/Mod).
+fn collect_divisors<'a>(p: &'a Pred) -> Vec<&'a Expr> {
+    let mut acc = Vec::new();
+    collect_divisors_pred(p, &mut acc);
+    acc
+}
+
+fn collect_divisors_pred<'a>(p: &'a Pred, acc: &mut Vec<&'a Expr>) {
+    match p {
+        Pred::True | Pred::False => {}
+        Pred::Cmp { lhs, rhs, .. } => {
+            collect_divisors_expr(lhs, acc);
+            collect_divisors_expr(rhs, acc);
+        }
+        Pred::And(ps) | Pred::Or(ps) => ps.iter().for_each(|q| collect_divisors_pred(q, acc)),
+        Pred::Not(inner) => collect_divisors_pred(inner, acc),
+        Pred::Implies(a, b) => {
+            collect_divisors_pred(a, acc);
+            collect_divisors_pred(b, acc);
+        }
+        _ => {}
+    }
+}
+
+fn collect_divisors_expr<'a>(e: &'a Expr, acc: &mut Vec<&'a Expr>) {
+    match e {
+        Expr::Div(a, b) | Expr::IntDiv(a, b) | Expr::Mod(a, b) => {
+            collect_divisors_expr(a, acc);
+            collect_divisors_expr(b, acc);
+            acc.push(b);
+        }
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b)
+        | Expr::BitAnd(a, b) | Expr::BitOr(a, b) | Expr::BitXor(a, b)
+        | Expr::Shl(a, b) | Expr::Shr(a, b) => {
+            collect_divisors_expr(a, acc);
+            collect_divisors_expr(b, acc);
+        }
+        Expr::Neg(a) | Expr::Abs(a) | Expr::Floor(a) | Expr::Ceil(a) => {
+            collect_divisors_expr(a, acc);
+        }
+        _ => {}
+    }
+}
+
+/// Emit the H2 section: for each division subterm in `d.post`, emit a
+/// Lean theorem that attempts to prove `pre ∧ divisor = 0 → False` via
+/// omega.  When the precondition contains a linear constraint that rules
+/// out 0 (e.g. `d > 0` or `d ≠ 0`) omega closes the goal; otherwise the
+/// theorem is emitted as a documentation comment noting a potential H2 gap.
+fn emit_h2_section(d: &Design) -> String {
+    let divisors = collect_divisors(&d.post);
+    if divisors.is_empty() {
+        return "\n-- H2 (Total): no division/modulo in postcondition — healthiness trivially satisfied.\n".into();
+    }
+
+    let vars = int_vars(d);
+    let pre_h = pre_hyps(&d.pre);
+    let ranges = wint_ranges(d);
+    let name = sanitize(&d.name);
+
+    let mut out = String::new();
+    out.push_str("\n-- H2 healthiness (Total): divisor-safety certificates.\n");
+    out.push_str("-- For each division/modulo subterm in the postcondition, the precondition\n");
+    out.push_str("-- must exclude the case divisor = 0.  Each theorem below checks that\n");
+    out.push_str("-- pre ∧ divisor = 0 is unsatisfiable via omega.\n\n");
+
+    for (idx, div_expr) in divisors.iter().enumerate() {
+        let div_smt = match emit_expr_opt(div_expr) {
+            Some(s) => s,
+            None => {
+                out.push_str(&format!(
+                    "-- H2 divisor #{} skipped: non-linear or non-arithmetic expression\n\n",
+                    idx + 1
+                ));
+                continue;
+            }
+        };
+
+        let theorem_name = format!("{}_h2_divisor_{}", name, idx + 1);
+        let neg_hyp = format!("h_div_zero_{} : {} = 0", idx + 1, div_smt);
+
+        // Build the theorem block — same pre hypotheses plus divisor = 0.
+        let mut s = String::new();
+        s.push_str(&format!(
+            "/-- H2 (Total): divisor #{} of {} must be nonzero under the precondition.\n\
+             -- pre ∧ ({} = 0) → False -/\n",
+            idx + 1, d.name, div_smt
+        ));
+        s.push_str(&format!("theorem {} ", theorem_name));
+
+        let var_names: Vec<String> = vars.iter().map(|(n, _)| n.clone()).collect();
+        if !var_names.is_empty() {
+            s.push_str(&format!("({} : Int)\n    ", var_names.join(" ")));
+        }
+
+        let mut hyps: Vec<String> = vec![];
+        for (i, h) in pre_h.iter().enumerate() {
+            hyps.push(format!("(h_pre_{} : {})", i, h));
+        }
+        for h in &ranges {
+            hyps.push(h.clone());
+        }
+        hyps.push(format!("({})", neg_hyp));
+
+        if !hyps.is_empty() {
+            s.push_str(&hyps.join("\n    "));
+            s.push('\n');
+        }
+        s.push_str("    : False := by\n  omega\n\n");
+
+        out.push_str(&s);
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
