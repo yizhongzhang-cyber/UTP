@@ -59,7 +59,7 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 
 <p align="center">
   <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> ·
-  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.6.0</a> ·
+  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.7.0</a> ·
   <a href="docs/README.md">中文文档</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="docs/RELEASING.md">Releasing</a> ·
@@ -102,8 +102,8 @@ Case 2: Buggy transfer (AI forgot balance check)
 
 Downloads:
 
-- Windows: [utp-verify-v0.6.0-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.6.0/utp-verify-v0.6.0-windows-x64.zip)
-- Linux: [utp-verify-v0.6.0-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.6.0/utp-verify-v0.6.0-linux-x64.tar.gz)
+- Windows: [utp-verify-v0.7.0-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.7.0/utp-verify-v0.7.0-windows-x64.zip)
+- Linux: [utp-verify-v0.7.0-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.7.0/utp-verify-v0.7.0-linux-x64.tar.gz)
 
 ## Contents
 
