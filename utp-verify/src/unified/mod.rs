@@ -94,6 +94,11 @@ pub struct UPred {
     pub kind: UPredKind,
     /// The observation space the predicate ranges over.
     pub obs: ObsSpace,
+    /// Names of the post-state observation slots (Design returns).
+    /// Used for positional primed-return alignment at refinement time;
+    /// machines keep this empty — their post-state slots are data vars.
+    #[serde(default)]
+    pub returns: Vec<String>,
     /// The predicate body over the observation variables.
     pub pred: Pred,
     /// Healthiness conjuncts (H1/H2 for Designs; R1–R3 for reactive —
@@ -183,6 +188,7 @@ mod tests {
             name: "u".into(),
             kind: UPredKind::Design,
             obs: ObsSpace::new(vec![], false),
+            returns: vec![],
             pred: Pred::True,
             healthiness: vec![ok_prime_is_true()],
         };

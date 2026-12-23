@@ -64,6 +64,7 @@ pub fn design_to_upred(d: &Design) -> UPred {
         name: d.name.clone(),
         kind: UPredKind::Design,
         obs,
+        returns: d.returns.iter().map(|v| v.name.clone()).collect(),
         pred: body,
         healthiness,
     }
@@ -138,6 +139,7 @@ pub fn machine_to_upred(m: &StateMachine) -> UPred {
         name: m.name.clone(),
         kind: UPredKind::Machine,
         obs,
+        returns: vec![],  // machines have no positional return slots
         pred: body,
         healthiness,
     }

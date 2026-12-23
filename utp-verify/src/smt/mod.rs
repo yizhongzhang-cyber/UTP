@@ -1341,7 +1341,7 @@ fn subst_primed_to_var_expr(e: &Expr, map: &std::collections::HashMap<String, St
 
 /// Rewrite every PrimedVar named `from` in a predicate to PrimedVar `to`.
 /// Pre-state Var occurrences are untouched. Structural recursion over Pred.
-fn subst_primed(p: &Pred, map: &std::collections::HashMap<String, String>) -> Pred {
+pub(crate) fn subst_primed(p: &Pred, map: &std::collections::HashMap<String, String>) -> Pred {
     use std::collections::HashMap;
     if map.is_empty() { return p.clone(); }
     match p {

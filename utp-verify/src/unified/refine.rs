@@ -1,19 +1,19 @@
 /// Unified refinement checker (v0.7.0).
 ///
-/// UTP refinement P ⊑ Q holds when every observation satisfying P also
-/// satisfies Q:
+/// UTP refinement P ⊑ Q (Q refines P) holds when every observation
+/// satisfying the more concrete Q also satisfies the abstract P:
 ///
-///     P ⊑ Q  ⟺  ∀ obs. P.semantic(obs) ⇒ Q.semantic(obs)
+///     P ⊑ Q  ⟺  ∀ obs. Q.semantic(obs) ⇒ P.semantic(obs)
 ///
-/// Encoded as UNSAT(P.semantic() ∧ ¬Q.semantic()) and discharged through
-/// the SMT backend's existing `check_impl_typed` path.  Compilation to UPred
-/// (see `compile.rs`) contributes all healthiness conjuncts, so this module
-/// only needs to merge observation spaces, build the variable list, and issue
-/// the single query.
+/// This matches the legacy design-refinement obligations exactly: pre
+/// weakening (spec.pre ⇒ imp.pre) and post strengthening (imp.post ⇒
+/// spec.post) are both instances of predicate containment in this
+/// direction. Encoded as UNSAT(imp.semantic() ∧ ¬spec.semantic()) and
+/// discharged through the SMT backend's `check_impl_typed` path.
 
 use anyhow::Result;
 use crate::ir::Ty;
-use crate::smt::{SmtChecker, RefinementResult};
+use crate::smt::{SmtChecker, RefinementResult, subst_primed};
 use super::{ObsSpace, UPred};
 
 /// Suffix the SMT backend uses for post-state (primed) variables.
@@ -23,29 +23,58 @@ const POST: &str = "_post";
 // Public entry-point
 // ---------------------------------------------------------------------------
 
-/// Check whether `spec` is refined by `imp` (i.e. `spec ⊑ imp`).
+/// Check whether `imp` refines `spec` (i.e. `spec ⊑ imp`).
 ///
 /// The query is a single SMT call:
-///     UNSAT(spec.semantic() ∧ ¬imp.semantic())
+///     UNSAT(imp.semantic() ∧ ¬spec.semantic())
 ///
-/// When UNSAT, every observation that satisfies the specification also
-/// satisfies the implementation — the refinement holds.  The returned
-/// `RefinementResult` sets `unified_holds` and mirrors it into all four
-/// legacy sub-checks so callers that inspect `is_valid()` work unchanged.
+/// When UNSAT, every observation admitted by the implementation also
+/// satisfies the specification — the refinement holds.
+///
+/// Post-state alignment: the impl's primed return variables denote the
+/// same values as the spec's primed returns (positional pairing), so they
+/// are renamed onto the spec's names first — the same convention the
+/// legacy `check_refinement` applies. Without it, two designs whose
+/// return variables have different names would always fail spuriously:
+/// independent SMT constants can never imply each other.
 pub fn check_unified_refinement(
     spec: &UPred,
     imp: &UPred,
     checker: &SmtChecker,
 ) -> Result<RefinementResult> {
+    // Positional primed-return renaming (Design ⊑ Design only).
+    let mut ret_map: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    if spec.returns.len() == imp.returns.len() {
+        for (s, i) in spec.returns.iter().zip(imp.returns.iter()) {
+            if s != i {
+                ret_map.insert(i.clone(), s.clone());
+            }
+        }
+    }
+    let rename = |p: &crate::ir::Pred| -> crate::ir::Pred {
+        if ret_map.is_empty() { p.clone() } else { subst_primed(p, &ret_map) }
+    };
+
+    let spec_sem = spec.semantic();
+    let imp_sem = {
+        let body = rename(&imp.pred);
+        let health: Vec<crate::ir::Pred> =
+            imp.healthiness.iter().map(|h| rename(h)).collect();
+        crate::ir::Pred::And({
+            let mut parts = vec![body];
+            parts.extend(health);
+            parts
+        })
+    };
+
     let merged_obs = spec.obs.merge(&imp.obs);
     let vars = obs_to_smt_vars(&merged_obs);
 
-    let spec_sem = spec.semantic();
-    let imp_sem  = imp.semantic();
-
+    // Direction: imp ⇒ spec  ⟺  spec ⊑ imp.
     let holds = checker.check_impl_typed(
-        &spec_sem,
         &imp_sem,
+        &spec_sem,
         &vars,
         &[],  // enums already resolved at compile-to-UPred time
         &[],  // structs same
@@ -171,6 +200,7 @@ mod tests {
             name: "id".into(),
             kind: UPredKind::Design,
             obs: int_obs(&["x"]),
+            returns: vec![],
             pred: Pred::Cmp {
                 lhs: Expr::PrimedVar("x".into()),
                 op: CmpOp::Eq,
