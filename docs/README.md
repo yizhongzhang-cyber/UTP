@@ -4,17 +4,26 @@
 
 # UTP Verify 文档
 
-**版本：0.6.0**
+**版本：0.7.0**
 
 UTP Verify 是面向 AI 生成代码的形式化验证工具。指向一个 vibe-coding 工程目录，它自动遍历源码树，AI 先理解整个工程是什么（模块划分 + 功能摘要），再逐函数推断意图、合成规约、Z3 验证，输出持久化台账和 HTML 报告。
 
+## 0.7.0 更新
+
+- **统一谓词层**：每种 UTP 范式（Design、StateMachine）现在编译成统一的 `UPred`（谓词 + 观察空间 + 健全性合取项）。精化关系统一表述为 `spec ⊑ imp ⟺ ∀ obs. imp.semantic(obs) ⇒ spec.semantic(obs)`。Design⊑Design 委托给旧版四条义务（前置减弱、后置加强、安全性、不变量），统一路径不会弱于 `refine` 命令。
+- **`unified-refine` CLI 子命令**：`utp-verify unified-refine --chain req.json arch.json impl.json`，逐条检查有序精化链路，Design 与 StateMachine 可混用。
+- **MCP `check_refinement_chain`**：第 11 个 MCP 工具，接受规格文件列表，逐条报告 ✓/✗。
+- **spec_quality 评分器**（`tools/spec_quality.py`）：对后置条件覆盖率和前置条件强度打分（[0,1]），低于 0.6 触发自动 `--voted` 重跑（需设置 `UTP_MODELS`）。21/21 测试。
+- **`range(a,b)` 与嵌套循环**（`py_translate`）：`range(a,b)` 闭式求和 `m*a + m*(m-1)//2`；嵌套循环内层增量乘以外层次数；支持 `len/abs/min/max` 内建。63/63 测试。
+- **Lean 4 H1/H2 健全性证书**：`lean/HealthinessCert.lean` 命题级证明 H1（`¬ok ⊢ ¬ok'`）与 H2-Total（`ok ∧ pre ⊢ ok'`），包含除零中止路径形态。
+- **基准测试套件**：`bench/specs/` 扩充至 50 个 JSON 规格，覆盖全部范式；CI 自动运行 `batch --dir bench/specs`。
+- **Z3 集成测试**（共 10 个）：含 transfer 正确/缺守卫回归对，捕获了统一层假通过 bug。
+
 ## 0.6.0 更新
 
-- **ok/ok' 健康性**：Design 规格可声明 `"ok_observable": true` 与 `"termination": "Total"`。检查器会对后置条件中的除法/取模做 H2 中止路径检测：若前置条件允许除数为零，会先报告潜在中止，避免假通过。
-- **统一精化查询**：当规格与实现都启用 `ok_observable` 时，`refine` 用一次完整蕴含查询代替三次独立 Z3 子查询，减少交叉项导致的假通过。
-- **有界 for-range 翻译**（`py_translate`）：`for i in range(n): acc += expr` 可确定性译成闭式 IR，不发射量词。
-- **纯函数内建**（`py_translate`）：支持 `len`、`abs`、`min`、`max`。
-- **翻译测试**：54/54。
+- **ok/ok' 健康性**：Design 规格可声明 `"ok_observable": true` 与 `"termination": "Total"`；检查器对后置条件中除法/取模做 H2 中止路径检测。
+- **统一精化查询**：ok-observable 规格+实现对用一次完整蕴含查询代替三次独立 Z3 子查询。
+- **有界 for-range 翻译**（`py_translate`）：`range(n)` 闭式 IR，不发射量词；支持 `len/abs/min/max`。
 
 ## 0.5.2 更新
 
@@ -46,7 +55,7 @@ UTP Verify 是面向 AI 生成代码的形式化验证工具。指向一个 vibe
 - 项目网站：https://yizhongzhang-cyber.github.io/UTP/
 - 仓库首页说明：[README.md](../README.md)
 - 源码仓库：https://github.com/yizhongzhang-cyber/UTP
-- 下载 v0.6.0：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.6.0/utp-verify-v0.6.0-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.6.0/utp-verify-v0.6.0-linux-x64.tar.gz)
+- 下载 v0.7.0：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.7.0/utp-verify-v0.7.0-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.7.0/utp-verify-v0.7.0-linux-x64.tar.gz)
 - 参与贡献：[CONTRIBUTING.md](../CONTRIBUTING.md)
 - 更新与发布：[RELEASING.md](RELEASING.md)
 

@@ -13,17 +13,26 @@
 
 # UTP Verify
 
-**Version 0.6.0**
+**Version 0.7.0**
 
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Point it at a vibe-coded project; it walks the source tree, understands what the project does, proves each function correct or hands you a Z3 counterexample, and writes a persistent ledger and a self-contained HTML report.
 
+### What's new in 0.7.0
+
+- **Unified predicate layer** — every UTP paradigm (Design, StateMachine) compiles to a common `UPred` over an observation space. Refinement is now stated uniformly: `spec ⊑ imp ⟺ ∀ obs. imp.semantic(obs) ⇒ spec.semantic(obs)`. Design⊑Design delegates to the full legacy obligation set (pre-weakening, post-strengthening, safety, invariants) so the unified path is never weaker than the classic `refine` command.
+- **`unified-refine` CLI subcommand** — `utp-verify unified-refine --chain req.json arch.json impl.json` checks every consecutive link in an ordered refinement chain. Designs and StateMachines mix freely.
+- **MCP `check_refinement_chain`** — 11th MCP tool; accepts a JSON array of spec files and reports per-link ✓/✗.
+- **spec_quality scorer** (`tools/spec_quality.py`) — scores postcondition coverage and precondition strength in [0, 1]; LOW_QUALITY (< 0.6) triggers automatic `--voted` re-run when `UTP_MODELS` is set.
+- **`range(a,b)` and nested loops** (`py_translate`) — closed-form sum `m*a + m*(m-1)//2`; nested loop inner delta multiplied by outer count; `len/abs/min/max` as IR primitives. 63/63 tests.
+- **Lean 4 H1/H2 certificates** — `lean/HealthinessCert.lean` proves H1 (`¬ok ⊢ ¬ok'`) and H2-Total (`ok ∧ pre ⊢ ok'`) propositionally; goals closed by `simp_all` or `omega`.
+- **Benchmark suite** — `bench/specs/` expanded to 50 JSON specs covering all paradigms; `batch --dir bench/specs` runs in CI.
+- **Z3 integration tests** — 7 (now 10) end-to-end tests gated behind `--features z3_integration`, including the transfer correct/buggy regression pair that caught the unified-layer false-pass bug.
+
 ### What's new in 0.6.0
 
-- **ok/ok' healthiness** — Design specs can now declare `"ok_observable": true` and `"termination": "Total"`. The checker then runs H2 abort-path detection: for every division/modulo in the postcondition it asks Z3 whether the precondition permits a zero divisor, and surfaces potential abort paths before they produce false positives.
-- **Unified refinement query** — when both spec and impl enable ok_observable, `check refine` replaces the three independent Z3 sub-queries with a single complete-implication query (`spec.pre ∧ impl.post ⊢ impl.pre ∧ spec.post`), eliminating the cross-term false positives that the independent path was susceptible to.
-- **Bounded for-range translation** (`py_translate`) — `for i in range(n): acc += expr` now translates deterministically to closed-form IR: `acc + n * expr` (constant body), `acc + n*(n-1)//2` (sum of indices), `acc + k*n*(n-1)//2` (weighted sum). No quantifiers emitted.
-- **Pure builtins** (`py_translate`) — `len(x)`, `abs(x)`, `min(a, b)`, `max(a, b)` translate to `SeqLen`/`StrLen`, `Abs`, and the arithmetic identities `(a+b±|a−b|)//2`.
-- **py_translate test suite**: 54/54 (was 38/38 before v0.6.0 additions).
+- **ok/ok' healthiness** — Design specs can declare `"ok_observable": true` and `"termination": "Total"`; the checker runs H2 abort-path detection (zero divisors under the precondition).
+- **Unified refinement query** — ok-observable spec+impl pairs collapse into one complete-implication Z3 query.
+- **Bounded for-range translation** (`py_translate`) — `range(n)` closed-form sums; pure builtins `len/abs/min/max`.
 
 ### What's new in 0.5.2
 
@@ -50,7 +59,7 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 
 <p align="center">
   <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> ·
-  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.6.0</a> ·
+  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.7.0</a> ·
   <a href="docs/README.md">中文文档</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="docs/RELEASING.md">Releasing</a> ·
