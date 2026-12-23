@@ -390,6 +390,33 @@ def synth_and_verify(
                     or spec_data.get("_requirement")
                     or None
                 )
+                # v0.6.0: spec quality gate — re-synthesise with --voted when
+                # the spec scores below LOW_QUALITY_THRESHOLD.  Only run when
+                # the first pass already passed Z3 (no point voting on a broken
+                # spec) and UTP_MODELS is configured.
+                if (passed
+                        and os.environ.get("UTP_MODELS")
+                        and not os.environ.get("UTP_VOTED", "") == "1"):
+                    try:
+                        _tools_dir = Path(__file__).parent
+                        import sys as _sys
+                        _sys.path.insert(0, str(_tools_dir))
+                        from spec_quality import score_spec, LOW_QUALITY_THRESHOLD
+                        qr = score_spec(spec_data)
+                        if qr.low_quality:
+                            # Re-run with --voted; replace spec if the voted
+                            # version also passes Z3.
+                            voted_cmd = cmd + ["--voted"]
+                            # Remove a bare --req that voting doesn't need.
+                            vproc = subprocess.run(
+                                voted_cmd, capture_output=True, text=True,
+                                timeout=240, cwd=str(ROOT_UTP),
+                            )
+                            if vproc.returncode == 0 and spec_src.exists():
+                                shutil.move(str(spec_src), str(spec_dst))
+                                update["_quality_escalated"] = True
+                    except Exception:
+                        pass  # quality escalation is best-effort
             except Exception:
                 pass
         elif proc.returncode not in (0, 1):

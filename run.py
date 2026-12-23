@@ -579,6 +579,53 @@ def main():
         except Exception as e:  # non-fatal: verification already decided
             fail(f"could not persist intent metadata: {e}")
 
+        # ── 1c. Spec quality check → auto-escalate to --voted ──────────────
+        if spec_ok and spec is not None:
+            try:
+                sys.path.insert(0, str(HERE / "tools"))
+                from spec_quality import score_spec, LOW_QUALITY_THRESHOLD
+                qr = score_spec(spec)
+                spec["_quality_score"] = qr.overall
+                if qr.low_quality and not getattr(args, "voted", False):
+                    step(
+                        f"Spec quality low ({qr.overall:.0%}) — escalating to multi-model voting"
+                    )
+                    for n in qr.post_notes + qr.pre_notes:
+                        print(f"    ⚠ {n}")
+                    api_key = api_key if api_key else synth.load_api_key()
+                    models_env = os.environ.get("UTP_MODELS", "")
+                    if models_env:
+                        models = [m.strip() for m in models_env.split(",") if m.strip()]
+                        try:
+                            func_info = synth.extract_any(args.file, args.func)
+                            voted = synth.synthesize_spec_voted(
+                                func_info, args.req, api_key, models=models
+                            )
+                            voted_clean = {k: v for k, v in voted.items()
+                                          if not k.startswith("_")}
+                            # Only swap if the voted spec is also Z3-valid
+                            import tempfile as _tf
+                            vtmp = Path(_tf.mktemp(suffix="_voted.json"))
+                            vtmp.write_text(json.dumps(voted_clean), encoding="utf-8")
+                            voted_ok, _ = run_check(vtmp)
+                            vtmp.unlink(missing_ok=True)
+                            if voted_ok:
+                                spec = voted
+                                spec_path.write_text(
+                                    json.dumps(voted_clean, indent=2), encoding="utf-8"
+                                )
+                                ok("Voted spec accepted — replaced original")
+                            else:
+                                fail("Voted spec did not pass Z3 — keeping original")
+                        except Exception as e:
+                            fail(f"Voting escalation failed: {e} — keeping original")
+                    else:
+                        print(
+                            f"    {INFO} Set UTP_MODELS=model1,model2 to enable automatic voting"
+                        )
+            except ImportError:
+                pass  # spec_quality not installed — skip silently
+
         # ── 2. Lean certificate re-check (spec) ─────────────────────────────
         if spec_ok and not args.no_lean:
             lean_cert_ok, _ = run_lean_check(spec_path, lean_tmp_check)

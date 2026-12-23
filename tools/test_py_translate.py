@@ -358,6 +358,85 @@ def sum_then_double(step: int, n: int) -> int:
         # *= is not in the supported augmented ops
         check("T23 unsupported *= raises", True)
 
+    # ── T24: range(a, b) — constant body ─────────────────────────────────
+    print("T24: for i in range(a, b): total += step  →  total + (b-a)*step")
+    src24 = """
+def range_ab(total: int, a: int, b: int, step: int) -> int:
+    for i in range(a, b):
+        total += step
+    return total
+"""
+    impl24 = with_src_clean(src24, "range_ab")
+    post24 = json.dumps(impl24["post"])
+    check("T24 Mul in post",  "Mul" in post24, "(b-a)*step must appear")
+    check("T24 Sub in post",  "Sub" in post24, "b-a must appear")
+    check("T24 no ForAll",    "ForAll" not in post24)
+
+    # ── T25: range(a, b) — sum of loop variable ───────────────────────────
+    print("T25: for i in range(a, b): acc += i  →  acc + (b-a)*a + (b-a)*(b-a-1)//2")
+    src25 = """
+def range_ab_sum(a: int, b: int) -> int:
+    acc = 0
+    for i in range(a, b):
+        acc += i
+    return acc
+"""
+    impl25 = with_src_clean(src25, "range_ab_sum")
+    post25 = json.dumps(impl25["post"])
+    check("T25 IntDiv in post", "IntDiv" in post25, "triangular number needs IntDiv")
+    check("T25 Sub in post",    "Sub" in post25,    "b-a needs Sub")
+
+    # ── T26: nested for-range loops ───────────────────────────────────────
+    print("T26: nested for i in range(m): for j in range(n): acc += 1")
+    src26 = """
+def nested_const(m: int, n: int) -> int:
+    acc = 0
+    for i in range(m):
+        for j in range(n):
+            acc += 1
+    return acc
+"""
+    impl26 = with_src_clean(src26, "nested_const")
+    post26 = json.dumps(impl26["post"])
+    check("T26 Mul in post",  "Mul" in post26, "outer m * inner n*1 must be Mul")
+    check("T26 no ForAll",    "ForAll" not in post26, "closed form, no quantifier")
+
+    # ── T27: range(a, b, 1) explicit step=1 ─────────────────────────────
+    print("T27: range(a, b, 1) treated same as range(a, b)")
+    src27 = """
+def explicit_step(a: int, b: int) -> int:
+    total = 0
+    for i in range(a, b, 1):
+        total += 1
+    return total
+"""
+    impl27 = with_src_clean(src27, "explicit_step")
+    post27 = json.dumps(impl27["post"])
+    check("T27 Sub in post", "Sub" in post27, "b-a needs Sub")
+
+    # ── T28: post-loop use of loop variable → TranslationError ───────────
+    print("T28: using loop var after loop → TranslationError")
+    src28 = """
+def use_after_loop(n: int) -> int:
+    for i in range(n):
+        pass
+    return i
+"""
+    # This uses 'pass' which isn't supported (falls under unsupported stmts)
+    # so the error fires before the post-loop check. Use a valid loop first.
+    src28b = """
+def use_after_loop2(n: int) -> int:
+    total = 0
+    for i in range(n):
+        total += 1
+    return i
+"""
+    try:
+        with_src(src28b, "use_after_loop2")
+        check("T28 post-loop var raises", False, "should have raised")
+    except TranslationError as e:
+        check("T28 post-loop var raises", True, str(e)[:60])
+
     # ── summary ───────────────────────────────────────────────────────────────
     total = len(_results)
     passed = sum(_results)

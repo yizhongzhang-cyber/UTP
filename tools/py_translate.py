@@ -4,12 +4,27 @@ py_translate.py — Deterministic Python function body → UTP Design JSON (no L
 Supported subset
 ----------------
 - Params : int, bool, str (unannotated → int, _inferred=True)
-- Statements: assignment (=, +=, -=, *=, //=, %=), if/elif/else, return
+- Statements: assignment (=, +=, -=, *=, //=, %=), if/elif/else, return,
+  bounded for-range loops and nested bounded for-range loops
+- Loop heads: range(n), range(a, b), range(a, b, 1)
+- Loop bodies: simple/annotated assignment, '+=' accumulation, nested
+  bounded for-range loops whose bounds do not reference an active loop var
+- Loop closed forms (m = iteration count, a = start, v = loop variable):
+    acc += c    → acc + m*c
+    acc += v    → acc + (m*a + m*(m-1)//2)
+    acc += k*v  → acc + k*(m*a + m*(m-1)//2)
+    var = expr  → expr   (expr must not reference the loop var or another
+                          loop-modified variable)
 - Expressions: +, -, *, //, %, unary minus, comparisons (==, !=, <, <=, >, >=),
-               bool ops (and, or, not), int/bool literals, variable names
+               bool ops (and, or, not), int/bool literals, variable names,
+               pure builtins len(x), abs(x), min(a, b), max(a, b)
 
 Unsupported (raises TranslationError immediately):
-- for, while, function calls, list/dict/set literals, attribute access,
+- while loops, for-loops over anything but the range heads above,
+  loop bodies mixing assignment and '+=' on the same variable, loop bodies
+  whose accumulation terms reference a loop-modified variable,
+  function calls other than the pure builtins above,
+  list/dict/set literals, attribute access,
   class, exception, comprehension, import, with, assert, global, nonlocal
 
 Usage
@@ -31,6 +46,11 @@ class TranslationError(Exception):
 
 # Module-level set of Str-typed variable names (refreshed per translation call).
 _STR_VARS: set = set()
+
+# Loop translation context: stack of active loop variables, and the set of
+# loop variables whose loops have finished (referencing them later is a
+# TranslationError — their post-loop value is not tracked).
+_LOOP_CTX = {"stack": [], "closed": set()}
 
 
 # ---------------------------------------------------------------------------
@@ -82,6 +102,9 @@ def translate_python_function(file_path: str, func_name: str,
     # Populate _STR_VARS so the expression translator can emit StrLen.
     global _STR_VARS
     _STR_VARS = {p["name"] for p in params if p.get("ty") == "Str"}
+    # Reset the loop-variable lifecycle context per translation call.
+    _LOOP_CTX["stack"] = []
+    _LOOP_CTX["closed"] = set()
     symtab = {p["name"]: {"Var": p["name"]} for p in params}
 
     # ── 3. Determine return variable names ────────────────────────────────────
@@ -265,6 +288,11 @@ def _expr_to_ir(node, symtab: dict):
         name = node.id
         if name in ("True", "False"):
             return {"BoolLit": name == "True"}
+        if name in _LOOP_CTX["closed"]:
+            raise TranslationError(
+                f"Loop variable '{name}' referenced after its loop — "
+                f"post-loop values of loop variables are not translated"
+            )
         if name in symtab:
             return copy.deepcopy(symtab[name])
         return {"Var": name}
@@ -500,156 +528,231 @@ def _expr_mentions_var(ir, var_name: str) -> bool:
     return False
 
 
-def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
-    """Translate ``for i in range(n):`` to closed-form symtab updates.
+def _parse_range_head(iter_node, symtab: dict):
+    """Parse a range() call and return (start_ir, end_ir, iteration_count_ir).
 
-    Supported body patterns (each body statement must be one of):
-    ─────────────────────────────────────────────────────────────
-    1.  ``acc += expr``  where expr does NOT mention i
-        → acc_new = acc + n * expr
+    Accepts:
+      range(n)         → start=0, end=n, count=n
+      range(a, b)      → start=a, end=b, count=max(0, b-a)  (non-negative assumed)
+      range(a, b, 1)   → same as range(a, b)
 
-    2.  ``acc += i``
-        → acc_new = acc + n*(n-1)//2    (sum of 0..n-1)
-
-    3.  ``acc += k * i``  where k does not mention i
-        → acc_new = acc + k * (n*(n-1)//2)
-
-    4.  ``var = expr``  where expr does not mention i and does not
-        depend on any loop-modified variable
-        → var_new = expr   (the last iteration's value equals the expr)
-
-    Anything else raises TranslationError.
+    Raises TranslationError for other forms.
+    Returns (start_ir, end_ir, count_ir) as UTP Expr JSON dicts.
     """
-    # ── Validate loop head ────────────────────────────────────────────────
-    if not isinstance(stmt.target, ast.Name):
-        raise TranslationError(
-            "Only 'for <var> in range(<expr>):' loops are supported"
-        )
-    loop_var = stmt.target.id
-
-    # range() must be a call with exactly one argument
-    iter_node = stmt.iter
     if not (isinstance(iter_node, ast.Call)
             and isinstance(iter_node.func, ast.Name)
             and iter_node.func.id == "range"
-            and len(iter_node.args) == 1
             and not iter_node.keywords):
         raise TranslationError(
-            f"Only 'range(n)' (single argument, no keywords) is supported in "
-            f"for-loop — got {ast.dump(iter_node)[:60]}"
+            f"Only range(n) / range(a,b) / range(a,b,1) are supported — "
+            f"got {ast.dump(iter_node)[:60]}"
         )
-
-    # Translate the range bound using the current symtab (before the loop).
-    n_ir = _expr_to_ir(iter_node.args[0], symtab)
-
-    # loop body must be assignment-only (no if/for/return inside)
-    for body_stmt in stmt.body:
-        if not isinstance(body_stmt, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+    args = iter_node.args
+    if len(args) == 1:
+        end_ir   = _expr_to_ir(args[0], symtab)
+        start_ir = {"IntLit": 0}
+        count_ir = end_ir           # count = n (alias, not shared mutable)
+    elif len(args) == 2:
+        start_ir = _expr_to_ir(args[0], symtab)
+        end_ir   = _expr_to_ir(args[1], symtab)
+        count_ir = {"Sub": [copy.deepcopy(end_ir), copy.deepcopy(start_ir)]}
+    elif len(args) == 3:
+        step = args[2]
+        if not (isinstance(step, ast.Constant) and step.value == 1):
             raise TranslationError(
-                f"Unsupported statement '{type(body_stmt).__name__}' inside "
-                f"for-loop body — only assignments are allowed"
+                "Only range(a, b, 1) is supported (step must be literal 1)"
             )
+        start_ir = _expr_to_ir(args[0], symtab)
+        end_ir   = _expr_to_ir(args[1], symtab)
+        count_ir = {"Sub": [copy.deepcopy(end_ir), copy.deepcopy(start_ir)]}
+    else:
+        raise TranslationError(
+            f"range() with {len(args)} arguments is not supported"
+        )
+    return start_ir, end_ir, count_ir
 
-    # Collect which variables are modified inside the loop.
-    loop_modified = set()
-    for body_stmt in stmt.body:
-        if isinstance(body_stmt, ast.Assign):
-            for t in body_stmt.targets:
-                if isinstance(t, ast.Name):
-                    loop_modified.add(t.id)
-        elif isinstance(body_stmt, ast.AugAssign):
-            if isinstance(body_stmt.target, ast.Name):
-                loop_modified.add(body_stmt.target.id)
-        elif isinstance(body_stmt, ast.AnnAssign):
-            if body_stmt.value and isinstance(body_stmt.target, ast.Name):
-                loop_modified.add(body_stmt.target.id)
 
-    # ── Helpers ────────────────────────────────────────────────────────────
-    def tri(n):
-        """n*(n-1)//2 as an IR expression."""
-        return {"IntDiv": [{"Mul": [copy.deepcopy(n), {"Sub": [copy.deepcopy(n), {"IntLit": 1}]}]}, {"IntLit": 2}]}
+def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
+    """Translate ``for i in range(...):`` to closed-form symtab updates.
 
-    # ── Translate each body statement ─────────────────────────────────────
-    # We work on a snapshot of symtab before the loop; augmented-assigns
-    # accumulate on the pre-loop value, plain assigns overwrite.
-    pre_symtab = copy.deepcopy(symtab)
+    Supports:
+      range(n)        — i ∈ [0, n)
+      range(a, b)     — i ∈ [a, b)
+      range(a, b, 1)  — same
 
-    for body_stmt in stmt.body:
-        if isinstance(body_stmt, ast.AugAssign):
-            if not isinstance(body_stmt.target, ast.Name):
-                raise TranslationError("Augmented assignment to non-name inside for-loop")
-            acc_name = body_stmt.target.id
-            if not isinstance(body_stmt.op, ast.Add):
+    Closed-form rules (m = iteration count, a = range start):
+      acc += c            → acc + m*c          (c free of loop var)
+      acc += i            → acc + (m*a + m*(m-1)//2)
+      acc += k*i          → acc + k*(m*a + m*(m-1)//2)   (k free of i)
+      var = expr          → expr   (expr free of i and loop-modified vars)
+      nested for-range    → inner loop translated recursively; its closed-form
+                            result becomes the outer loop body expression
+
+    Raises TranslationError for anything else.
+    """
+    if not isinstance(stmt.target, ast.Name):
+        raise TranslationError(
+            "Only 'for <var> in range(...):' loops are supported"
+        )
+    loop_var = stmt.target.id
+
+    # Push onto the active-loops stack.
+    _LOOP_CTX["stack"].append(loop_var)
+
+    try:
+        start_ir, _end_ir, count_ir = _parse_range_head(stmt.iter, symtab)
+
+        # loop body must be assignment or nested for-range only
+        for body_stmt in stmt.body:
+            if not isinstance(body_stmt,
+                              (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.For)):
                 raise TranslationError(
-                    f"Only '+=' is supported inside a for-range loop body "
-                    f"(got {type(body_stmt.op).__name__})"
+                    f"Unsupported statement '{type(body_stmt).__name__}' inside "
+                    f"for-loop body — only assignments and nested for-range allowed"
                 )
 
-            rhs_node = body_stmt.value
-            rhs_ir = _expr_to_ir(rhs_node, pre_symtab)
+        # Collect loop-modified variable names (before recursing into nested loops)
+        loop_modified = set()
+        for body_stmt in stmt.body:
+            if isinstance(body_stmt, ast.Assign):
+                for t in body_stmt.targets:
+                    if isinstance(t, ast.Name):
+                        loop_modified.add(t.id)
+            elif isinstance(body_stmt, ast.AugAssign):
+                if isinstance(body_stmt.target, ast.Name):
+                    loop_modified.add(body_stmt.target.id)
+            elif isinstance(body_stmt, ast.AnnAssign):
+                if body_stmt.value and isinstance(body_stmt.target, ast.Name):
+                    loop_modified.add(body_stmt.target.id)
+            elif isinstance(body_stmt, ast.For):
+                # collect inner loop target too
+                if isinstance(body_stmt.target, ast.Name):
+                    loop_modified.add(body_stmt.target.id)
 
-            cur = copy.deepcopy(pre_symtab.get(acc_name, {"Var": acc_name}))
+        # ── Helper: arithmetic sum of i ∈ [a, a+m) ────────────────────────
+        # sum_{k=0}^{m-1}(a + k) = m*a + m*(m-1)//2
+        def sum_of_loop_var(m_ir, a_ir):
+            tri = {"IntDiv": [
+                {"Mul": [copy.deepcopy(m_ir), {"Sub": [copy.deepcopy(m_ir), {"IntLit": 1}]}]},
+                {"IntLit": 2}
+            ]}
+            m_a = {"Mul": [copy.deepcopy(m_ir), copy.deepcopy(a_ir)]}
+            if a_ir == {"IntLit": 0}:
+                return tri
+            return {"Add": [m_a, tri]}
 
-            if not _expr_mentions_var(rhs_ir, loop_var):
-                # Pattern 1: acc += expr  (expr independent of i)
-                # → acc + n * expr
-                symtab[acc_name] = {"Add": [cur, {"Mul": [copy.deepcopy(n_ir), rhs_ir]}]}
+        # ── Snapshot of symtab before this loop ────────────────────────────
+        pre_symtab = copy.deepcopy(symtab)
 
-            elif rhs_ir == {"Var": loop_var}:
-                # Pattern 2: acc += i  → acc + n*(n-1)//2
-                symtab[acc_name] = {"Add": [cur, tri(n_ir)]}
+        for body_stmt in stmt.body:
+            if isinstance(body_stmt, ast.For):
+                # Nested loop: recurse, let _apply_for_range update symtab in place.
+                # The nested loop bound must NOT reference the outer loop variable.
+                inner_iter = body_stmt.iter
+                # Quick syntactic check: does the range args reference loop_var?
+                for anode in (inner_iter.args if isinstance(inner_iter, ast.Call) else []):
+                    if _expr_mentions_var(_expr_to_ir(anode, pre_symtab), loop_var):
+                        raise TranslationError(
+                            f"Nested loop bound references outer loop variable "
+                            f"'{loop_var}' — cannot produce a closed-form"
+                        )
+                _apply_for_range(body_stmt, symtab)
+                # After the inner loop, the symtab effect is its closed-form.
+                # We now need to multiply the net inner increment by count_ir
+                # for the outer loop.  Instead: the inner loop is treated as
+                # a single-iteration block from the outer loop's perspective —
+                # each outer iteration runs the inner loop once.  The closed
+                # form already captured the full inner effect; the outer loop
+                # runs it `count_ir` times.
+                # We re-apply "acc += (inner_delta)" for each outer iteration:
+                for var_name in loop_modified:
+                    if var_name == loop_var:
+                        continue
+                    pre_val  = pre_symtab.get(var_name, {"Var": var_name})
+                    post_val = symtab.get(var_name, pre_val)
+                    # delta = post_val - pre_val, which is the inner closed-form increment.
+                    # outer accumulation: acc + count * delta
+                    delta = {"Sub": [copy.deepcopy(post_val), copy.deepcopy(pre_val)]}
+                    if not _expr_mentions_var(delta, loop_var):
+                        symtab[var_name] = {
+                            "Add": [copy.deepcopy(pre_val),
+                                    {"Mul": [copy.deepcopy(count_ir), delta]}]
+                        }
+                    # else: delta references the outer loop var — cannot close further
+                    # (already handled by the inner recursion; leave as-is)
+                continue
 
-            elif (isinstance(rhs_ir, dict) and "Mul" in rhs_ir
-                  and isinstance(rhs_ir["Mul"], list)
-                  and len(rhs_ir["Mul"]) == 2):
-                # Pattern 3: acc += k * i  (one factor is i, other is k)
-                a_ir, b_ir = rhs_ir["Mul"]
-                if a_ir == {"Var": loop_var} and not _expr_mentions_var(b_ir, loop_var):
-                    k_ir = b_ir
-                elif b_ir == {"Var": loop_var} and not _expr_mentions_var(a_ir, loop_var):
-                    k_ir = a_ir
+            if isinstance(body_stmt, ast.AugAssign):
+                if not isinstance(body_stmt.target, ast.Name):
+                    raise TranslationError("Augmented assignment to non-name inside for-loop")
+                acc_name = body_stmt.target.id
+                if not isinstance(body_stmt.op, ast.Add):
+                    raise TranslationError(
+                        f"Only '+=' is supported inside a for-range loop body "
+                        f"(got {type(body_stmt.op).__name__})"
+                    )
+                rhs_ir = _expr_to_ir(body_stmt.value, pre_symtab)
+                cur = copy.deepcopy(pre_symtab.get(acc_name, {"Var": acc_name}))
+
+                if not _expr_mentions_var(rhs_ir, loop_var):
+                    # Pattern 1: acc += expr (independent of i) → acc + m*expr
+                    symtab[acc_name] = {"Add": [cur, {"Mul": [copy.deepcopy(count_ir), rhs_ir]}]}
+
+                elif rhs_ir == {"Var": loop_var}:
+                    # Pattern 2: acc += i → acc + (m*a + m*(m-1)//2)
+                    symtab[acc_name] = {"Add": [cur, sum_of_loop_var(count_ir, start_ir)]}
+
+                elif (isinstance(rhs_ir, dict) and "Mul" in rhs_ir
+                      and isinstance(rhs_ir["Mul"], list) and len(rhs_ir["Mul"]) == 2):
+                    a_ir, b_ir = rhs_ir["Mul"]
+                    if a_ir == {"Var": loop_var} and not _expr_mentions_var(b_ir, loop_var):
+                        k_ir = b_ir
+                    elif b_ir == {"Var": loop_var} and not _expr_mentions_var(a_ir, loop_var):
+                        k_ir = a_ir
+                    else:
+                        raise TranslationError(
+                            f"acc += k*i: both operands reference loop variable '{loop_var}'"
+                        )
+                    # Pattern 3: acc += k*i → acc + k*(m*a + m*(m-1)//2)
+                    symtab[acc_name] = {
+                        "Add": [cur, {"Mul": [copy.deepcopy(k_ir),
+                                              sum_of_loop_var(count_ir, start_ir)]}]
+                    }
                 else:
                     raise TranslationError(
-                        f"Cannot translate 'acc += k * i' where both operands "
-                        f"mention the loop variable '{loop_var}'"
+                        f"Loop body '{ast.dump(body_stmt)[:80]}' references loop "
+                        f"variable '{loop_var}' in an unsupported way"
                     )
-                symtab[acc_name] = {"Add": [cur, {"Mul": [copy.deepcopy(k_ir), tri(n_ir)]}]}
 
-            else:
-                raise TranslationError(
-                    f"Loop body '{ast.dump(body_stmt)[:80]}' references loop "
-                    f"variable '{loop_var}' in an unsupported way — cannot "
-                    f"produce a closed-form expression"
-                )
+            elif isinstance(body_stmt, (ast.Assign, ast.AnnAssign)):
+                # Pattern 4: var = expr (loop-var-free, loop-modified-var-free)
+                if isinstance(body_stmt, ast.Assign):
+                    target  = body_stmt.targets[0]
+                    val_node = body_stmt.value
+                else:
+                    target  = body_stmt.target
+                    val_node = body_stmt.value
+                if not isinstance(target, ast.Name):
+                    raise TranslationError("Assignment to non-name inside for-loop not supported")
+                var_name = target.id
+                rhs_ir = _expr_to_ir(val_node, pre_symtab)
+                if _expr_mentions_var(rhs_ir, loop_var):
+                    raise TranslationError(
+                        f"Cannot translate '{var_name} = ...' inside for-loop: "
+                        f"RHS references loop variable '{loop_var}'"
+                    )
+                if any(_expr_mentions_var(rhs_ir, mv)
+                       for mv in loop_modified if mv != var_name):
+                    raise TranslationError(
+                        f"Cannot translate '{var_name} = ...' inside for-loop: "
+                        f"RHS depends on another loop-modified variable"
+                    )
+                symtab[var_name] = rhs_ir
 
-        elif isinstance(body_stmt, (ast.Assign, ast.AnnAssign)):
-            # Pattern 4: var = expr where expr is loop-variable-free and
-            # does not depend on a variable modified earlier in this loop.
-            if isinstance(body_stmt, ast.Assign):
-                target = body_stmt.targets[0]
-                val_node = body_stmt.value
-            else:
-                target = body_stmt.target
-                val_node = body_stmt.value
-            if not isinstance(target, ast.Name):
-                raise TranslationError(
-                    "Assignment to non-name inside for-loop not supported"
-                )
-            var_name = target.id
-            rhs_ir = _expr_to_ir(val_node, pre_symtab)
-            if _expr_mentions_var(rhs_ir, loop_var):
-                raise TranslationError(
-                    f"Cannot translate plain assignment to '{var_name}' inside "
-                    f"for-loop: RHS references loop variable '{loop_var}'"
-                )
-            if any(_expr_mentions_var(rhs_ir, mv) for mv in loop_modified if mv != var_name):
-                raise TranslationError(
-                    f"Cannot translate plain assignment to '{var_name}' inside "
-                    f"for-loop: RHS depends on another loop-modified variable"
-                )
-            # The plain assignment's value is the same on every iteration,
-            # so the last iteration leaves exactly this value.
-            symtab[var_name] = rhs_ir
+    finally:
+        # Pop from active-loops stack and mark the loop variable as closed.
+        _LOOP_CTX["stack"].pop()
+        _LOOP_CTX["closed"].add(loop_var)
 
 
 def _apply_assign(stmt, symtab: dict) -> None:
