@@ -57,7 +57,7 @@ from typing import Dict, List, Optional
 HERE        = Path(__file__).parent.resolve()
 ROOT_UTP    = HERE.parent                        # repo root (where run.py lives)
 RUN_PY      = ROOT_UTP / "run.py"
-VERSION     = "0.5.2"
+VERSION     = "0.6.0"
 
 
 def _file_sha256(path: Path) -> str:
