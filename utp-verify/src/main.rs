@@ -626,6 +626,8 @@ fn detect_spec_type(json: &serde_json::Value) -> &'static str {
     if json.get("states").is_some() && json.get("transitions").is_some() { return "machine"; }
     if json.get("defs").is_some() && json.get("main").is_some() { return "csp-proc"; }
     if json.get("alphabet").is_some() { return "csp"; }
+    if json.get("post_certain").is_some() || json.get("post_probable").is_some() { return "probabilistic"; }
+    if json.get("type").and_then(|v| v.as_str()) == Some("probabilistic") { return "probabilistic"; }
     if json.get("pre").is_some() && json.get("post").is_some() { return "design"; }
     "unknown"
 }
@@ -831,17 +833,38 @@ fn run_batch(
                 }
             }
             "csp-proc" => {
-                let ps: CspProcessSpec = match serde_json::from_value(val) {
-                    Ok(r) => r,
-                    Err(e) => { eprintln!("  skip {}: {}", spec, e); skip_count += 1; continue; }
-                };
-                match smt::check_proc_spec(&ps) {
-                    Ok(r) => Report::from_csp(&r),
-                    Err(e) => {
-                        eprintln!("  ✗ {} [csp-proc] ERROR: {}", spec, e);
-                        fail_count += 1;
-                        continue;
+                match serde_json::from_value::<CspProcessSpec>(val) {
+                    Ok(ps) => {
+                        match smt::check_proc_spec(&ps) {
+                            Ok(r) => Report::from_csp(&r),
+                            Err(e) => {
+                                eprintln!("  ✗ {} [csp-proc] ERROR: {}", spec, e);
+                                fail_count += 1;
+                                continue;
+                            }
+                        }
                     }
+                    Err(e) => { eprintln!("  skip {}: {}", spec, e); skip_count += 1; continue; }
+                }
+            }
+            "probabilistic" => {
+                match serde_json::from_value::<ir::ProbabilisticDesign>(val) {
+                    Ok(d) => {
+                        match checker.check_probabilistic_design(&d) {
+                            Ok(r) => Report {
+                                design_name: d.name.clone(),
+                                passed: r.passed(),
+                                details: r.details,
+                                rule_id: "UTP007".into(),
+                            },
+                            Err(e) => {
+                                eprintln!("  ✗ {} [probabilistic] ERROR: {}", spec, e);
+                                fail_count += 1;
+                                continue;
+                            }
+                        }
+                    }
+                    Err(e) => { eprintln!("  skip {}: {}", spec, e); skip_count += 1; continue; }
                 }
             }
             _ => {
@@ -1074,6 +1097,25 @@ fn run_gate(
                     }
                     Err(e) => (Report { design_name: "?".into(), passed: false,
                         details: vec![format!("parse error: {}", e)], rule_id: "UTP006".into() }, None),
+                }
+            }
+            "probabilistic" => {
+                match serde_json::from_value::<ir::ProbabilisticDesign>(val) {
+                    Ok(d) => {
+                        match checker.check_probabilistic_design(&d) {
+                            Ok(r) => (Report {
+                                design_name: d.name.clone(),
+                                passed: r.passed(),
+                                details: r.details,
+                                rule_id: "UTP007".into(),
+                            }, None),
+                            Err(e) => (Report { design_name: "?".into(), passed: false,
+                                details: vec![format!("probabilistic check error: {}", e)],
+                                rule_id: "UTP007".into() }, None),
+                        }
+                    }
+                    Err(e) => (Report { design_name: "?".into(), passed: false,
+                        details: vec![format!("parse error: {}", e)], rule_id: "UTP007".into() }, None),
                 }
             }
             _ => (Report {

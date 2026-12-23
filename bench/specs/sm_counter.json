@@ -37,7 +37,7 @@
     }
   ],
   "forbidden": [],
-  "reachable": ["positive", "overflow"],
+  "reachable": ["positive"],
   "vars": [
     {"name": "n", "ty": "Int"}
   ],

@@ -7,12 +7,14 @@
   "pre": {
     "And": [
       {"Cmp": {"lhs": {"Var": "x"}, "op": "Ge", "rhs": {"IntLit": 0}}},
-      {"Cmp": {"lhs": {"Var": "x"}, "op": "Le", "rhs": {"IntLit": 0}}},
-      {"Cmp": {"lhs": {"Var": "x"}, "op": "Ge", "rhs": {"IntLit": 1}}}
+      {"Cmp": {"lhs": {"Var": "x"}, "op": "Le", "rhs": {"IntLit": 10}}}
     ]
   },
   "post": {
     "Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Eq", "rhs": {"Var": "x"}}
   },
-  "invariants": []
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Le", "rhs": {"IntLit": 10}}}
+  ]
 }

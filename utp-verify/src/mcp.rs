@@ -154,6 +154,8 @@ impl UtpServer {
         if val.get("states").is_some() && val.get("transitions").is_some() { return "machine"; }
         if val.get("defs").is_some() && val.get("main").is_some() { return "csp-proc"; }
         if val.get("alphabet").is_some() { return "csp"; }
+        if val.get("post_certain").is_some() || val.get("post_probable").is_some() { return "probabilistic"; }
+        if val.get("type").and_then(|v| v.as_str()) == Some("probabilistic") { return "probabilistic"; }
         if val.get("pre").is_some() && val.get("post").is_some() { return "design"; }
         "unknown"
     }
