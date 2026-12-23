@@ -3,15 +3,24 @@
 /// Every UTP paradigm — Designs, state machines, concurrent systems, CSP
 /// processes — is, in the theory, a predicate over an observation space.
 /// This module defines that shared space and its predicate language so
-/// refinement can be stated uniformly:
+/// refinement can be stated uniformly.
 ///
-///     P ⊑ Q   ⇔   ∀ obs. P(obs) ⇒ Q(obs)
+/// UTP refinement P ⊑ Q (read: "Q refines P", Q is more concrete) is the
+/// predicate ordering: Q implies P as a predicate, i.e. Q's behaviours are
+/// a subset of P's:
 ///
-/// Paradigm IRs compile into `UPred` (see `compile.rs`); `refine.rs`
-/// discharges the implication above through the existing SMT backend.
+///     P ⊑ Q  ⟺  ∀ obs. Q.semantic(obs) ⇒ P.semantic(obs)
+///
+/// This matches the design calculus: [P] ⊑ [Q] iff pre_P ⊢ pre_Q (impl
+/// weakens the precondition) and pre_P ∧ post_Q ⊢ post_P (impl strengthens
+/// the postcondition). Paradigm IRs compile into `UPred` (see `compile.rs`);
+/// `refine.rs` discharges the implication above through the SMT backend.
 
 pub mod compile;
 pub mod refine;
+#[cfg(test)]
+#[cfg(feature = "z3_integration")]
+pub mod integration_tests;
 
 use crate::ir::{Expr, Pred, Ty};
 

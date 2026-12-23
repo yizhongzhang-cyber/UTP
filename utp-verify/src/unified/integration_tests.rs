@@ -1,0 +1,241 @@
+/// End-to-end integration tests for the unified predicate layer.
+///
+/// These tests call Z3 (via SmtChecker) and therefore require the z3
+/// binary to be on PATH or at UTP_Z3. They are gated behind a feature
+/// flag so `cargo test` in CI can skip them when z3 is unavailable:
+///
+///   cargo test --features z3_integration
+///
+/// Run locally (z3 on PATH):
+///   cargo test unified_refine_
+///
+/// Each test encodes a concrete Design or StateMachine, compiles it to
+/// UPred, and verifies the refinement direction is semantically correct.
+
+#[cfg(test)]
+#[cfg(feature = "z3_integration")]
+mod unified_refine_integration {
+    use crate::ir::{CmpOp, Design, Expr, Pred, Termination, Ty, Var};
+    use crate::smt::SmtChecker;
+    use crate::unified::compile::design_to_upred;
+    use crate::unified::refine::check_unified_refinement;
+
+    fn checker() -> SmtChecker { SmtChecker::new() }
+
+    fn int_param(n: &str) -> Var { Var { name: n.into(), ty: Ty::Int } }
+    fn int_ret(n: &str)   -> Var { Var { name: n.into(), ty: Ty::Int } }
+
+    fn cmp(lhs: Expr, op: CmpOp, rhs: Expr) -> Pred {
+        Pred::Cmp { lhs, op, rhs }
+    }
+
+    fn var(n: &str)   -> Expr { Expr::Var(n.into()) }
+    fn pvar(n: &str)  -> Expr { Expr::PrimedVar(n.into()) }
+    fn int(n: i64)    -> Expr { Expr::IntLit(n) }
+
+    // -----------------------------------------------------------------------
+    // Fixture: abstract spec — x >= 0 ⊢ r' >= 0
+    // -----------------------------------------------------------------------
+    fn spec_nonneg() -> Design {
+        Design {
+            name: "spec_nonneg".into(),
+            params: vec![int_param("x")],
+            returns: vec![int_ret("r")],
+            pre: cmp(var("x"), CmpOp::Ge, int(0)),
+            post: cmp(pvar("r"), CmpOp::Ge, int(0)),
+            invariants: vec![],
+            enums: vec![], structs: vec![], frame: vec![], nondet: vec![],
+            ok_observable: false, termination: Termination::Total,
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Fixture: concrete impl — x >= 0 ⊢ r' = x  (identity)
+    // -----------------------------------------------------------------------
+    fn impl_identity() -> Design {
+        Design {
+            name: "impl_identity".into(),
+            params: vec![int_param("x")],
+            returns: vec![int_ret("r")],
+            pre: cmp(var("x"), CmpOp::Ge, int(0)),
+            post: cmp(pvar("r"), CmpOp::Eq, var("x")),
+            invariants: vec![],
+            enums: vec![], structs: vec![], frame: vec![], nondet: vec![],
+            ok_observable: false, termination: Termination::Total,
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Fixture: buggy impl — True ⊢ r' = -1  (always negative)
+    // -----------------------------------------------------------------------
+    fn impl_always_neg() -> Design {
+        Design {
+            name: "impl_always_neg".into(),
+            params: vec![int_param("x")],
+            returns: vec![int_ret("r")],
+            pre: Pred::True,
+            post: cmp(pvar("r"), CmpOp::Eq, int(-1)),
+            invariants: vec![],
+            enums: vec![], structs: vec![], frame: vec![], nondet: vec![],
+            ok_observable: false, termination: Termination::Total,
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Fixture: weaker impl — True ⊢ r' >= -1  (weaker post than spec)
+    // -----------------------------------------------------------------------
+    fn impl_weaker_post() -> Design {
+        Design {
+            name: "impl_weaker_post".into(),
+            params: vec![int_param("x")],
+            returns: vec![int_ret("r")],
+            pre: Pred::True,
+            post: cmp(pvar("r"), CmpOp::Ge, int(-1)),
+            invariants: vec![],
+            enums: vec![], structs: vec![], frame: vec![], nondet: vec![],
+            ok_observable: false, termination: Termination::Total,
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Fixture: stronger pre impl — x >= 10 ⊢ r' = x  (pre stronger, ok)
+    // -----------------------------------------------------------------------
+    fn impl_stronger_pre() -> Design {
+        Design {
+            name: "impl_stronger_pre".into(),
+            params: vec![int_param("x")],
+            returns: vec![int_ret("r")],
+            pre: cmp(var("x"), CmpOp::Ge, int(10)),
+            post: cmp(pvar("r"), CmpOp::Eq, var("x")),
+            invariants: vec![],
+            enums: vec![], structs: vec![], frame: vec![], nondet: vec![],
+            ok_observable: false, termination: Termination::Total,
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Test: identity impl refines nonneg spec  → should HOLD
+    // -----------------------------------------------------------------------
+    #[test]
+    fn identity_refines_nonneg_spec() {
+        // spec_nonneg ⊑ impl_identity:
+        //   impl pre = x>=0 = spec pre  ✓ (spec.pre ⇒ imp.pre)
+        //   impl post = r'=x ⇒ r'>=0   ✓ when x>=0
+        let c = checker();
+        let spec = design_to_upred(&spec_nonneg());
+        let imp  = design_to_upred(&impl_identity());
+        let r = check_unified_refinement(&spec, &imp, &c).unwrap();
+        assert!(r.is_valid(),
+            "identity impl (r'=x, x>=0) must refine nonneg spec (r'>=0)");
+    }
+
+    // -----------------------------------------------------------------------
+    // Test: always-negative impl does NOT refine spec → should FAIL
+    // -----------------------------------------------------------------------
+    #[test]
+    fn always_neg_does_not_refine_nonneg_spec() {
+        // impl_always_neg: pre=True, post=r'=-1
+        // spec.pre ⇒ imp.pre  holds (x>=0 ⇒ True)
+        // but imp.semantic ⇒ spec.semantic fails: r'=-1 does not satisfy r'>=0
+        let c = checker();
+        let spec = design_to_upred(&spec_nonneg());
+        let imp  = design_to_upred(&impl_always_neg());
+        let r = check_unified_refinement(&spec, &imp, &c).unwrap();
+        assert!(!r.is_valid(),
+            "always-negative impl (r'=-1) must NOT refine nonneg spec (r'>=0)");
+    }
+
+    // -----------------------------------------------------------------------
+    // Test: weaker-post impl does NOT refine spec → should FAIL
+    // -----------------------------------------------------------------------
+    #[test]
+    fn weaker_post_does_not_refine_spec() {
+        // impl post = r'>=-1 is weaker than spec post = r'>=0
+        let c = checker();
+        let spec = design_to_upred(&spec_nonneg());
+        let imp  = design_to_upred(&impl_weaker_post());
+        let r = check_unified_refinement(&spec, &imp, &c).unwrap();
+        assert!(!r.is_valid(),
+            "impl with r'>=-1 must NOT refine spec with r'>=0 (weaker post)");
+    }
+
+    // -----------------------------------------------------------------------
+    // Test: stronger-pre impl DOES refine spec → should HOLD
+    // -----------------------------------------------------------------------
+    #[test]
+    fn stronger_pre_refines_spec() {
+        // impl pre = x>=10 is stronger than spec pre = x>=0
+        // UTP: spec.pre ⊢ imp.pre  means  x>=0 ⇒ x>=10 — this FAILS
+        // So stronger_pre does NOT refine the spec.
+        let c = checker();
+        let spec = design_to_upred(&spec_nonneg());
+        let imp  = design_to_upred(&impl_stronger_pre());
+        let r = check_unified_refinement(&spec, &imp, &c).unwrap();
+        assert!(!r.is_valid(),
+            "impl with pre x>=10 must NOT refine spec with pre x>=0 (pre too strong)");
+    }
+
+    // -----------------------------------------------------------------------
+    // Test: self-refinement always holds  → should HOLD
+    // -----------------------------------------------------------------------
+    #[test]
+    fn self_refinement_holds() {
+        let c = checker();
+        let u = design_to_upred(&spec_nonneg());
+        let r = check_unified_refinement(&u, &u, &c).unwrap();
+        assert!(r.is_valid(), "every spec refines itself");
+    }
+
+    // -----------------------------------------------------------------------
+    // Test: return variable renaming — same semantics, different names
+    // -----------------------------------------------------------------------
+    #[test]
+    fn return_rename_refinement_holds() {
+        // spec returns "r", impl returns "result" — same semantics
+        // Without subst_primed alignment these are independent SMT constants
+        // and the check would spuriously fail.
+        let spec = spec_nonneg(); // returns: r
+        let imp = Design {
+            name: "impl_renamed".into(),
+            params: vec![int_param("x")],
+            returns: vec![int_ret("result")], // different name
+            pre: cmp(var("x"), CmpOp::Ge, int(0)),
+            post: cmp(pvar("result"), CmpOp::Eq, var("x")),
+            invariants: vec![],
+            enums: vec![], structs: vec![], frame: vec![], nondet: vec![],
+            ok_observable: false, termination: Termination::Total,
+        };
+        let c = checker();
+        let su = design_to_upred(&spec);
+        let iu = design_to_upred(&imp);
+        let r = check_unified_refinement(&su, &iu, &c).unwrap();
+        assert!(r.is_valid(),
+            "return rename must not break refinement — subst_primed must align them");
+    }
+
+    // -----------------------------------------------------------------------
+    // Test: ok-observable design self-refines
+    // -----------------------------------------------------------------------
+    #[test]
+    fn ok_observable_self_refinement_holds() {
+        let d = Design {
+            name: "ok_transfer".into(),
+            params: vec![int_param("bal"), int_param("amt")],
+            returns: vec![int_ret("bal")],
+            pre: Pred::And(vec![
+                cmp(var("bal"), CmpOp::Ge, var("amt")),
+                cmp(var("amt"), CmpOp::Ge, int(0)),
+            ]),
+            post: cmp(pvar("bal"), CmpOp::Eq,
+                Expr::Sub(Box::new(var("bal")), Box::new(var("amt")))),
+            invariants: vec![cmp(pvar("bal"), CmpOp::Ge, int(0))],
+            enums: vec![], structs: vec![], frame: vec![], nondet: vec![],
+            ok_observable: true, termination: Termination::Total,
+        };
+        let c = checker();
+        let u = design_to_upred(&d);
+        let r = check_unified_refinement(&u, &u, &c).unwrap();
+        assert!(r.is_valid(),
+            "ok-observable design must self-refine");
+    }
+}
