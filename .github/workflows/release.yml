@@ -143,6 +143,15 @@ jobs:
             You vibe-code in seconds — UTP Verify proves whether the result
             actually does what you said, or hands you a concrete counterexample.
 
+            ### What's new in v0.6.0
+
+            - **ok/ok' healthiness** — Design specs can declare `ok_observable` and `termination`;
+              the checker flags H2 abort paths such as a zero divisor.
+            - **Unified refinement query** — when both sides enable `ok_observable`, refinement
+              uses one complete-implication query instead of three independent checks.
+            - **Bounded for-range translation** — `for i in range(n)` closed forms in `py_translate`.
+            - **Pure builtins** — `len`, `abs`, `min`, and `max` translate without LLM calls.
+
             ### What's new in v0.5.2
 
             - **Incremental scan** — `--resume` re-verifies functions in files whose hash changed

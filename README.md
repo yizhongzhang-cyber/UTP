@@ -13,11 +13,11 @@
 
 # UTP Verify
 
-**Version 0.5.2**
+**Version 0.6.0**
 
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Point it at a vibe-coded project; it walks the source tree, understands what the project does, proves each function correct or hands you a Z3 counterexample, and writes a persistent ledger and a self-contained HTML report.
 
-### What's new in 0.6.0-dev
+### What's new in 0.6.0
 
 - **ok/ok' healthiness** — Design specs can now declare `"ok_observable": true` and `"termination": "Total"`. The checker then runs H2 abort-path detection: for every division/modulo in the postcondition it asks Z3 whether the precondition permits a zero divisor, and surfaces potential abort paths before they produce false positives.
 - **Unified refinement query** — when both spec and impl enable ok_observable, `check refine` replaces the three independent Z3 sub-queries with a single complete-implication query (`spec.pre ∧ impl.post ⊢ impl.pre ∧ spec.post`), eliminating the cross-term false positives that the independent path was susceptible to.
