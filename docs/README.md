@@ -10,9 +10,9 @@ UTP Verify 是面向 AI 生成代码的形式化验证工具。指向一个 vibe
 
 ## 0.7.0 更新
 
-- **统一谓词层**：每种 UTP 范式（Design、StateMachine）现在编译成统一的 `UPred`（谓词 + 观察空间 + 健全性合取项）。精化关系统一表述为 `spec ⊑ imp ⟺ ∀ obs. imp.semantic(obs) ⇒ spec.semantic(obs)`。Design⊑Design 委托给旧版四条义务（前置减弱、后置加强、安全性、不变量），统一路径不会弱于 `refine` 命令。
-- **`unified-refine` CLI 子命令**：`utp-verify unified-refine --chain req.json arch.json impl.json`，逐条检查有序精化链路，Design 与 StateMachine 可混用。
-- **MCP `check_refinement_chain`**：第 11 个 MCP 工具，接受规格文件列表，逐条报告 ✓/✗。
+- **统一谓词层**：Design 与 StateMachine 规格现在编译成统一的 `UPred`（谓词 + 观察空间 + 健全性合取项）。Design⊑Design 委托给旧版四条义务（前置减弱、后置加强、安全性、不变量），统一路径不会弱于 `refine` 命令。
+- **`unified-refine` CLI 子命令**：`utp-verify unified-refine --chain req.json impl.json`，逐条检查有序精化链路。本版本正式支持 Design 到 Design；Design 与 StateMachine 混链可以读入，但还不是完整的跨范式证明。
+- **MCP `check_refinement_chain`**：第 11 个 MCP 工具，接受规格文件列表，逐条报告 ✓/✗。Design 到 Design 与 `refine` 使用同一套义务。
 - **spec_quality 评分器**（`tools/spec_quality.py`）：对后置条件覆盖率和前置条件强度打分（[0,1]），低于 0.6 触发自动 `--voted` 重跑（需设置 `UTP_MODELS`）。21/21 测试。
 - **`range(a,b)` 与嵌套循环**（`py_translate`）：`range(a,b)` 闭式求和 `m*a + m*(m-1)//2`；嵌套循环内层增量乘以外层次数；支持 `len/abs/min/max` 内建。63/63 测试。
 - **Lean 4 H1/H2 健全性证书**：`lean/HealthinessCert.lean` 命题级证明 H1（`¬ok ⊢ ¬ok'`）与 H2-Total（`ok ∧ pre ⊢ ok'`），包含除零中止路径形态。
@@ -55,7 +55,7 @@ UTP Verify 是面向 AI 生成代码的形式化验证工具。指向一个 vibe
 - 项目网站：https://yizhongzhang-cyber.github.io/UTP/
 - 仓库首页说明：[README.md](../README.md)
 - 源码仓库：https://github.com/yizhongzhang-cyber/UTP
-- 下载 v0.7.0：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.7.0/utp-verify-v0.7.0-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.7.0/utp-verify-v0.7.0-linux-x64.tar.gz)
+- 下载 v0.6.0：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.6.0/utp-verify-v0.6.0-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.6.0/utp-verify-v0.6.0-linux-x64.tar.gz)
 - 参与贡献：[CONTRIBUTING.md](../CONTRIBUTING.md)
 - 更新与发布：[RELEASING.md](RELEASING.md)
 
@@ -106,6 +106,7 @@ python run.py --file examples\banking.py --func transfer `
 |---|---|
 | `check` | 检查 Design 规格的前置/后置条件与不变量 |
 | `refine` | 检查实现是否精化规格 |
+| `unified-refine` | 检查有序 Design 精化链；Design 到 Design 与 `refine` 使用同一套义务 |
 | `machine` | 状态机 safety / liveness / LTL / 活锁 |
 | `concurrent` | 并发系统联合不变量、死锁、活锁 |
 | `protocol` | 服务接口兼容性 |

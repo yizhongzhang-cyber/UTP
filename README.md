@@ -19,9 +19,9 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 
 ### What's new in 0.7.0
 
-- **Unified predicate layer** — every UTP paradigm (Design, StateMachine) compiles to a common `UPred` over an observation space. Refinement is now stated uniformly: `spec ⊑ imp ⟺ ∀ obs. imp.semantic(obs) ⇒ spec.semantic(obs)`. Design⊑Design delegates to the full legacy obligation set (pre-weakening, post-strengthening, safety, invariants) so the unified path is never weaker than the classic `refine` command.
-- **`unified-refine` CLI subcommand** — `utp-verify unified-refine --chain req.json arch.json impl.json` checks every consecutive link in an ordered refinement chain. Designs and StateMachines mix freely.
-- **MCP `check_refinement_chain`** — 11th MCP tool; accepts a JSON array of spec files and reports per-link ✓/✗.
+- **Unified predicate layer** — Design and StateMachine specs compile to a common `UPred` over an observation space. Design⊑Design delegates to the full legacy obligation set (pre-weakening, post-strengthening, safety, invariants) so the unified path is never weaker than the classic `refine` command.
+- **`unified-refine` CLI subcommand** — `utp-verify unified-refine --chain req.json impl.json` checks every consecutive link in an ordered refinement chain. Design-to-Design links are the supported path in this release; mixed Design/StateMachine chains are accepted as input but are not yet a complete cross-paradigm proof.
+- **MCP `check_refinement_chain`** — 11th MCP tool; accepts a JSON array of spec files and reports per-link ✓/✗. Design-to-Design links use the same obligations as `refine`.
 - **spec_quality scorer** (`tools/spec_quality.py`) — scores postcondition coverage and precondition strength in [0, 1]; LOW_QUALITY (< 0.6) triggers automatic `--voted` re-run when `UTP_MODELS` is set.
 - **`range(a,b)` and nested loops** (`py_translate`) — closed-form sum `m*a + m*(m-1)//2`; nested loop inner delta multiplied by outer count; `len/abs/min/max` as IR primitives. 63/63 tests.
 - **Lean 4 H1/H2 certificates** — `lean/HealthinessCert.lean` proves H1 (`¬ok ⊢ ¬ok'`) and H2-Total (`ok ∧ pre ⊢ ok'`) propositionally; goals closed by `simp_all` or `omega`.
@@ -59,7 +59,7 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 
 <p align="center">
   <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> ·
-  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.7.0</a> ·
+  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.6.0</a> ·
   <a href="docs/README.md">中文文档</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="docs/RELEASING.md">Releasing</a> ·
@@ -432,6 +432,9 @@ utp-verify check --spec spec.json
 # Refinement: does implementation satisfy spec?
 utp-verify refine --spec spec.json --imp impl.json
 
+# Ordered Design refinement chain (v0.7.0)
+utp-verify unified-refine --chain req.json impl.json
+
 # Same checks, plus a standalone Lean 4 proof certificate
 # (omega re-proof of the obligation; `lean file.lean` exits 0 on success)
 utp-verify check --spec spec.json --lean-out cert.lean
@@ -487,6 +490,7 @@ Tools exposed (all accept a JSON string or a path to a .json file):
 | `check_complete` | Spec completeness (pre too strong / post too weak) |
 | `check_csp` | Reactive/CSP process healthiness (R1/R2/R3min, deadlock) |
 | `check_csp_refinement` | CSP trace-inclusion refinement: Q ⊑_T P |
+| `check_refinement_chain` | Ordered refinement chain; Design-to-Design uses the same obligations as `refine` |
 | `batch_dir` | Batch-verify a directory (`dir`, optional `filter` glob) |
 | `spec_diff` | Semantic diff: EQUIVALENT / STRENGTHENING / BREAKING / INCOMPATIBLE |
 
@@ -538,7 +542,7 @@ UTP Verify has three layers. The **IR layer** (Rust `ir/mod.rs`) encodes program
 ```
 utp-verify/          Rust core (cargo build --release)
   src/main.rs        CLI: check / refine / machine / concurrent / protocol / complete / probabilistic / csp / batch / gate / demo
-  src/mcp.rs         MCP server (9 tools) for Cursor / Claude Code / Codex CLI
+  src/mcp.rs         MCP server (11 tools) for Cursor / Claude Code / Codex CLI
   src/ir/            UTP predicate IR (14 types, BigLit, MapDelete, SetRemove)
   src/smt/           Z3 encoding and dispatch (bound expansion for Map/Set quantifiers)
   src/report/        Result formatting (SARIF, JSON, text)
