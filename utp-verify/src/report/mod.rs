@@ -53,6 +53,16 @@ impl Report {
                 "  ⚠ Precondition is unsatisfiable — spec is vacuous (no input can trigger it)".into(),
                 "  Fix: review the precondition; it currently admits no inputs.".into(),
             ],
+            CheckResult::HealthinessViolation(notes) => {
+                let mut d = vec![
+                    format!("✗ Healthiness violation (H1/H2) found in `{}`", design.name),
+                ];
+                for n in notes {
+                    d.push(format!("  ⚠ {}", n.trim_start()));
+                }
+                d.push("  Fix: strengthen the precondition to exclude abort paths (e.g. require divisors to be nonzero), or mark the design Partial if non-termination is intended.".into());
+                d
+            },
         };
         Report {
             design_name: design.name.clone(),
@@ -80,6 +90,17 @@ impl Report {
         }
         if !result.invariants_hold {
             details.push("  ✗ Invariant obligation failed: implementation does not preserve the spec's data invariants for all inputs it accepts".into());
+        }
+        // v0.6.0: unified single-query refinement verdict.
+        if let Some(u) = result.unified_holds {
+            if u {
+                details.push("  ✓ Unified refinement query holds: spec.pre ∧ impl.post ⇒ impl.pre ∧ spec.post ∧ spec invariants (single Z3 implication)".into());
+            } else {
+                details.push("  ✗ Unified refinement query failed: there is a state satisfying spec.pre ∧ impl.post that violates impl.pre, spec.post, or the spec invariants".into());
+            }
+        }
+        for note in &result.healthiness_notes {
+            details.push(format!("  ✗ {}", note.trim_start()));
         }
         if passed {
             details.push("  ✓ All refinement obligations hold (pre, post, safety, invariants)".into());

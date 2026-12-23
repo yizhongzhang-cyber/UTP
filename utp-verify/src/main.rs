@@ -1966,6 +1966,8 @@ fn run_demo() -> Result<()> {
         structs: vec![],
         frame: vec![],
         nondet: vec![],
+        ok_observable: false,
+        termination: crate::ir::Termination::Total,
     };
 
     println!("Case 1: Correct transfer implementation");

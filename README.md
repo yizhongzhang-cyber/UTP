@@ -17,6 +17,14 @@
 
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Point it at a vibe-coded project; it walks the source tree, understands what the project does, proves each function correct or hands you a Z3 counterexample, and writes a persistent ledger and a self-contained HTML report.
 
+### What's new in 0.6.0-dev
+
+- **ok/ok' healthiness** — Design specs can now declare `"ok_observable": true` and `"termination": "Total"`. The checker then runs H2 abort-path detection: for every division/modulo in the postcondition it asks Z3 whether the precondition permits a zero divisor, and surfaces potential abort paths before they produce false positives.
+- **Unified refinement query** — when both spec and impl enable ok_observable, `check refine` replaces the three independent Z3 sub-queries with a single complete-implication query (`spec.pre ∧ impl.post ⊢ impl.pre ∧ spec.post`), eliminating the cross-term false positives that the independent path was susceptible to.
+- **Bounded for-range translation** (`py_translate`) — `for i in range(n): acc += expr` now translates deterministically to closed-form IR: `acc + n * expr` (constant body), `acc + n*(n-1)//2` (sum of indices), `acc + k*n*(n-1)//2` (weighted sum). No quantifiers emitted.
+- **Pure builtins** (`py_translate`) — `len(x)`, `abs(x)`, `min(a, b)`, `max(a, b)` translate to `SeqLen`/`StrLen`, `Abs`, and the arithmetic identities `(a+b±|a−b|)//2`.
+- **py_translate test suite**: 54/54 (was 38/38 before v0.6.0 additions).
+
 ### What's new in 0.5.2
 
 - **Incremental scan**: file-hash change detection — `--resume` now re-verifies functions in modified files automatically; unchanged files are still skipped

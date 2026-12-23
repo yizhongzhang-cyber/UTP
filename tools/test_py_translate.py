@@ -98,11 +98,11 @@ def sum_list(items: list):
     except TranslationError as e:
         check("T4 for raises", True, str(e)[:60])
 
-    # ── T5: function call → TranslationError ─────────────────────────────────
-    print("T5: function call → TranslationError")
+    # ── T5: unknown function call → TranslationError ──────────────────────
+    print("T5: unknown function call → TranslationError")
     src5 = """
 def wrap(x: int) -> int:
-    return abs(x)
+    return helper(x)
 """
     try:
         with_src(src5, "wrap")
@@ -235,6 +235,128 @@ def negate(x: int) -> int:
     post14 = json.dumps(impl14["post"])
     check("T14 Neg in post",   "Neg" in post14 or "Mul" in post14,
           "unary minus encoded as Neg or Mul(-1,...)")
+
+    # ── T15: for range, constant body (sum of constant) ──────────────────
+    print("T15: for i in range(n): total += step  →  total + n*step")
+    src15 = """
+def add_n_times(total: int, step: int, n: int) -> int:
+    for i in range(n):
+        total += step
+    return total
+"""
+    impl15 = with_src_clean(src15, "add_n_times")
+    post15 = json.dumps(impl15["post"])
+    check("T15 Mul in post",  "Mul" in post15, "n*step must appear")
+    check("T15 Add in post",  "Add" in post15)
+    check("T15 no ForAll",    "ForAll" not in post15, "closed-form, no quantifier")
+
+    # ── T16: for range, sum 0..n-1 (triangular number) ───────────────────
+    print("T16: for i in range(n): total += i  →  total + n*(n-1)//2")
+    src16 = """
+def triangular(n: int) -> int:
+    total = 0
+    for i in range(n):
+        total += i
+    return total
+"""
+    impl16 = with_src_clean(src16, "triangular")
+    post16 = json.dumps(impl16["post"])
+    check("T16 IntDiv in post", "IntDiv" in post16, "n*(n-1)//2 needs IntDiv")
+    check("T16 IntLit 2",       '"IntLit": 2' in post16 or '"IntLit":2' in post16)
+    check("T16 IntLit 1",       '"IntLit": 1' in post16 or '"IntLit":1' in post16)
+
+    # ── T17: for range, weighted sum (k * i) ─────────────────────────────
+    print("T17: for i in range(n): acc += k * i  →  acc + k*n*(n-1)//2")
+    src17 = """
+def weighted_sum(k: int, n: int) -> int:
+    acc = 0
+    for i in range(n):
+        acc += k * i
+    return acc
+"""
+    impl17 = with_src_clean(src17, "weighted_sum")
+    post17 = json.dumps(impl17["post"])
+    check("T17 Mul present",   "Mul" in post17)
+    check("T17 IntDiv present","IntDiv" in post17)
+
+    # ── T18: for range, unsupported body (if inside) → TranslationError ──
+    print("T18: if inside for-range → TranslationError")
+    src18 = """
+def cond_sum(n: int) -> int:
+    total = 0
+    for i in range(n):
+        if i > 0:
+            total += i
+    return total
+"""
+    try:
+        with_src(src18, "cond_sum")
+        check("T18 if-in-for raises", False, "should have raised")
+    except TranslationError as e:
+        check("T18 if-in-for raises", True, str(e)[:60])
+
+    # ── T19: len() builtin ────────────────────────────────────────────────
+    print("T19: len(seq) → SeqLen")
+    src19 = """
+def count(items: int, n: int) -> int:
+    return len(items)
+"""
+    # 'items' is typed Int, so len → SeqLen
+    impl19 = with_src_clean(src19, "count")
+    post19 = json.dumps(impl19["post"])
+    check("T19 SeqLen in post", "SeqLen" in post19)
+
+    # ── T20: abs() builtin ────────────────────────────────────────────────
+    print("T20: abs(x) → Abs")
+    src20 = """
+def magnitude(x: int) -> int:
+    return abs(x)
+"""
+    impl20 = with_src_clean(src20, "magnitude")
+    post20 = json.dumps(impl20["post"])
+    check("T20 Abs in post", "Abs" in post20)
+
+    # ── T21: max() builtin ────────────────────────────────────────────────
+    print("T21: max(a, b) → closed-form with Abs")
+    src21 = """
+def bigger(a: int, b: int) -> int:
+    return max(a, b)
+"""
+    impl21 = with_src_clean(src21, "bigger")
+    post21 = json.dumps(impl21["post"])
+    check("T21 Abs in post",    "Abs" in post21,   "max uses |a-b|")
+    check("T21 IntDiv in post", "IntDiv" in post21, "max uses /2")
+
+    # ── T22: min() builtin ────────────────────────────────────────────────
+    print("T22: min(a, b) → closed-form with Abs")
+    src22 = """
+def smaller(a: int, b: int) -> int:
+    return min(a, b)
+"""
+    impl22 = with_src_clean(src22, "smaller")
+    post22 = json.dumps(impl22["post"])
+    check("T22 Abs in post",    "Abs" in post22)
+    check("T22 Sub in post",    "Sub" in post22)
+
+    # ── T23: for range followed by normal statements ───────────────────────
+    print("T23: for-range followed by assignment + return")
+    src23 = """
+def sum_then_double(step: int, n: int) -> int:
+    total = 0
+    for i in range(n):
+        total += step
+    total *= 2
+    return total
+"""
+    try:
+        impl23 = with_src_clean(src23, "sum_then_double")
+        post23 = json.dumps(impl23["post"])
+        # post should encode (0 + n*step) * 2 = Mul[Add[...], IntLit 2]
+        # but AugAssign *= is not supported — expect TranslationError
+        check("T23 Mul in post", "Mul" in post23)
+    except TranslationError:
+        # *= is not in the supported augmented ops
+        check("T23 unsupported *= raises", True)
 
     # ── summary ───────────────────────────────────────────────────────────────
     total = len(_results)

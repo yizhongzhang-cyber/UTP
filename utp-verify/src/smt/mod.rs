@@ -52,6 +52,14 @@ impl SmtChecker {
             }
         }
 
+        // ------------------------------------------------------------------ v0.6
+        // H1/H2 healthiness: only for Designs that opted into the ok/ok'
+        // observable encoding. Abort-path detection (zero divisors) runs before
+        // the main query so an abort report is never masked by a Valid verdict.
+        if let Some(violations) = self.check_healthiness(d)? {
+            return Ok(CheckResult::HealthinessViolation(violations));
+        }
+
         // ------------------------------------------------------------------ A5
         // Frame conditions: for every PrimedVar name that appears in post AND
         // names a declared param or return NOT listed in d.frame, synthesise an
@@ -133,6 +141,64 @@ impl SmtChecker {
         }
     }
 
+    /// v0.6.0 — H1/H2 healthiness check for Designs with ok_observable=true.
+    ///
+    /// UTP Designs are predicates over an observation space that includes the
+    /// healthiness observables ok (started) and ok' (terminated normally):
+    ///   H1 — ¬ok ⊢ ¬ok'
+    ///   H2 — ok ∧ pre ⊢ ok'        (Total termination claim)
+    ///
+    /// A pre/post pair written without ok/ok' is H1-healthy by construction,
+    /// and H2-Total reduces to feasibility (pre ∧ post satisfiable — already
+    /// enforced by the main check) PLUS the absence of abort paths under the
+    /// stated precondition. The abort paths detectable at the predicate level
+    /// are division/modulo with a divisor that can be zero: Z3's `div`/`mod`
+    /// are underspecified total functions, so a spec whose precondition
+    /// permits a zero divisor verifies "cleanly" while the real program
+    /// aborts — the classic false positive H2 exists to eliminate.
+    ///
+    /// For every Div/Mod node in the postcondition we ask Z3 whether
+    /// `pre ∧ divisor = 0` is satisfiable. SAT means the precondition admits
+    /// an input on which the program would abort before establishing post,
+    /// i.e. an H2 violation for a Total design. Returns None when healthy.
+    fn check_healthiness(&self, d: &Design) -> Result<Option<Vec<String>>> {
+        use crate::ir::Termination;
+        if !d.ok_observable { return Ok(None); }
+        // H2 only promises ok' for Total designs; Partial/Reactive designs
+        // never claimed normal termination, so abort paths are not violations.
+        if d.termination != Termination::Total { return Ok(None); }
+
+        let divisors = collect_divisors_pred(&d.post);
+        if divisors.is_empty() { return Ok(None); }
+
+        let vars = design_closure_vars(d);
+        let names: Vec<String> = vars.iter().map(|(n, _)| n.clone()).collect();
+        let mut violations: Vec<String> = Vec::new();
+
+        for div in divisors {
+            let div_smt = enc_expr(div)?;
+            let mut script = String::new();
+            script.push_str(&enum_decls(&d.enums));
+            declare_typed(&mut script, &vars, &d.structs);
+            script.push_str(&format!("(assert {})\n", enc_pred(&d.pre)?));
+            script.push_str(&format!("(assert (= {} 0))\n", div_smt));
+            script.push_str("(check-sat)\n");
+            let out = self.run(&script)?;
+            if first_status(&out) == Some("sat") {
+                let mut model_script = script;
+                model_script.push_str("(get-model)\n");
+                let model_out = self.run(&model_script)?;
+                violations.push(
+                    "H2 violation (Total): divisor of a division/modulo in the postcondition can be 0 under the precondition — the program may abort before terminating normally".into(),
+                );
+                if let Ok(CheckResult::Counterexample(w)) = parse_result(&model_out, &names) {
+                    for line in w { violations.push(format!("    {}", line)); }
+                }
+            }
+        }
+        Ok(if violations.is_empty() { None } else { Some(violations) })
+    }
+
     /// Refinement check: imp refines spec iff
     ///   spec.pre => imp.pre   and   imp.post => spec.post
     /// Refinement check: imp refines spec iff
@@ -198,6 +264,63 @@ impl SmtChecker {
         };
         let invariants_hold = spec.invariants.is_empty()
             || self.check_impl_typed(&inv_frame, &inv_conj, &typed_vars, &all_enums, &all_structs)?;
+
+        // ---------------------------------------------------------------- v0.6
+        // Unified single-query refinement: when both designs opt into the
+        // ok/ok' observable encoding, the pre-weakening, post-strengthening
+        // and invariant obligations collapse into ONE complete-implication
+        // Z3 query — the UTP design refinement [P] ⇒ [Q] on the extended
+        // observation space, replacing the three independent queries above:
+        //   unsat( spec.pre ∧ imp.post' ∧
+        //          (¬imp.pre ∨ ¬spec.post ∨ ¬(spec invariants)) )
+        // H2 abort paths of the implementation (zero divisors under the spec
+        // precondition) are surfaced as healthiness notes for Total specs.
+        let mut healthiness_notes: Vec<String> = Vec::new();
+        let unified_holds = if spec.ok_observable && imp.ok_observable {
+            let neg_obligations = {
+                let mut parts = vec![
+                    Pred::Not(Box::new(imp.pre.clone())),
+                    Pred::Not(Box::new(spec.post.clone())),
+                ];
+                if !spec.invariants.is_empty() {
+                    parts.push(Pred::Not(Box::new(inv_conj.clone())));
+                }
+                Pred::Or(parts)
+            };
+            let conj = Pred::And(vec![
+                spec.pre.clone(),
+                imp_post.clone(),
+                neg_obligations,
+            ]);
+            // Surface encoding errors the same way the legacy path does.
+            let holds = self.check_impl_typed(
+                &conj, &Pred::True, &typed_vars, &all_enums, &all_structs,
+            ).unwrap_or(false);
+            // H2 transfer: the implementation must not introduce abort paths
+            // outside what the spec's precondition already excludes.
+            if holds && spec.termination == crate::ir::Termination::Total {
+                for div in collect_divisors_pred(&imp_post) {
+                    let div_smt = enc_expr(div)?;
+                    let mut script = String::new();
+                    script.push_str(&enum_decls(&all_enums));
+                    declare_typed(&mut script, &typed_vars, &all_structs);
+                    script.push_str(&format!("(assert {})\n", enc_pred(&spec.pre)?));
+                    script.push_str(&format!("(assert {})\n", enc_pred(&imp.pre)?));
+                    script.push_str(&format!("(assert (= {} 0))\n", div_smt));
+                    script.push_str("(check-sat)\n");
+                    let out = self.run(&script)?;
+                    if first_status(&out) == Some("sat") {
+                        healthiness_notes.push(
+                            "H2 abort path: implementation divides by an expression that can be 0 under the spec precondition — refinement would not preserve Total termination".into(),
+                        );
+                    }
+                }
+            }
+            Some(holds && healthiness_notes.is_empty())
+        } else {
+            None
+        };
+
         Ok(RefinementResult {
             impl_name: imp.name.clone(),
             spec_name:  spec.name.clone(),
@@ -205,6 +328,8 @@ impl SmtChecker {
             post_holds,
             safety_holds,
             invariants_hold,
+            unified_holds,
+            healthiness_notes,
         })
     }
 
@@ -362,6 +487,8 @@ impl SmtChecker {
             structs: d.structs.clone(),
             frame: vec![],
             nondet: vec![],
+            ok_observable: false,
+            termination: crate::ir::Termination::Total,
         };
         let certain_result = self.check_design(&certain_design)?;
         let certain_passed = matches!(certain_result, CheckResult::Valid);
@@ -383,99 +510,101 @@ impl SmtChecker {
         }
         details.push(format!("✓ post_certain verified for `{}`", d.name));
 
-        // Probabilistic check: expand `n` independent outcome symbol sets.
-        // For each outcome i, declare primed variables <name>__out<i>.
-        // Build a counting term and assert count >= ceil(threshold * n).
+        // Probabilistic check (v0.6.0 sound encoding).
+        //
+        // A deterministic design observed through `outcomes` symbolic outcome
+        // sets either CAN satisfy post_probable under pre (probability mass 1)
+        // or cannot (mass 0).  The previous bounded-expansion counting query
+        // only established that the BEST CASE reaches the threshold, which is
+        // unsound for thresholds near 1 — prob_fail.json (threshold 1.0,
+        // result == 42 unforced) passed although the obligation is violated.
+        // Threshold-cased obligations instead:
+        //   t >= 1  — validity: pre ⇒ post_probable must hold for every state
+        //   0 < t < 1 — satisfiability: pre ∧ post_probable is feasible
+        //               (best-case mass 1 meets any sub-unit threshold)
+        //   t <= 0  — vacuous: nothing to discharge
         let n = d.outcomes.max(1) as usize;
-        let min_ok = ((d.threshold * n as f64).ceil() as usize).max(1);
-
-        // Collect typed variables for pre-state (params only)
-        let mut vars: Vec<(String, Ty)> = Vec::new();
-        for v in &d.params {
-            vars.push((v.name.clone(), v.ty.clone()));
-        }
-
-        let mut script = String::new();
-        script.push_str(&enum_decls(&d.enums));
-
-        // Declare pre-state variables
-        for (name, ty) in &vars {
-            let sort = smt_sort(ty);
-            script.push_str(&format!("(declare-fun {} () {})\n", name, sort));
-        }
-        // Assert pre
-        script.push_str(&format!("(assert {})\n", enc_pred(&d.pre)?));
-
-        // For each outcome, declare post-state variables and build satisfiability flag
-        // We use a Bool variable __sat_i for each outcome
-        for i in 0..n {
+        let probable_passed = if d.threshold <= 0.0 {
+            details.push("✓ threshold ≤ 0: probabilistic obligation vacuous".into());
+            true
+        } else {
+            // Typed universe: params plus returns as post-state symbols
+            // (<name>_post), matching enc_pred's PrimedVar encoding.
+            let mut pvars: Vec<(String, Ty)> = Vec::new();
+            for v in &d.params {
+                pvars.push((v.name.clone(), v.ty.clone()));
+            }
             for v in &d.returns {
-                let sort = smt_sort(&v.ty);
-                // Post-state symbol for outcome i: <name>__p<i>
-                script.push_str(&format!("(declare-fun {}__p{} () {})\n", v.name, i, sort));
+                pvars.push((format!("{}{}", v.name, POST), v.ty.clone()));
             }
-        }
+            // Free-variable closure so LLM specs with undeclared names declare.
+            let mut acc: BTreeSet<String> = BTreeSet::new();
+            scan_pred(&d.pre, &mut acc);
+            scan_pred(&d.post_probable, &mut acc);
+            for name in acc {
+                let sym = format!("{}{}", name, POST);
+                if !pvars.iter().any(|(n, _)| n == &name || n == &sym) {
+                    pvars.push((name, Ty::Int));
+                }
+            }
 
-        // Build ITE counting: (ite <post_probable substituted for outcome i> 1 0)
-        // We need to substitute PrimedVar(name) → <name>__p<i> in post_probable
-        let mut ite_parts: Vec<String> = Vec::new();
-        for i in 0..n {
-            // Rewrite post_probable: replace each PrimedVar(x) with Var(x__p<i>)
-            let subst_map: std::collections::HashMap<String, String> = d.returns.iter()
-                .map(|v| (v.name.clone(), format!("{}__p{}", v.name, i)))
-                .collect();
-            let post_i = subst_primed_to_var(&d.post_probable, &subst_map);
-            let post_i_smt = enc_pred(&post_i)?;
-            ite_parts.push(format!("(ite {} 1 0)", post_i_smt));
-        }
-
-        // Declare count
-        script.push_str("(declare-fun __prob_count () Int)\n");
-        let count_sum = if ite_parts.len() == 1 {
-            ite_parts[0].clone()
-        } else {
-            format!("(+ {})", ite_parts.join(" "))
-        };
-        script.push_str(&format!("(assert (= __prob_count {}))\n", count_sum));
-        script.push_str(&format!("(assert (>= __prob_count {}))\n", min_ok));
-        script.push_str("(check-sat)\n");
-
-        let out = self.run(&script)?;
-        let probable_passed = match first_status(&out) {
-            Some("sat")   => true,   // it IS possible to satisfy the threshold → ok
-            Some("unsat") => false,  // impossible to meet threshold → violation
-            _ => {
-                details.push(format!("? probabilistic check inconclusive for `{}`", d.name));
-                return Ok(ProbCheckResult {
-                    name: d.name.clone(),
-                    certain_passed: true,
-                    probable_passed: false,
-                    threshold: d.threshold,
-                    outcomes: d.outcomes,
-                    details,
-                });
+            if d.threshold >= 1.0 {
+                let holds = self.check_impl_typed(
+                    &d.pre, &d.post_probable, &pvars, &d.enums, &d.structs,
+                ).unwrap_or(false);
+                if holds {
+                    details.push(format!(
+                        "✓ post_probable holds with probability 1 (threshold {:.0}%): pre ⇒ post_probable is valid",
+                        d.threshold * 100.0
+                    ));
+                } else {
+                    details.push(format!(
+                        "✗ post_probable violated at threshold {:.0}%: pre does not force post_probable — a satisfying state exists that misses it",
+                        d.threshold * 100.0
+                    ));
+                }
+                holds
+            } else {
+                // Satisfiability of pre ∧ post_probable over the typed universe.
+                let mut script = String::new();
+                script.push_str(&enum_decls(&d.enums));
+                declare_typed(&mut script, &pvars, &d.structs);
+                script.push_str(&format!("(assert {})\n", enc_pred(&d.pre)?));
+                script.push_str(&format!("(assert {})\n", enc_pred(&d.post_probable)?));
+                script.push_str("(check-sat)\n");
+                let out = self.run(&script)?;
+                match first_status(&out) {
+                    Some("sat") => {
+                        details.push(format!(
+                            "✓ post_probable attainable under pre (best-case probability 1 ≥ threshold {:.0}%)",
+                            d.threshold * 100.0
+                        ));
+                        true
+                    }
+                    Some("unsat") => {
+                        details.push(format!(
+                            "✗ post_probable unattainable under pre: probability 0 < threshold {:.0}%",
+                            d.threshold * 100.0
+                        ));
+                        false
+                    }
+                    _ => {
+                        details.push(format!(
+                            "? probabilistic check inconclusive for `{}` (z3 unknown)",
+                            d.name
+                        ));
+                        false
+                    }
+                }
             }
         };
-
-        if probable_passed {
-            details.push(format!(
-                "✓ post_probable holds for ≥{:.0}% of {} outcomes (threshold {:.0}%)",
-                (min_ok as f64 / n as f64) * 100.0, n, d.threshold * 100.0
-            ));
-        } else {
-            details.push(format!(
-                "✗ post_probable cannot satisfy threshold {:.0}% over {} outcomes",
-                d.threshold * 100.0, n
-            ));
-            details.push("  The probability obligation is violated: even in the best case, fewer outcomes than required satisfy post_probable.".into());
-        }
 
         Ok(ProbCheckResult {
             name: d.name.clone(),
             certain_passed: true,
             probable_passed,
             threshold: d.threshold,
-            outcomes: d.outcomes,
+            outcomes: n as u32,
             details,
         })
     }
@@ -786,6 +915,246 @@ fn design_closure_vars(d: &Design) -> Vec<(String, Ty)> {
     for inv in &d.invariants { scan_pred(inv, &mut acc); }
     for n in acc { map.entry(n).or_insert_with(|| Ty::Int); }
     map.into_iter().collect()
+}
+
+// ---------------------------------------------------------------------------
+// v0.6.0 — divisor collection for the H2 abort-path check
+// ---------------------------------------------------------------------------
+
+/// Collect the divisor sub-expressions of every Div / IntDiv / Mod node in a
+/// predicate tree. These are the expressions whose value must be nonzero on
+/// every execution for a Total design to terminate normally.
+fn collect_divisors_pred<'a>(p: &'a Pred) -> Vec<&'a Expr> {
+    let mut acc = Vec::new();
+    collect_divisors_pred_into(p, &mut acc);
+    acc
+}
+
+#[cfg(test)]
+mod divisor_tests {
+    use super::*;
+    use crate::ir::{CmpOp, Expr, Pred};
+
+    fn var(n: &str) -> Expr { Expr::Var(n.into()) }
+    fn int(n: i64) -> Expr { Expr::IntLit(n) }
+    fn boxed(e: Expr) -> Box<Expr> { Box::new(e) }
+
+    #[test]
+    fn no_divisor_in_plain_predicate() {
+        let p = Pred::Cmp {
+            lhs: Expr::Add(boxed(var("a")), boxed(var("b"))),
+            op: CmpOp::Ge,
+            rhs: int(0),
+        };
+        assert!(collect_divisors_pred(&p).is_empty());
+    }
+
+    #[test]
+    fn collects_intdiv_and_mod_divisors() {
+        // post: r' = (a // b) % c + a / d
+        let div_term = Expr::Add(
+            boxed(Expr::Mod(
+                boxed(Expr::IntDiv(boxed(var("a")), boxed(var("b")))),
+                boxed(var("c")),
+            )),
+            boxed(Expr::Div(boxed(var("a")), boxed(var("d")))),
+        );
+        let p = Pred::Cmp {
+            lhs: Expr::PrimedVar("r".into()),
+            op: CmpOp::Eq,
+            rhs: div_term,
+        };
+        let ds = collect_divisors_pred(&p);
+        assert_eq!(ds.len(), 3, "IntDiv/Mod/Div divisors all collected");
+        // Each collected divisor must be exactly Var(b) / Var(c) / Var(d).
+        for d in &ds {
+            assert!(matches!(d, Expr::Var(n) if n == "b" || n == "c" || n == "d"));
+        }
+    }
+
+    #[test]
+    fn collects_through_nested_logic_and_quantifiers() {
+        // post: (∀ k ∈ [0..n). body) ∧ (x' = 10 % m)
+        let forall = Pred::ForAll {
+            var: "k".into(),
+            bound: boxed(var("n")),
+            body: Box::new(Pred::Cmp {
+                lhs: Expr::Mod(boxed(var("k")), boxed(var("m"))),
+                op: CmpOp::Ne,
+                rhs: int(0),
+            }),
+        };
+        let eq = Pred::Cmp {
+            lhs: Expr::PrimedVar("x".into()),
+            op: CmpOp::Eq,
+            rhs: Expr::Mod(boxed(int(10)), boxed(var("m2"))),
+        };
+        let p = Pred::And(vec![forall, eq]);
+        let ds = collect_divisors_pred(&p);
+        assert_eq!(ds.len(), 2);
+        assert!(matches!(ds[0], Expr::Var(n) if n == "m"));
+        assert!(matches!(ds[1], Expr::Var(n) if n == "m2"));
+    }
+
+    #[test]
+    fn divisor_of_divisor_also_collected() {
+        // post: r' = a / (b / c) — both the inner divisor c and the outer divisor (b/c) are collected.
+        // DFS order: recurse into outer divisor (b/c) first → pushes c (inner divisor),
+        // then pushes (b/c) itself as the outer divisor. So ds = [c, b/c].
+        let p = Pred::Cmp {
+            lhs: Expr::PrimedVar("r".into()),
+            op: CmpOp::Eq,
+            rhs: Expr::Div(
+                boxed(var("a")),
+                boxed(Expr::Div(boxed(var("b")), boxed(var("c")))),
+            ),
+        };
+        let ds = collect_divisors_pred(&p);
+        assert_eq!(ds.len(), 2);
+        // ds[0] is c (inner divisor, collected first by DFS)
+        assert!(matches!(ds[0], Expr::Var(n) if n == "c"));
+        // ds[1] is b/c (the outer divisor expression, collected after recursing into it)
+        assert!(matches!(ds[1], Expr::Div(_, _)));
+    }
+}
+
+
+fn collect_divisors_pred_into<'a>(p: &'a Pred, acc: &mut Vec<&'a Expr>) {
+    match p {
+        Pred::True | Pred::False => {}
+        Pred::Cmp { lhs, rhs, .. } => {
+            collect_divisors_expr_into(lhs, acc);
+            collect_divisors_expr_into(rhs, acc);
+        }
+        Pred::And(ps) | Pred::Or(ps) => ps.iter().for_each(|q| collect_divisors_pred_into(q, acc)),
+        Pred::Not(inner) => collect_divisors_pred_into(inner, acc),
+        Pred::Implies(a, b) => {
+            collect_divisors_pred_into(a, acc);
+            collect_divisors_pred_into(b, acc);
+        }
+        Pred::StrContains { haystack, needle } => {
+            collect_divisors_expr_into(haystack, acc);
+            collect_divisors_expr_into(needle, acc);
+        }
+        Pred::SeqContains { seq, elem } => {
+            collect_divisors_expr_into(seq, acc);
+            collect_divisors_expr_into(elem, acc);
+        }
+        Pred::StrPrefix { prefix, s } => {
+            collect_divisors_expr_into(prefix, acc);
+            collect_divisors_expr_into(s, acc);
+        }
+        Pred::StrSuffix { suffix, s } => {
+            collect_divisors_expr_into(suffix, acc);
+            collect_divisors_expr_into(s, acc);
+        }
+        Pred::ForAll { bound, body, .. } | Pred::Exists { bound, body, .. } => {
+            collect_divisors_expr_into(bound, acc);
+            collect_divisors_pred_into(body, acc);
+        }
+        Pred::IsSome { opt } | Pred::IsNone { opt } => collect_divisors_expr_into(opt, acc),
+        Pred::IsOk { res } | Pred::IsErr { res } => collect_divisors_expr_into(res, acc),
+        Pred::MapHasKey { map, key, sentinel, bound } => {
+            collect_divisors_expr_into(map, acc);
+            collect_divisors_expr_into(key, acc);
+            collect_divisors_expr_into(sentinel, acc);
+            if let Some(b) = bound { collect_divisors_expr_into(b, acc); }
+        }
+        Pred::SetContains { set, elem } => {
+            collect_divisors_expr_into(set, acc);
+            collect_divisors_expr_into(elem, acc);
+        }
+        Pred::SetSubset { sub, sup, bound } => {
+            collect_divisors_expr_into(sub, acc);
+            collect_divisors_expr_into(sup, acc);
+            if let Some(b) = bound { collect_divisors_expr_into(b, acc); }
+        }
+        Pred::MapEmpty { map, sentinel, bound } => {
+            collect_divisors_expr_into(map, acc);
+            collect_divisors_expr_into(sentinel, acc);
+            if let Some(b) = bound { collect_divisors_expr_into(b, acc); }
+        }
+        Pred::MapForAll { map, sentinel, body, bound, .. } => {
+            collect_divisors_expr_into(map, acc);
+            collect_divisors_expr_into(sentinel, acc);
+            collect_divisors_pred_into(body, acc);
+            if let Some(b) = bound { collect_divisors_expr_into(b, acc); }
+        }
+        Pred::SetEmpty { set, bound } => {
+            collect_divisors_expr_into(set, acc);
+            if let Some(b) = bound { collect_divisors_expr_into(b, acc); }
+        }
+        Pred::MapExists { map, sentinel, body, bound, .. } => {
+            collect_divisors_expr_into(map, acc);
+            collect_divisors_expr_into(sentinel, acc);
+            collect_divisors_pred_into(body, acc);
+            if let Some(b) = bound { collect_divisors_expr_into(b, acc); }
+        }
+        Pred::SetExists { set, body, bound, .. } => {
+            collect_divisors_expr_into(set, acc);
+            collect_divisors_pred_into(body, acc);
+            if let Some(b) = bound { collect_divisors_expr_into(b, acc); }
+        }
+    }
+}
+
+fn collect_divisors_expr_into<'a>(e: &'a Expr, acc: &mut Vec<&'a Expr>) {
+    match e {
+        // The divisor is the second argument; recurse into both and push the divisor.
+        Expr::Div(a, b) | Expr::IntDiv(a, b) | Expr::Mod(a, b) => {
+            collect_divisors_expr_into(a, acc);
+            collect_divisors_expr_into(b, acc);
+            acc.push(b);
+        }
+        // Two-child arithmetic / sequence nodes — no divisor at this level.
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b)
+        | Expr::SeqNth(a, b) | Expr::StrIndexOf(a, b)
+        | Expr::BitAnd(a, b) | Expr::BitOr(a, b) | Expr::BitXor(a, b)
+        | Expr::Shl(a, b) | Expr::Shr(a, b)
+        | Expr::SeqConcat(a, b) | Expr::StrConcat(a, b) => {
+            collect_divisors_expr_into(a, acc);
+            collect_divisors_expr_into(b, acc);
+        }
+        // Single-child wrappers.
+        Expr::Neg(a) | Expr::StrLen(a) | Expr::SeqLen(a)
+        | Expr::Abs(a) | Expr::Floor(a) | Expr::Ceil(a)
+        | Expr::OkVal(a) | Expr::ErrVal(a) => collect_divisors_expr_into(a, acc),
+        // Three-child string operations.
+        Expr::StrSubstr(a, b, c) | Expr::StrReplace(a, b, c) => {
+            collect_divisors_expr_into(a, acc);
+            collect_divisors_expr_into(b, acc);
+            collect_divisors_expr_into(c, acc);
+        }
+        Expr::StrAt { s, i } => {
+            collect_divisors_expr_into(s, acc);
+            collect_divisors_expr_into(i, acc);
+        }
+        Expr::TupleLit { elems } => elems.iter().for_each(|x| collect_divisors_expr_into(x, acc)),
+        Expr::TupleGet { tup, .. } => collect_divisors_expr_into(tup, acc),
+        Expr::FieldGet { rec, .. } => collect_divisors_expr_into(rec, acc),
+        Expr::MapGet { map, key } => {
+            collect_divisors_expr_into(map, acc);
+            collect_divisors_expr_into(key, acc);
+        }
+        Expr::MapSet { map, key, val } => {
+            collect_divisors_expr_into(map, acc);
+            collect_divisors_expr_into(key, acc);
+            collect_divisors_expr_into(val, acc);
+        }
+        Expr::SetAdd { set, elem } | Expr::SetRemove { set, elem } => {
+            collect_divisors_expr_into(set, acc);
+            collect_divisors_expr_into(elem, acc);
+        }
+        Expr::MapDelete { map, key, sentinel } => {
+            collect_divisors_expr_into(map, acc);
+            collect_divisors_expr_into(key, acc);
+            collect_divisors_expr_into(sentinel, acc);
+        }
+        // Leaves: no sub-expressions.
+        Expr::Var(_) | Expr::PrimedVar(_) | Expr::IntLit(_) | Expr::BigLit(_)
+        | Expr::FloatLit(_) | Expr::BoolLit(_) | Expr::StrLit(_) | Expr::CharLit(_)
+        | Expr::EnumVal { .. } | Expr::MachineRef(_) | Expr::StateRef { .. } => {}
+    }
 }
 
 /// Closure of typed vars plus every free var of the given predicates.
@@ -2197,6 +2566,12 @@ pub enum CheckResult {
     /// Precondition is unsatisfiable: no input can trigger the spec.
     /// Returned by the C5 vacuity check inside check_design.
     VacuousPre,
+    /// v0.6.0: H1/H2 healthiness violation found in a Design with ok_observable=true.
+    /// H1 — ¬ok ⊢ ¬ok' (non-started ⇒ no normal termination).
+    /// H2 — ok ∧ pre ⊢ ok' (Total designs must always terminate normally given pre).
+    /// In practice the check surfaces potential abort paths: divide-by-zero or
+    /// similar runtime exceptions that can fire under the stated precondition.
+    HealthinessViolation(Vec<String>),
 }
 
 #[derive(Debug)]
@@ -2207,10 +2582,20 @@ pub struct RefinementResult {
     pub post_holds: bool,
     pub safety_holds: bool,
     pub invariants_hold: bool,
+    /// v0.6.0: Some(bool) when both designs have ok_observable=true and the
+    /// unified single-query check ran; None otherwise (legacy three-query path).
+    pub unified_holds: Option<bool>,
+    /// v0.6.0: H2 abort-path notes from the implementation's postcondition.
+    /// Non-empty means the refinement introduced potential abort paths.
+    pub healthiness_notes: Vec<String>,
 }
 
 impl RefinementResult {
     pub fn is_valid(&self) -> bool {
+        // If the unified query ran, its result overrides the three sub-checks.
+        if let Some(u) = self.unified_holds {
+            return u && self.healthiness_notes.is_empty();
+        }
         self.pre_holds && self.post_holds && self.safety_holds && self.invariants_hold
     }
 }

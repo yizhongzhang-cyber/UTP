@@ -29,6 +29,10 @@ class TranslationError(Exception):
     pass
 
 
+# Module-level set of Str-typed variable names (refreshed per translation call).
+_STR_VARS: set = set()
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -75,6 +79,9 @@ def translate_python_function(file_path: str, func_name: str,
 
     # ── 2. Extract parameters ─────────────────────────────────────────────────
     params = _extract_params(func_node)
+    # Populate _STR_VARS so the expression translator can emit StrLen.
+    global _STR_VARS
+    _STR_VARS = {p["name"] for p in params if p.get("ty") == "Str"}
     symtab = {p["name"]: {"Var": p["name"]} for p in params}
 
     # ── 3. Determine return variable names ────────────────────────────────────
@@ -128,13 +135,18 @@ def strip_meta(d: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 _UNSUPPORTED_NODES = (
-    ast.For, ast.While, ast.AsyncFor, ast.AsyncWith,
+    ast.While, ast.AsyncFor, ast.AsyncWith,
     ast.With, ast.ClassDef, ast.Import, ast.ImportFrom,
     ast.Global, ast.Nonlocal, ast.Raise, ast.Try,
     ast.Assert, ast.Delete,
     ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp,
     ast.Lambda,
 )
+
+# Pure builtins we translate to IR nodes (all others remain forbidden).
+# 'range' is allowed only as the iterator of a bounded for-loop; any other
+# use still fails later in _expr_to_ir with a TranslationError.
+_PURE_BUILTINS = {"len", "abs", "min", "max", "int", "bool", "str", "range"}
 
 
 def _scan_unsupported(func_node: ast.FunctionDef) -> None:
@@ -146,16 +158,16 @@ def _scan_unsupported(func_node: ast.FunctionDef) -> None:
                 f"Unsupported construct '{kind}' in '{func_node.name}' — "
                 f"cannot translate deterministically"
             )
-        # Function calls are not in _UNSUPPORTED_NODES (they're Expr nodes),
-        # detect them here.
+        # ast.For is handled later in _stmts_to_paths (bounded range only);
+        # a bare for that is NOT range-bounded will be caught there.
+        # Function calls: allow pure builtins only.
         if isinstance(node, ast.Call):
-            # Allow int() / bool() / str() casts only — everything else fails
             func = node.func
-            if not (isinstance(func, ast.Name) and func.id in ("int", "bool", "str")):
+            if not (isinstance(func, ast.Name) and func.id in _PURE_BUILTINS):
                 name = getattr(func, "id", None) or getattr(func, "attr", "?")
                 raise TranslationError(
                     f"Function call '{name}(...)' in '{func_node.name}' — "
-                    f"cannot translate (only int/bool/str casts allowed)"
+                    f"cannot translate (only {sorted(_PURE_BUILTINS)} allowed)"
                 )
         # Attribute access
         if isinstance(node, ast.Attribute):
@@ -290,9 +302,51 @@ def _expr_to_ir(node, symtab: dict):
             return {"Not": operand}
         raise TranslationError(f"Unsupported unary operator {type(node.op).__name__}")
 
-    # int() / bool() / str() casts — treat as identity (already screened)
+    # Pure builtin calls: len, abs, min, max, int, bool, str
     if isinstance(node, ast.Call):
-        return _expr_to_ir(node.args[0], symtab) if node.args else {"IntLit": 0}
+        func = node.func
+        fname = func.id if isinstance(func, ast.Name) else None
+        args = node.args
+
+        if fname == "len":
+            if len(args) != 1:
+                raise TranslationError("len() requires exactly one argument")
+            inner = _expr_to_ir(args[0], symtab)
+            # len of a Str variable → StrLen; len of anything else → SeqLen
+            var_name = args[0].id if isinstance(args[0], ast.Name) else None
+            if var_name in _STR_VARS:
+                return {"StrLen": inner}
+            return {"SeqLen": inner}
+
+        if fname == "abs":
+            if len(args) != 1:
+                raise TranslationError("abs() requires exactly one argument")
+            return {"Abs": _expr_to_ir(args[0], symtab)}
+
+        if fname in ("min", "max"):
+            if len(args) != 2:
+                raise TranslationError(f"{fname}() requires exactly two arguments")
+            a = _expr_to_ir(args[0], symtab)
+            b = _expr_to_ir(args[1], symtab)
+            # min(a,b) → ite(a <= b, a, b); max(a,b) → ite(a >= b, a, b)
+            # Encoded as: Sub(a, Abs(Sub(a,b))) / 2  for min — but UTP IR
+            # has no ite at Expr level.  Use the arithmetic identity:
+            #   min(a,b) = (a + b - |a - b|) / 2
+            #   max(a,b) = (a + b + |a - b|) / 2
+            diff = {"Sub": [copy.deepcopy(a), copy.deepcopy(b)]}
+            sumab = {"Add": [copy.deepcopy(a), copy.deepcopy(b)]}
+            absdiff = {"Abs": diff}
+            if fname == "min":
+                return {"IntDiv": [{"Sub": [sumab, absdiff]}, {"IntLit": 2}]}
+            else:
+                return {"IntDiv": [{"Add": [sumab, absdiff]}, {"IntLit": 2}]}
+
+        if fname in ("int", "bool", "str"):
+            return _expr_to_ir(args[0], symtab) if args else {"IntLit": 0}
+
+        raise TranslationError(
+            f"Function call '{fname}' in expression — cannot translate"
+        )
 
     raise TranslationError(
         f"Unsupported expression node {type(node).__name__} — cannot translate"
@@ -405,6 +459,16 @@ def _stmts_to_paths(stmts: list, symtab: dict, path_cond: list) -> list:
             paths.extend(else_paths)
             return paths  # branching consumed the rest via recursion
 
+        elif isinstance(stmt, ast.For):
+            # Only ``for <var> in range(<expr>):`` is supported.
+            # The loop body must consist solely of simple assignments and
+            # augmented assignments; control flow inside the loop body is
+            # rejected.  We compute the closed-form effect on each
+            # loop-modified variable and update symtab before continuing
+            # with the remaining statements.
+            _apply_for_range(stmt, local_sym)
+            # fall through to process the rest of stmts normally
+
         elif isinstance(stmt, ast.Expr):
             # Bare expression (usually a string — ignore docstrings, etc.)
             if not isinstance(stmt.value, ast.Constant):
@@ -419,6 +483,173 @@ def _stmts_to_paths(stmts: list, symtab: dict, path_cond: list) -> list:
 
     # Fell off the end without a return
     return paths
+
+
+# ---------------------------------------------------------------------------
+# Bounded for-range loop: closed-form translation (v0.6.0)
+# ---------------------------------------------------------------------------
+
+def _expr_mentions_var(ir, var_name: str) -> bool:
+    """Return True if the UTP Expr JSON references var_name as a Var."""
+    if isinstance(ir, dict):
+        if ir == {"Var": var_name}:
+            return True
+        return any(_expr_mentions_var(v, var_name) for v in ir.values())
+    if isinstance(ir, list):
+        return any(_expr_mentions_var(x, var_name) for x in ir)
+    return False
+
+
+def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
+    """Translate ``for i in range(n):`` to closed-form symtab updates.
+
+    Supported body patterns (each body statement must be one of):
+    ─────────────────────────────────────────────────────────────
+    1.  ``acc += expr``  where expr does NOT mention i
+        → acc_new = acc + n * expr
+
+    2.  ``acc += i``
+        → acc_new = acc + n*(n-1)//2    (sum of 0..n-1)
+
+    3.  ``acc += k * i``  where k does not mention i
+        → acc_new = acc + k * (n*(n-1)//2)
+
+    4.  ``var = expr``  where expr does not mention i and does not
+        depend on any loop-modified variable
+        → var_new = expr   (the last iteration's value equals the expr)
+
+    Anything else raises TranslationError.
+    """
+    # ── Validate loop head ────────────────────────────────────────────────
+    if not isinstance(stmt.target, ast.Name):
+        raise TranslationError(
+            "Only 'for <var> in range(<expr>):' loops are supported"
+        )
+    loop_var = stmt.target.id
+
+    # range() must be a call with exactly one argument
+    iter_node = stmt.iter
+    if not (isinstance(iter_node, ast.Call)
+            and isinstance(iter_node.func, ast.Name)
+            and iter_node.func.id == "range"
+            and len(iter_node.args) == 1
+            and not iter_node.keywords):
+        raise TranslationError(
+            f"Only 'range(n)' (single argument, no keywords) is supported in "
+            f"for-loop — got {ast.dump(iter_node)[:60]}"
+        )
+
+    # Translate the range bound using the current symtab (before the loop).
+    n_ir = _expr_to_ir(iter_node.args[0], symtab)
+
+    # loop body must be assignment-only (no if/for/return inside)
+    for body_stmt in stmt.body:
+        if not isinstance(body_stmt, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            raise TranslationError(
+                f"Unsupported statement '{type(body_stmt).__name__}' inside "
+                f"for-loop body — only assignments are allowed"
+            )
+
+    # Collect which variables are modified inside the loop.
+    loop_modified = set()
+    for body_stmt in stmt.body:
+        if isinstance(body_stmt, ast.Assign):
+            for t in body_stmt.targets:
+                if isinstance(t, ast.Name):
+                    loop_modified.add(t.id)
+        elif isinstance(body_stmt, ast.AugAssign):
+            if isinstance(body_stmt.target, ast.Name):
+                loop_modified.add(body_stmt.target.id)
+        elif isinstance(body_stmt, ast.AnnAssign):
+            if body_stmt.value and isinstance(body_stmt.target, ast.Name):
+                loop_modified.add(body_stmt.target.id)
+
+    # ── Helpers ────────────────────────────────────────────────────────────
+    def tri(n):
+        """n*(n-1)//2 as an IR expression."""
+        return {"IntDiv": [{"Mul": [copy.deepcopy(n), {"Sub": [copy.deepcopy(n), {"IntLit": 1}]}]}, {"IntLit": 2}]}
+
+    # ── Translate each body statement ─────────────────────────────────────
+    # We work on a snapshot of symtab before the loop; augmented-assigns
+    # accumulate on the pre-loop value, plain assigns overwrite.
+    pre_symtab = copy.deepcopy(symtab)
+
+    for body_stmt in stmt.body:
+        if isinstance(body_stmt, ast.AugAssign):
+            if not isinstance(body_stmt.target, ast.Name):
+                raise TranslationError("Augmented assignment to non-name inside for-loop")
+            acc_name = body_stmt.target.id
+            if not isinstance(body_stmt.op, ast.Add):
+                raise TranslationError(
+                    f"Only '+=' is supported inside a for-range loop body "
+                    f"(got {type(body_stmt.op).__name__})"
+                )
+
+            rhs_node = body_stmt.value
+            rhs_ir = _expr_to_ir(rhs_node, pre_symtab)
+
+            cur = copy.deepcopy(pre_symtab.get(acc_name, {"Var": acc_name}))
+
+            if not _expr_mentions_var(rhs_ir, loop_var):
+                # Pattern 1: acc += expr  (expr independent of i)
+                # → acc + n * expr
+                symtab[acc_name] = {"Add": [cur, {"Mul": [copy.deepcopy(n_ir), rhs_ir]}]}
+
+            elif rhs_ir == {"Var": loop_var}:
+                # Pattern 2: acc += i  → acc + n*(n-1)//2
+                symtab[acc_name] = {"Add": [cur, tri(n_ir)]}
+
+            elif (isinstance(rhs_ir, dict) and "Mul" in rhs_ir
+                  and isinstance(rhs_ir["Mul"], list)
+                  and len(rhs_ir["Mul"]) == 2):
+                # Pattern 3: acc += k * i  (one factor is i, other is k)
+                a_ir, b_ir = rhs_ir["Mul"]
+                if a_ir == {"Var": loop_var} and not _expr_mentions_var(b_ir, loop_var):
+                    k_ir = b_ir
+                elif b_ir == {"Var": loop_var} and not _expr_mentions_var(a_ir, loop_var):
+                    k_ir = a_ir
+                else:
+                    raise TranslationError(
+                        f"Cannot translate 'acc += k * i' where both operands "
+                        f"mention the loop variable '{loop_var}'"
+                    )
+                symtab[acc_name] = {"Add": [cur, {"Mul": [copy.deepcopy(k_ir), tri(n_ir)]}]}
+
+            else:
+                raise TranslationError(
+                    f"Loop body '{ast.dump(body_stmt)[:80]}' references loop "
+                    f"variable '{loop_var}' in an unsupported way — cannot "
+                    f"produce a closed-form expression"
+                )
+
+        elif isinstance(body_stmt, (ast.Assign, ast.AnnAssign)):
+            # Pattern 4: var = expr where expr is loop-variable-free and
+            # does not depend on a variable modified earlier in this loop.
+            if isinstance(body_stmt, ast.Assign):
+                target = body_stmt.targets[0]
+                val_node = body_stmt.value
+            else:
+                target = body_stmt.target
+                val_node = body_stmt.value
+            if not isinstance(target, ast.Name):
+                raise TranslationError(
+                    "Assignment to non-name inside for-loop not supported"
+                )
+            var_name = target.id
+            rhs_ir = _expr_to_ir(val_node, pre_symtab)
+            if _expr_mentions_var(rhs_ir, loop_var):
+                raise TranslationError(
+                    f"Cannot translate plain assignment to '{var_name}' inside "
+                    f"for-loop: RHS references loop variable '{loop_var}'"
+                )
+            if any(_expr_mentions_var(rhs_ir, mv) for mv in loop_modified if mv != var_name):
+                raise TranslationError(
+                    f"Cannot translate plain assignment to '{var_name}' inside "
+                    f"for-loop: RHS depends on another loop-modified variable"
+                )
+            # The plain assignment's value is the same on every iteration,
+            # so the last iteration leaves exactly this value.
+            symtab[var_name] = rhs_ir
 
 
 def _apply_assign(stmt, symtab: dict) -> None:

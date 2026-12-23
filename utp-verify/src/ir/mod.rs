@@ -239,6 +239,30 @@ pub enum Expr {
     StrAt { s: Box<Expr>, i: Box<Expr> },
 }
 
+/// Termination classification for a UTP Design (v0.6.0).
+///
+/// In UTP, a design's observation space includes the healthiness
+/// observables `ok` (the program started) and `ok'` (it terminated
+/// normally).  `Termination` records what the spec CLAIMS about
+/// termination so the SMT layer can encode H1/H2 obligations:
+///
+///   Total    — every execution satisfying pre terminates normally
+///              (H2: pre ∧ ok ⇒ ok' ∧ post; divisor-abort check enabled)
+///   Partial  — termination is not guaranteed; post is only checked
+///              under ok' (H1 still applies)
+///   Reactive — the design may end in an intermediate (waiting) state;
+///              ok' is not asserted (reserved for the unified layer)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Termination {
+    Total,
+    Partial,
+    Reactive,
+}
+
+impl Default for Termination {
+    fn default() -> Self { Termination::Total }
+}
+
 /// A UTP Design: (pre, post) pair representing a refinement unit.
 /// Semantics: assumes pre holds on entry, guarantees post on exit.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -272,6 +296,14 @@ pub struct Design {
     /// an invariant.
     #[serde(default)]
     pub nondet: Vec<String>,
+    /// v0.6.0: opt in to the ok/ok' observable encoding (H1/H2 healthiness).
+    /// False (the default) keeps the pre-0.6 encoding byte-identical.
+    #[serde(default)]
+    pub ok_observable: bool,
+    /// v0.6.0: termination claim used to synthesise H2 and divisor-abort
+    /// obligations. Defaults to Total for backward compatibility.
+    #[serde(default)]
+    pub termination: Termination,
 }
 
 impl Design {
@@ -676,5 +708,7 @@ pub fn design_with_default_bound(d: &Design, bound: i64) -> Design {
         structs: d.structs.clone(),
         frame: d.frame.clone(),
         nondet: d.nondet.clone(),
+        ok_observable: d.ok_observable,
+        termination: d.termination,
     }
 }
