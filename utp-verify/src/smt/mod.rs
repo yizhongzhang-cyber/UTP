@@ -610,7 +610,7 @@ impl SmtChecker {
     }
 
     /// Validity of p => q, encoded as unsat(p ∧ ¬q). Uses typed declaration.
-    fn check_impl_typed(
+    pub(crate) fn check_impl_typed(
         &self,
         p: &Pred,
         q: &Pred,

@@ -3,6 +3,7 @@ mod smt;
 mod report;
 mod lean_emit;
 mod cache;
+mod unified;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
