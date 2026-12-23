@@ -113,6 +113,13 @@ pub struct UPred {
     /// Healthiness conjuncts (H1/H2 for Designs; R1–R3 for reactive —
     /// contributed by the compiling paradigm, checked by `refine.rs`).
     pub healthiness: Vec<Pred>,
+    /// Original Design IR when this UPred was compiled from a Design.
+    /// Design ⊑ Design refinement delegates to the legacy obligation set
+    /// (`smt::check_refinement`) so the unified layer is never weaker than
+    /// the classical refine command; cross-paradigm pairs fall back to the
+    /// predicate-implication check on `pred`/`healthiness`.
+    #[serde(skip)]
+    pub design: Option<crate::ir::Design>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -200,6 +207,7 @@ mod tests {
             returns: vec![],
             pred: Pred::True,
             healthiness: vec![ok_prime_is_true()],
+            design: None,
         };
         match u.semantic() {
             Pred::And(ps) => assert_eq!(ps.len(), 2),

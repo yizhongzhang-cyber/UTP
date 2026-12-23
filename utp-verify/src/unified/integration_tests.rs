@@ -238,4 +238,158 @@ mod unified_refine_integration {
         assert!(r.is_valid(),
             "ok-observable design must self-refine");
     }
+
+    // =======================================================================
+    // Regression: unified refine must not be weaker than the legacy refine.
+    // These mirror examples/transfer_req_spec.json vs the correct/buggy
+    // implementation pairs used by the CI acceptance commands.
+    // =======================================================================
+
+    fn transfer_spec() -> Design {
+        // Mirrors examples/transfer_req_spec.json (invariants included).
+        Design {
+            name: "transfer".into(),
+            params: vec![
+                int_param("from_balance"),
+                int_param("to_balance"),
+                int_param("amount"),
+            ],
+            returns: vec![int_ret("new_from"), int_ret("new_to")],
+            pre: Pred::And(vec![
+                cmp(var("from_balance"), CmpOp::Ge, int(0)),
+                cmp(var("to_balance"),   CmpOp::Ge, int(0)),
+                cmp(var("amount"),       CmpOp::Ge, int(0)),
+                cmp(var("amount"),       CmpOp::Le, var("from_balance")),
+            ]),
+            post: Pred::And(vec![
+                cmp(pvar("new_from"), CmpOp::Eq,
+                    Expr::Sub(Box::new(var("from_balance")), Box::new(var("amount")))),
+                cmp(pvar("new_to"), CmpOp::Eq,
+                    Expr::Add(Box::new(var("to_balance")), Box::new(var("amount")))),
+                cmp(pvar("new_from"), CmpOp::Ge, int(0)),
+                cmp(pvar("new_to"),   CmpOp::Ge, int(0)),
+                cmp(Expr::Add(Box::new(pvar("new_from")), Box::new(pvar("new_to"))),
+                    CmpOp::Eq,
+                    Expr::Add(Box::new(var("from_balance")), Box::new(var("to_balance")))),
+            ]),
+            invariants: vec![
+                cmp(pvar("new_from"), CmpOp::Ge, int(0)),
+                cmp(pvar("new_to"),   CmpOp::Ge, int(0)),
+                cmp(Expr::Add(Box::new(pvar("new_from")), Box::new(pvar("new_to"))),
+                    CmpOp::Eq,
+                    Expr::Add(Box::new(var("from_balance")), Box::new(var("to_balance")))),
+            ],
+            enums: vec![], structs: vec![], frame: vec![], nondet: vec![],
+            ok_observable: false, termination: Termination::Total,
+        }
+    }
+
+    fn transfer_impl_correct() -> Design {
+        // Mirrors examples/transfer_impl_correct.json: same guarded post.
+        transfer_spec_post_only(true)
+    }
+
+    fn transfer_impl_buggy() -> Design {
+        // Mirrors examples/transfer_impl_buggy.json: pre = True (missing the
+        // balance check) and post keeps only the two assignments.  The legacy
+        // refine command rejects this implementation; the unified layer must
+        // reject it too.
+        transfer_spec_post_only(false)
+    }
+
+    fn transfer_spec_post_only(correct: bool) -> Design {
+        let pre = if correct {
+            Pred::And(vec![
+                cmp(var("from_balance"), CmpOp::Ge, int(0)),
+                cmp(var("to_balance"),   CmpOp::Ge, int(0)),
+                cmp(var("amount"),       CmpOp::Ge, int(0)),
+                cmp(var("amount"),       CmpOp::Le, var("from_balance")),
+            ])
+        } else {
+            Pred::True  // buggy: guard dropped
+        };
+        Design {
+            name: if correct { "transfer_impl_correct".into() } else { "transfer_buggy_impl".into() },
+            params: vec![
+                int_param("from_balance"),
+                int_param("to_balance"),
+                int_param("amount"),
+            ],
+            returns: vec![int_ret("new_from"), int_ret("new_to")],
+            pre,
+            post: Pred::And(vec![
+                cmp(pvar("new_from"), CmpOp::Eq,
+                    Expr::Sub(Box::new(var("from_balance")), Box::new(var("amount")))),
+                cmp(pvar("new_to"), CmpOp::Eq,
+                    Expr::Add(Box::new(var("to_balance")), Box::new(var("amount")))),
+            ]),
+            invariants: vec![],
+            enums: vec![], structs: vec![], frame: vec![], nondet: vec![],
+            ok_observable: false, termination: Termination::Total,
+        }
+    }
+
+    #[test]
+    fn transfer_correct_refines_req() {
+        let c = checker();
+        let spec = design_to_upred(&transfer_spec());
+        let imp  = design_to_upred(&transfer_impl_correct());
+        let r = check_unified_refinement(&spec, &imp, &c).unwrap();
+        assert!(r.is_valid(),
+            "correct transfer impl must refine the transfer requirement spec");
+    }
+
+    #[test]
+    fn transfer_buggy_does_not_refine_req() {
+        // Missing-guard regression: pre=True drops the balance check.  The
+        // unified layer must reject this exactly like the legacy refine.
+        let c = checker();
+        let spec = design_to_upred(&transfer_spec());
+        let imp  = design_to_upred(&transfer_impl_buggy());
+        let r = check_unified_refinement(&spec, &imp, &c).unwrap();
+        assert!(!r.is_valid(),
+            "buggy transfer impl (pre=True, missing balance guard) must NOT refine the spec");
+    }
+
+    #[test]
+    fn invariant_break_does_not_refine() {
+        // Spec carries the sum-conservation invariant; the impl's post
+        // satisfies its own constraints but breaks the invariant: it leaks
+        // one unit of balance (new_from + new_to = from + to - 1).
+        let spec = transfer_spec();
+        let imp = Design {
+            name: "transfer_leaky".into(),
+            params: vec![
+                int_param("from_balance"),
+                int_param("to_balance"),
+                int_param("amount"),
+            ],
+            returns: vec![int_ret("new_from"), int_ret("new_to")],
+            pre: Pred::And(vec![
+                cmp(var("from_balance"), CmpOp::Ge, int(0)),
+                cmp(var("to_balance"),   CmpOp::Ge, int(0)),
+                cmp(var("amount"),       CmpOp::Ge, int(0)),
+                cmp(var("amount"),       CmpOp::Le, var("from_balance")),
+            ]),
+            post: Pred::And(vec![
+                cmp(pvar("new_from"), CmpOp::Eq,
+                    Expr::Sub(
+                        Box::new(Expr::Sub(
+                            Box::new(var("from_balance")),
+                            Box::new(var("amount")))),
+                        Box::new(int(1)))),
+                cmp(pvar("new_to"), CmpOp::Eq,
+                    Expr::Add(Box::new(var("to_balance")), Box::new(var("amount")))),
+            ]),
+            invariants: vec![],
+            enums: vec![], structs: vec![], frame: vec![], nondet: vec![],
+            ok_observable: false, termination: Termination::Total,
+        };
+        let c = checker();
+        let su = design_to_upred(&spec);
+        let iu = design_to_upred(&imp);
+        let r = check_unified_refinement(&su, &iu, &c).unwrap();
+        assert!(!r.is_valid(),
+            "impl whose post satisfies its own clauses but breaks the spec invariant must NOT refine the spec");
+    }
 }

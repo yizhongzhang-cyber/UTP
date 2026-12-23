@@ -370,7 +370,7 @@ jobs:
           }
           Write-Host "bench suite ok"
 
-
+      - name: Python synthesis smoke
         shell: pwsh
         env:
           UTP_Z3: ${{ env.UTP_Z3 }}
@@ -381,6 +381,7 @@ jobs:
           python -c "import synth, json; src = open('examples/banking.sol').read(); d = synth.extract_function_sol(src, 'transfer'); assert d['name'] == 'transfer' and d['_lang'] == 'sol'; print('sol-ok')"
           python tools/spec_diff.py examples/transfer_req_spec.json examples/transfer_impl_correct.json
           python tools/test_py_translate.py
+          python tools/test_spec_quality.py
           python synth.py translate --file examples/banking.py --func transfer --out py_translate_smoke.json
           if (-not (Test-Path py_translate_smoke.json)) {
             Write-Host "::error::synth.py translate did not write an impl Design"

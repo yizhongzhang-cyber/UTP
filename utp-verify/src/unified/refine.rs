@@ -5,16 +5,25 @@
 ///
 ///     P ⊑ Q  ⟺  ∀ obs. Q.semantic(obs) ⇒ P.semantic(obs)
 ///
-/// This matches the legacy design-refinement obligations exactly: pre
-/// weakening (spec.pre ⇒ imp.pre) and post strengthening (imp.post ⇒
-/// spec.post) are both instances of predicate containment in this
-/// direction. Encoded as UNSAT(imp.semantic() ∧ ¬spec.semantic()) and
-/// discharged through the SMT backend's `check_impl_typed` path.
+/// **Design ⊑ Design** — delegates directly to `smt::check_refinement`
+/// (the same 4 obligations used by the `refine` CLI command) so that the
+/// unified layer is never weaker than the classical refine path.  This
+/// catches missing guards, invariant violations, and pre-weakening errors.
+///
+/// **Cross-paradigm** (Machine ⊑ Machine, Design ⊑ Machine, …) — falls
+/// back to the predicate-implication check on the compiled `UPred`
+/// semantics.  This is sound but incomplete for paradigms whose compiled
+/// predicate is a step-relation (machines); treat cross-paradigm results
+/// as advisory only until a richer encoding lands.
+///
+/// Both paths write their result into `RefinementResult` so callers that
+/// inspect `is_valid()` work unchanged.
 
 use anyhow::Result;
 use crate::ir::Ty;
 use crate::smt::{SmtChecker, RefinementResult, subst_primed};
-use super::{ObsSpace, UPred};
+use crate::unified::{UPred, UPredKind};
+use super::ObsSpace;
 
 /// Suffix the SMT backend uses for post-state (primed) variables.
 const POST: &str = "_post";
@@ -25,24 +34,44 @@ const POST: &str = "_post";
 
 /// Check whether `imp` refines `spec` (i.e. `spec ⊑ imp`).
 ///
-/// The query is a single SMT call:
-///     UNSAT(imp.semantic() ∧ ¬spec.semantic())
+/// When both sides were compiled from Designs, the check runs the same
+/// four obligations as `smt::check_refinement`:
+///   1. spec.pre ⇒ imp.pre          (pre weakening)
+///   2. spec.pre ∧ imp.post ⇒ spec.post  (post strengthening)
+///   3. imp.pre  ∧ imp.post ⇒ spec.post  (safety)
+///   4. imp.pre  ∧ imp.post ⇒ spec.invariants  (invariant preservation)
 ///
-/// When UNSAT, every observation admitted by the implementation also
-/// satisfies the specification — the refinement holds.
-///
-/// Post-state alignment: the impl's primed return variables denote the
-/// same values as the spec's primed returns (positional pairing), so they
-/// are renamed onto the spec's names first — the same convention the
-/// legacy `check_refinement` applies. Without it, two designs whose
-/// return variables have different names would always fail spuriously:
-/// independent SMT constants can never imply each other.
+/// For other pairs the check falls back to the predicate-implication path.
 pub fn check_unified_refinement(
     spec: &UPred,
-    imp: &UPred,
+    imp:  &UPred,
     checker: &SmtChecker,
 ) -> Result<RefinementResult> {
-    // Positional primed-return renaming (Design ⊑ Design only).
+    // ── Design ⊑ Design — delegate to the full legacy obligations ──────────
+    if spec.kind == UPredKind::Design && imp.kind == UPredKind::Design {
+        if let (Some(sd), Some(id)) = (&spec.design, &imp.design) {
+            return checker.check_refinement(sd, id);
+        }
+    }
+
+    // ── Fallback: predicate-implication ────────────────────────────────────
+    // Used for Machine ⊑ Machine or cross-paradigm pairs where the full
+    // Design IR is not available.  The result is sound for showing failures
+    // but may miss obligations that require knowledge of the original IR.
+    predicate_implication_check(spec, imp, checker)
+}
+
+// ---------------------------------------------------------------------------
+// Predicate-implication fallback
+// ---------------------------------------------------------------------------
+
+fn predicate_implication_check(
+    spec: &UPred,
+    imp:  &UPred,
+    checker: &SmtChecker,
+) -> Result<RefinementResult> {
+    // Positional primed-return renaming (Design ⊑ Design only via Design IR;
+    // kept here for completeness in cross-paradigm cases).
     let mut ret_map: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
     if spec.returns.len() == imp.returns.len() {
@@ -76,8 +105,8 @@ pub fn check_unified_refinement(
         &imp_sem,
         &spec_sem,
         &vars,
-        &[],  // enums already resolved at compile-to-UPred time
-        &[],  // structs same
+        &[],
+        &[],
     )?;
 
     Ok(RefinementResult {
@@ -207,6 +236,7 @@ mod tests {
                 rhs: Expr::Var("x".into()),
             },
             healthiness: vec![],
+            design: None,
         };
         let vars = obs_to_smt_vars(&u.obs);
         let names: Vec<&str> = vars.iter().map(|(n, _)| n.as_str()).collect();
