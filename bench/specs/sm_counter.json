@@ -1,0 +1,47 @@
+{
+  "name": "counter",
+  "states": ["zero", "positive", "overflow"],
+  "initial": "zero",
+  "transitions": [
+    {
+      "label": "inc",
+      "from": "zero",
+      "to": "positive",
+      "guard": {"Cmp": {"lhs": {"Var": "n"}, "op": "Eq", "rhs": {"IntLit": 0}}},
+      "update": [
+        {"Cmp": {"lhs": {"PrimedVar": "n"}, "op": "Eq",
+                 "rhs": {"Add": [{"Var": "n"}, {"IntLit": 1}]}}}
+      ]
+    },
+    {
+      "label": "inc",
+      "from": "positive",
+      "to": "positive",
+      "guard": {
+        "And": [
+          {"Cmp": {"lhs": {"Var": "n"}, "op": "Gt", "rhs": {"IntLit": 0}}},
+          {"Cmp": {"lhs": {"Var": "n"}, "op": "Lt", "rhs": {"IntLit": 100}}}
+        ]
+      },
+      "update": [
+        {"Cmp": {"lhs": {"PrimedVar": "n"}, "op": "Eq",
+                 "rhs": {"Add": [{"Var": "n"}, {"IntLit": 1}]}}}
+      ]
+    },
+    {
+      "label": "cap",
+      "from": "positive",
+      "to": "overflow",
+      "guard": {"Cmp": {"lhs": {"Var": "n"}, "op": "Ge", "rhs": {"IntLit": 100}}},
+      "update": []
+    }
+  ],
+  "forbidden": [],
+  "reachable": ["positive", "overflow"],
+  "vars": [
+    {"name": "n", "ty": "Int"}
+  ],
+  "invariants": [
+    {"Cmp": {"lhs": {"Var": "n"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

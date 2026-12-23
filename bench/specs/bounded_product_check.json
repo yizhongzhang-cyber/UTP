@@ -1,0 +1,26 @@
+{
+  "name": "bounded_product",
+  "params": [
+    {"name": "a", "ty": "Int"},
+    {"name": "b", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "p", "ty": "Int"}
+  ],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "a"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "b"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "a"}, "op": "Le", "rhs": {"IntLit": 100}}},
+      {"Cmp": {"lhs": {"Var": "b"}, "op": "Le", "rhs": {"IntLit": 100}}}
+    ]
+  },
+  "post": {
+    "Cmp": {"lhs": {"PrimedVar": "p"}, "op": "Eq",
+            "rhs": {"Mul": [{"Var": "a"}, {"Var": "b"}]}}
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "p"}, "op": "Ge", "rhs": {"IntLit": 0}}},
+    {"Cmp": {"lhs": {"PrimedVar": "p"}, "op": "Le", "rhs": {"IntLit": 10000}}}
+  ]
+}

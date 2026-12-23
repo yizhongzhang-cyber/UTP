@@ -4,6 +4,7 @@
 mod ir;
 mod smt;
 mod report;
+mod unified;
 
 use rmcp::{
     ServerHandler,
@@ -107,6 +108,16 @@ struct SpecDiffInput {
     imp: String,
 }
 
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct ChainInput {
+    /// Ordered refinement chain S1 ⊑ S2 ⊑ ... ⊑ Sn, abstract spec first, concrete impl last.
+    /// Each element is a JSON string or a path to a .json spec file.
+    /// Designs and StateMachines mix freely — both compile to the unified predicate layer.
+    chain: Vec<String>,
+    /// Output format for failed links: "text" (default), "markdown", or "json"
+    format: Option<String>,
+}
+
 // ---------------------------------------------------------------------------
 // Server
 // ---------------------------------------------------------------------------
@@ -145,6 +156,28 @@ impl UtpServer {
         if val.get("alphabet").is_some() { return "csp"; }
         if val.get("pre").is_some() && val.get("post").is_some() { return "design"; }
         "unknown"
+    }
+
+    /// Load one refinement-chain element as a unified predicate. Both
+    /// Designs and StateMachines compile to UPred; other spec kinds are
+    /// rejected with an explicit error naming the unsupported paradigm.
+    fn load_upred(raw: &str) -> Result<unified::UPred, String> {
+        let v: serde_json::Value = Self::load_json(raw)?;
+        match Self::detect_spec_type(&v) {
+            "design" => {
+                let d: Design = serde_json::from_value(v)
+                    .map_err(|e| format!("parse Design: {e}"))?;
+                Ok(unified::compile::design_to_upred(&d))
+            }
+            "machine" => {
+                let m: StateMachine = serde_json::from_value(v)
+                    .map_err(|e| format!("parse StateMachine: {e}"))?;
+                Ok(unified::compile::machine_to_upred(&m))
+            }
+            other => Err(format!(
+                "unsupported spec kind '{other}' in refinement chain — only design and machine compile to the unified layer"
+            )),
+        }
     }
 
     /// Render a Report as plain text (default), GFM Markdown, or structured
@@ -465,6 +498,68 @@ impl UtpServer {
             Err(e) => format!("ERROR: CSP refinement check failed: {e}"),
         }
     }
+
+    /// Check a cross-paradigm UTP refinement chain S1 ⊑ S2 ⊑ … ⊑ Sn.
+    #[tool(description = "Verify a UTP refinement chain S1 ⊑ S2 ⊑ … ⊑ Sn via the unified predicate layer. Each element can be a Design or StateMachine (JSON string or file path). Checks every consecutive link Si ⊑ Si+1 and reports each result. Healthiness (H1/H2) is included automatically for ok-observable Designs.")]
+    fn check_refinement_chain(&self, #[tool(aggr)] input: ChainInput) -> String {
+        if input.chain.len() < 2 {
+            return "ERROR: refinement chain needs at least 2 elements (spec ⊑ impl)".into();
+        }
+
+        // Load all UPreds up front; bail on the first parse error.
+        let mut preds: Vec<unified::UPred> = Vec::with_capacity(input.chain.len());
+        for (i, raw) in input.chain.iter().enumerate() {
+            match Self::load_upred(raw) {
+                Ok(u) => preds.push(u),
+                Err(e) => return format!("ERROR loading chain[{i}]: {e}"),
+            }
+        }
+
+        // Check each consecutive link.
+        let fmt = input.format.as_deref();
+        let mut lines: Vec<String> = Vec::new();
+        let mut all_hold = true;
+
+        for i in 0..preds.len() - 1 {
+            let spec = &preds[i];
+            let imp  = &preds[i + 1];
+            let link = format!("{} ⊑ {}", spec.name, imp.name);
+
+            match unified::refine::check_unified_refinement(spec, imp, &self.checker) {
+                Err(e) => {
+                    lines.push(format!("✗ link {}: ERROR: {e}", link));
+                    all_hold = false;
+                }
+                Ok(result) => {
+                    if result.is_valid() {
+                        lines.push(format!("✓ link {}", link));
+                        if !result.healthiness_notes.is_empty() {
+                            for n in &result.healthiness_notes {
+                                lines.push(format!("  ⚠ {n}"));
+                            }
+                        }
+                    } else {
+                        all_hold = false;
+                        let r = Report::from_refinement(&result);
+                        lines.push(format!("✗ link {}", link));
+                        match fmt {
+                            Some("markdown") => lines.push(r.to_markdown()),
+                            Some("json")     => lines.push(r.to_agent_json()),
+                            _                => lines.extend(r.details),
+                        }
+                    }
+                }
+            }
+        }
+
+        lines.push(String::new());
+        lines.push(format!(
+            "Chain: {} links  {}",
+            preds.len() - 1,
+            if all_hold { "all ✓" } else { "FAILED — see above" },
+        ));
+        lines.join("\n")
+    }
 }
 
 #[tool(tool_box)]
@@ -472,17 +567,18 @@ impl ServerHandler for UtpServer {
     fn get_info(&self) -> ServerInfo {
         ServerInfo {
             instructions: Some(
-                "UTP formal verifier with ten tools:\n\
-                 • check_spec            — Design consistency (pre/post/invariants)\n\
-                 • check_refinement      — Implementation refines requirement spec\n\
-                 • check_machine         — StateMachine safety/liveness/invariants/LTL\n\
-                 • check_protocol        — Two-service interface compatibility\n\
-                 • check_concurrent      — Concurrent system joint invariants & deadlock\n\
-                 • check_complete        — Spec completeness (pre too strong / post too weak)\n\
-                 • check_csp             — Reactive/CSP process (R1/R2/R3min, failures, divergence, deadlock)\n\
-                 • check_csp_refinement  — CSP trace-inclusion refinement Q ⊑_T P\n\
-                 • batch_dir             — Verify all JSON specs in a directory\n\
-                 • spec_diff             — Semantic diff: EQUIVALENT/STRENGTHENING/BREAKING/INCOMPATIBLE"
+                "UTP formal verifier with eleven tools:\n\
+                 • check_spec             — Design consistency (pre/post/invariants)\n\
+                 • check_refinement       — Implementation refines requirement spec\n\
+                 • check_machine          — StateMachine safety/liveness/invariants/LTL\n\
+                 • check_protocol         — Two-service interface compatibility\n\
+                 • check_concurrent       — Concurrent system joint invariants & deadlock\n\
+                 • check_complete         — Spec completeness (pre too strong / post too weak)\n\
+                 • check_csp              — Reactive/CSP process (R1/R2/R3min, failures, divergence, deadlock)\n\
+                 • check_csp_refinement   — CSP trace-inclusion refinement Q ⊑_T P\n\
+                 • check_refinement_chain — Unified cross-paradigm chain S1 ⊑ … ⊑ Sn (v0.7.0)\n\
+                 • batch_dir              — Verify all JSON specs in a directory\n\
+                 • spec_diff              — Semantic diff: EQUIVALENT/STRENGTHENING/BREAKING/INCOMPATIBLE"
                     .into(),
             ),
             capabilities: ServerCapabilities::builder().enable_tools().build(),

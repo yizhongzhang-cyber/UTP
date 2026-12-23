@@ -229,6 +229,17 @@ enum Commands {
         #[arg(long)]
         no_cache: bool,
     },
+    /// Verify a cross-paradigm UTP refinement chain S1 ⊑ S2 ⊑ … ⊑ Sn
+    /// via the unified predicate layer (v0.7.0).
+    /// Each element is a path to a Design or StateMachine JSON spec file.
+    UnifiedRefine {
+        /// Ordered list of spec files, abstract first (e.g. --chain req.json arch.json impl.json)
+        #[arg(long, num_args = 2.., value_name = "SPEC")]
+        chain: Vec<String>,
+        /// Output format: text (default), markdown, or json
+        #[arg(long, default_value = "text")]
+        output: String,
+    },
 }
 
 fn emit_report(report: &Report, output: &str, spec: &str, sarif_out: &Option<String>) {
@@ -523,6 +534,69 @@ fn main() -> Result<()> {
             emit_report(&report, &output, &spec, &sarif_out);
             cache::record(&spec, Some(&imp), "csp-refine", report.passed, no_cache);
             if !report.passed { std::process::exit(1); }
+        }
+        Commands::UnifiedRefine { chain, output } => {
+            use unified::compile::{design_to_upred, machine_to_upred};
+            use unified::refine::check_unified_refinement;
+
+            if chain.len() < 2 {
+                eprintln!("ERROR: --chain needs at least 2 spec files");
+                std::process::exit(1);
+            }
+
+            // Load each element as a UPred.
+            let mut preds: Vec<unified::UPred> = Vec::with_capacity(chain.len());
+            for path in &chain {
+                let raw = std::fs::read_to_string(path)
+                    .map_err(|e| anyhow::anyhow!("Cannot read {}: {}", path, e))?;
+                let val: serde_json::Value = serde_json::from_str(&raw)?;
+                let u = match detect_spec_type(&val) {
+                    "design" => {
+                        let d: Design = serde_json::from_value(val)?;
+                        design_to_upred(&d)
+                    }
+                    "machine" => {
+                        let m: StateMachine = serde_json::from_value(val)?;
+                        machine_to_upred(&m)
+                    }
+                    other => {
+                        eprintln!("ERROR: '{}': spec kind '{}' not supported in unified chain (design/machine only)", path, other);
+                        std::process::exit(1);
+                    }
+                };
+                preds.push(u);
+            }
+
+            let checker = SmtChecker::new();
+            let mut all_hold = true;
+            for i in 0..preds.len() - 1 {
+                let spec_u = &preds[i];
+                let imp_u  = &preds[i + 1];
+                let link   = format!("{} ⊑ {}", spec_u.name, imp_u.name);
+                match check_unified_refinement(spec_u, imp_u, &checker) {
+                    Err(e) => {
+                        eprintln!("ERROR link {}: {}", link, e);
+                        all_hold = false;
+                    }
+                    Ok(result) => {
+                        let report = Report::from_refinement(&result);
+                        if report.passed {
+                            println!("✓ {}", link);
+                        } else {
+                            all_hold = false;
+                            println!("✗ {}", link);
+                            emit_report(&report, &output, &chain[i], &None);
+                        }
+                        for note in &result.healthiness_notes {
+                            println!("  ⚠ {}", note);
+                        }
+                    }
+                }
+            }
+            println!("\nChain: {} links  {}",
+                preds.len() - 1,
+                if all_hold { "all ✓" } else { "FAILED" });
+            if !all_hold { std::process::exit(1); }
         }
     }
     Ok(())

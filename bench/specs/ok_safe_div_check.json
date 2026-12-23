@@ -1,0 +1,25 @@
+{
+  "name": "ok_safe_div",
+  "params": [
+    {"name": "x", "ty": "Int"},
+    {"name": "y", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "result", "ty": "Int"}
+  ],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "y"}, "op": "Gt", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "x"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+    ]
+  },
+  "post": {
+    "Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Eq",
+            "rhs": {"IntDiv": [{"Var": "x"}, {"Var": "y"}]}}
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ],
+  "ok_observable": true,
+  "termination": "Total"
+}

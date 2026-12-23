@@ -1,0 +1,25 @@
+{
+  "name": "min_of_two",
+  "params": [
+    {"name": "x", "ty": "Int"},
+    {"name": "y", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "m", "ty": "Int"}
+  ],
+  "pre": "True",
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "m"}, "op": "Le", "rhs": {"Var": "x"}}},
+      {"Cmp": {"lhs": {"PrimedVar": "m"}, "op": "Le", "rhs": {"Var": "y"}}},
+      {"Or": [
+        {"Cmp": {"lhs": {"PrimedVar": "m"}, "op": "Eq", "rhs": {"Var": "x"}}},
+        {"Cmp": {"lhs": {"PrimedVar": "m"}, "op": "Eq", "rhs": {"Var": "y"}}}
+      ]}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "m"}, "op": "Le", "rhs": {"Var": "x"}}},
+    {"Cmp": {"lhs": {"PrimedVar": "m"}, "op": "Le", "rhs": {"Var": "y"}}}
+  ]
+}

@@ -353,7 +353,24 @@ jobs:
           Remove-Item gate_ci.sarif, gate_ci_manifest.json -ErrorAction SilentlyContinue
           Write-Host "gate smoke ok"
 
-      - name: Python synthesis smoke
+      - name: Bench suite (batch)
+        shell: pwsh
+        env:
+          UTP_Z3: ${{ env.UTP_Z3 }}
+        run: |
+          if ("${{ runner.os }}" -eq "Windows") {
+            $exe = "utp-verify/target/release/utp-verify.exe"
+          } else {
+            $exe = "utp-verify/target/release/utp-verify"
+          }
+          & $exe batch --dir bench/specs --no-cache
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::bench suite failed — see above for failing specs"
+            exit 1
+          }
+          Write-Host "bench suite ok"
+
+
         shell: pwsh
         env:
           UTP_Z3: ${{ env.UTP_Z3 }}

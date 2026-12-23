@@ -1,0 +1,33 @@
+{
+  "name": "toggle",
+  "states": ["off", "on"],
+  "initial": "off",
+  "transitions": [
+    {
+      "label": "switch_on",
+      "from": "off",
+      "to": "on",
+      "guard": "True",
+      "update": [
+        {"Cmp": {"lhs": {"PrimedVar": "count"}, "op": "Eq",
+                 "rhs": {"Add": [{"Var": "count"}, {"IntLit": 1}]}}}
+      ]
+    },
+    {
+      "label": "switch_off",
+      "from": "on",
+      "to": "off",
+      "guard": "True",
+      "update": [
+        {"Cmp": {"lhs": {"PrimedVar": "count"}, "op": "Eq",
+                 "rhs": {"Var": "count"}}}
+      ]
+    }
+  ],
+  "forbidden": [],
+  "reachable": ["on"],
+  "vars": [{"name": "count", "ty": "Int"}],
+  "invariants": [
+    {"Cmp": {"lhs": {"Var": "count"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ]
+}

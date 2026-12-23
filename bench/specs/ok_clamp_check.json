@@ -1,0 +1,26 @@
+{
+  "name": "ok_clamp",
+  "params": [
+    {"name": "v",  "ty": "Int"},
+    {"name": "lo", "ty": "Int"},
+    {"name": "hi", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "out", "ty": "Int"}
+  ],
+  "pre": {
+    "Cmp": {"lhs": {"Var": "lo"}, "op": "Le", "rhs": {"Var": "hi"}}
+  },
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "out"}, "op": "Ge", "rhs": {"Var": "lo"}}},
+      {"Cmp": {"lhs": {"PrimedVar": "out"}, "op": "Le", "rhs": {"Var": "hi"}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "out"}, "op": "Ge", "rhs": {"Var": "lo"}}},
+    {"Cmp": {"lhs": {"PrimedVar": "out"}, "op": "Le", "rhs": {"Var": "hi"}}}
+  ],
+  "ok_observable": true,
+  "termination": "Total"
+}

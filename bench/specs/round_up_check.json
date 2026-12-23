@@ -1,0 +1,34 @@
+{
+  "name": "round_up",
+  "params": [
+    {"name": "n",        "ty": "Int"},
+    {"name": "multiple", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "r", "ty": "Int"}
+  ],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "multiple"}, "op": "Gt", "rhs": {"IntLit": 0}}},
+      {"Cmp": {"lhs": {"Var": "n"},        "op": "Ge", "rhs": {"IntLit": 0}}}
+    ]
+  },
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "r"}, "op": "Ge", "rhs": {"Var": "n"}}},
+      {"Cmp": {
+        "lhs": {"Mod": [{"PrimedVar": "r"}, {"Var": "multiple"}]},
+        "op": "Eq",
+        "rhs": {"IntLit": 0}
+      }},
+      {"Cmp": {
+        "lhs": {"Sub": [{"PrimedVar": "r"}, {"Var": "n"}]},
+        "op": "Lt",
+        "rhs": {"Var": "multiple"}
+      }}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "r"}, "op": "Ge", "rhs": {"Var": "n"}}}
+  ]
+}

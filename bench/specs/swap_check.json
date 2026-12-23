@@ -1,0 +1,25 @@
+{
+  "name": "swap",
+  "params": [
+    {"name": "a", "ty": "Int"},
+    {"name": "b", "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "a", "ty": "Int"},
+    {"name": "b", "ty": "Int"}
+  ],
+  "pre": "True",
+  "post": {
+    "And": [
+      {"Cmp": {"lhs": {"PrimedVar": "a"}, "op": "Eq", "rhs": {"Var": "b"}}},
+      {"Cmp": {"lhs": {"PrimedVar": "b"}, "op": "Eq", "rhs": {"Var": "a"}}}
+    ]
+  },
+  "invariants": [
+    {"Cmp": {
+      "lhs": {"Add": [{"PrimedVar": "a"}, {"PrimedVar": "b"}]},
+      "op": "Eq",
+      "rhs": {"Add": [{"Var": "a"}, {"Var": "b"}]}
+    }}
+  ]
+}

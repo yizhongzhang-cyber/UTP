@@ -1,0 +1,25 @@
+{
+  "name": "ok_transfer",
+  "params": [
+    {"name": "from_bal", "ty": "Int"},
+    {"name": "amount",   "ty": "Int"}
+  ],
+  "returns": [
+    {"name": "new_from", "ty": "Int"}
+  ],
+  "pre": {
+    "And": [
+      {"Cmp": {"lhs": {"Var": "from_bal"}, "op": "Ge", "rhs": {"Var": "amount"}}},
+      {"Cmp": {"lhs": {"Var": "amount"},   "op": "Ge", "rhs": {"IntLit": 0}}}
+    ]
+  },
+  "post": {
+    "Cmp": {"lhs": {"PrimedVar": "new_from"}, "op": "Eq",
+            "rhs": {"Sub": [{"Var": "from_bal"}, {"Var": "amount"}]}}
+  },
+  "invariants": [
+    {"Cmp": {"lhs": {"PrimedVar": "new_from"}, "op": "Ge", "rhs": {"IntLit": 0}}}
+  ],
+  "ok_observable": true,
+  "termination": "Total"
+}
