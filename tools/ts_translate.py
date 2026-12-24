@@ -137,7 +137,14 @@ def tokenize(source: str) -> list:
                 # clear TranslationError about float literals.
                 tokens.append((_TK_KW, "__float_literal__", cur_line))
             else:
-                tokens.append((_TK_NUM, int(raw), cur_line))
+                n = int(raw)
+                # B-bigint: integer literals whose absolute value exceeds
+                # Number.MAX_SAFE_INTEGER (2^53) are not represented exactly
+                # by the TS 'number' type (9007199254740993 === 9007199254740992).
+                if abs(n) > 9007199254740992:
+                    tokens.append((_TK_KW, "__big_literal__", cur_line))
+                else:
+                    tokens.append((_TK_NUM, n, cur_line))
         elif kind == "STR":
             tokens.append((_TK_STR, val[1:-1], cur_line))
         elif kind == "IDENT":
@@ -528,6 +535,12 @@ class _Parser:
             raise TranslationError(
                 f"Line {self._line()}: float literal encountered — TS non-integer "
                 "semantics are not supported (D9)")
+        # B-bigint: literal exceeding Number.MAX_SAFE_INTEGER
+        if self._at(_TK_KW, "__big_literal__"):
+            raise TranslationError(
+                f"Line {self._line()}: integer literal exceeds "
+                "Number.MAX_SAFE_INTEGER (2^53) — TS 'number' cannot represent "
+                "this value exactly. UNSUPPORTED (B-bigint).")
         if self._at(_TK_KW, "true"):
             self._advance(); return {"kind": "Bool", "value": True}
         if self._at(_TK_KW, "false"):
@@ -621,7 +634,17 @@ def _expr_to_ir(node: dict, symtab: dict):
     kind = node["kind"]
 
     if kind == "Num":
-        return {"IntLit": node["value"]}
+        v = node["value"]
+        # B4: TS integer literals > Number.MAX_SAFE_INTEGER (2^53-1) have
+        # been silently rounded in the JS source, so their int value in Python
+        # differs from what Node executed. UNSUPPORTED.
+        _MAX_SAFE_INT = 9007199254740991
+        if isinstance(v, int) and abs(v) > _MAX_SAFE_INT:
+            raise TranslationError(
+                f"Integer literal {v} exceeds Number.MAX_SAFE_INTEGER — "
+                "precision cannot be guaranteed in JavaScript. UNSUPPORTED."
+            )
+        return {"IntLit": v}
     if kind == "Bool":
         return {"BoolLit": node["value"]}
     if kind == "Str":
@@ -791,6 +814,12 @@ def _augmented_to_binop(op: str) -> str:
 def _apply_assign(stmt: dict, symtab: dict) -> None:
     kind = stmt["kind"]; name = stmt["name"]
     if kind == "VarDecl":
+        # B3: reject redeclaration of an outer-scope variable (shadowing).
+        if name in symtab:
+            raise TranslationError(
+                f"Variable '{name}' is already declared in an outer scope — "
+                "inner redeclaration (let/const shadowing) is not supported. UNSUPPORTED."
+            )
         symtab[name] = _expr_to_ir(stmt["value"], symtab); return
     op = stmt["op"]
     rhs = _expr_to_ir(stmt["value"], symtab)
@@ -798,6 +827,12 @@ def _apply_assign(stmt: dict, symtab: dict) -> None:
         symtab[name] = rhs
     else:
         cur = copy.deepcopy(symtab.get(name, {"Var": name}))
+        # B1: _CondExpr cannot feed an augmented assignment.
+        if isinstance(cur, _CondExpr):
+            raise TranslationError(
+                f"Variable '{name}' received a conditional assignment inside a "
+                f"for-loop and cannot be used with '{op}' afterwards. UNSUPPORTED."
+            )
         symtab[name] = {_augmented_to_binop(op): [cur, rhs]}
 
 
@@ -898,10 +933,14 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
     body_stmts = [s for s in stmt["body"] if s is not None]
 
     for s in body_stmts:
-        if s["kind"] not in ("VarDecl", "Assign", "For"):
+        # B-nested: nested for-loops are UNSUPPORTED.
+        if s["kind"] == "For":
+            raise TranslationError(
+                "Nested for-loop — UNSUPPORTED (B-nested).")
+        if s["kind"] not in ("VarDecl", "Assign"):
             raise TranslationError(
                 f"Unsupported '{s['kind']}' inside for-loop body — "
-                "only assignments and nested for-range allowed")
+                "only assignments are allowed")
 
     _LOOP_CTX["stack"].append(loop_var)
     try:
@@ -934,8 +973,33 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
         for s in body_stmts:
             if s["kind"] in ("VarDecl", "Assign"):
                 loop_modified.add(s["name"])
-            elif s["kind"] == "For":
-                loop_modified.add(s["loop_var"])
+
+        # B-loopvar: reject if the loop body modifies the loop variable.
+        if loop_var in loop_modified:
+            raise TranslationError(
+                f"Loop body modifies the loop variable '{loop_var}' — "
+                "closed-form translation requires the loop variable to be "
+                "read-only. UNSUPPORTED."
+            )
+        # B-bound: reject if the loop body modifies a variable used in the
+        # bound — TS evaluates 'i < end' every iteration, so a body-modified
+        # bound makes the fixed-count closed form WRONG.
+        def _ir_vars(ir):
+            if isinstance(ir, dict):
+                if "Var" in ir: return {ir["Var"]}
+                s = set()
+                for v in ir.values(): s |= _ir_vars(v)
+                return s
+            if isinstance(ir, list):
+                return set().union(*(_ir_vars(x) for x in ir))
+            return set()
+        bound_vars = _ir_vars(start_ir) | _ir_vars(end_ir)
+        modified_bounds = bound_vars & loop_modified
+        if modified_bounds:
+            raise TranslationError(
+                f"Loop body modifies {sorted(modified_bounds)!r} which appear in the "
+                "loop bound — closed-form translation assumes bounds are fixed. UNSUPPORTED."
+            )
 
         def sum_of_loop_var(m_ir, a_ir):
             tri = {"IntDiv": [
@@ -969,11 +1033,17 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
                     if k not in loop_modified}
 
         for s in body_stmts:
+            # B-nested: dead branch — already rejected in pre-check above.
             if s["kind"] == "For":
-                _apply_for_range(s, symtab)
-                continue
+                raise TranslationError("Nested for-loop — UNSUPPORTED (B-nested).")
             name = s["name"]
             if s["kind"] == "VarDecl":
+                # B3: reject shadowing of an outer-scope variable.
+                if name in pre_symtab:
+                    raise TranslationError(
+                        f"Variable '{name}' is already declared in an outer scope — "
+                        "inner const/let redeclaration is not supported. UNSUPPORTED."
+                    )
                 rhs_ir = _expr_to_ir(s["value"], eval_sym)
                 if _expr_mentions_var(rhs_ir, loop_var):
                     raise TranslationError(
@@ -990,6 +1060,13 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
                 # B1: 'const name = expr' inside a loop — when the loop is skipped
                 # (count <= 0) the variable retains its pre-loop value.
                 pre_val = copy.deepcopy(pre_symtab.get(name, {"Var": name}))
+                # B1: chaining a second conditional assignment on top of an
+                # earlier _CondExpr would nest non-serialisable objects.
+                if isinstance(pre_val, _CondExpr):
+                    raise TranslationError(
+                        f"Variable '{name}' already holds a conditional assignment "
+                        "from a previous loop and cannot be re-assigned. UNSUPPORTED."
+                    )
                 symtab[name] = _CondExpr(copy.deepcopy(count_ir), rhs_ir, pre_val)
                 per_iter[name] = None
                 continue
@@ -998,6 +1075,14 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
             rhs_ir = _expr_to_ir(s["value"], eval_sym)
             # D5: chain onto the running iteration-local accumulator.
             cur = copy.deepcopy(symtab.get(name, pre_symtab.get(name, {"Var": name})))
+            # B1: a _CondExpr cannot be accumulated — it would leak into
+            # the IR dict as a non-JSON-serialisable Python object.
+            if isinstance(cur, _CondExpr):
+                raise TranslationError(
+                    f"Variable '{name}' holds a conditional assignment from a "
+                    "previous loop ('var = expr') and cannot be accumulated with "
+                    "'+=' inside or after another loop. UNSUPPORTED."
+                )
             if op == "=":
                 if _expr_mentions_var(rhs_ir, loop_var):
                     raise TranslationError(
@@ -1014,6 +1099,11 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
                 # B1: 'name = expr' inside a loop — when the loop is skipped
                 # (count <= 0) the variable retains its pre-loop value.
                 pre_val = copy.deepcopy(pre_symtab.get(name, {"Var": name}))
+                if isinstance(pre_val, _CondExpr):
+                    raise TranslationError(
+                        f"Variable '{name}' already holds a conditional assignment "
+                        "from a previous loop and cannot be re-assigned. UNSUPPORTED."
+                    )
                 symtab[name] = _CondExpr(copy.deepcopy(count_ir), rhs_ir, pre_val)
                 per_iter[name] = None
             elif op == "+=":

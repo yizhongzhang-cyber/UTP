@@ -5,11 +5,13 @@ Supported subset
 ----------------
 - Params : int, bool, str (unannotated → int, _inferred=True)
 - Statements: assignment (=, +=, -=, *=, //=, %=), if/elif/else, return,
-  bounded for-range loops and nested bounded for-range loops
-  (//= and %= are sound only with a positive integer-literal divisor — B2)
+  bounded for-range loops (//= and %= are sound only with a positive
+  integer-literal divisor — B2)
 - Loop heads: range(n), range(a, b), range(a, b, 1)
-- Loop bodies: simple/annotated assignment, '+=' accumulation, nested
-  bounded for-range loops whose bounds do not reference an active loop var
+- Loop bodies: simple/annotated assignment, '+=' accumulation.
+  Nested for-loops are UNSUPPORTED (B-nested): the outer iteration count
+  would be dropped. Loop bodies that modify the loop variable or a
+  variable referenced by the range bound are UNSUPPORTED.
 - Loop closed forms (m = iteration count, a = start, v = loop variable):
     acc += c    → acc + m*c
     acc += v    → acc + (m*a + m*(m-1)//2)
@@ -17,7 +19,8 @@ Supported subset
     var = expr  → Implies(count>0, var'=expr) ∧ Implies(count≤0, var'=pre)
                  (B1: zero iterations must preserve the pre-loop value; the
                  variable may only be returned directly afterwards — any use
-                 inside a larger expression raises TranslationError)
+                 inside a larger expression, any later '+=' on it, and any
+                 second loop re-assigning it raise TranslationError)
 - Expressions: +, -, *, //, % (positive literal divisor only — B2), unary minus,
                comparisons (==, !=, <, <=, >, >=), bool ops (and, or, not),
                int/bool literals, variable names,
@@ -69,6 +72,10 @@ class _CondExpr:
 
 # Module-level set of Str-typed variable names (refreshed per translation call).
 _STR_VARS: set = set()
+# Module-level set of Bool-typed parameter names (refreshed per translation call).
+# Used by _pred_to_ir to allow bare-name boolean conditions while rejecting
+# integer-as-truth-value patterns such as 'if a:' where a is an Int.
+_BOOL_VARS: set = set()
 
 # Loop translation context: stack of active loop variables, and the set of
 # loop variables whose loops have finished (referencing them later is a
@@ -123,8 +130,9 @@ def translate_python_function(file_path: str, func_name: str,
     # ── 2. Extract parameters ─────────────────────────────────────────────────
     params = _extract_params(func_node)
     # Populate _STR_VARS so the expression translator can emit StrLen.
-    global _STR_VARS
-    _STR_VARS = {p["name"] for p in params if p.get("ty") == "Str"}
+    global _STR_VARS, _BOOL_VARS
+    _STR_VARS  = {p["name"] for p in params if p.get("ty") == "Str"}
+    _BOOL_VARS = {p["name"] for p in params if p.get("ty") == "Bool"}
     # Reset the loop-variable lifecycle context per translation call.
     _LOOP_CTX["stack"] = []
     _LOOP_CTX["closed"] = set()
@@ -466,9 +474,19 @@ def _pred_to_ir(node, symtab: dict):
     if isinstance(node, ast.Name):
         if node.id == "True":  return "True"
         if node.id == "False": return "False"
-        # boolean variable — wrap as Cmp(var == True)
-        return {"Cmp": {"lhs": _expr_to_ir(node, symtab), "op": "Eq",
-                        "rhs": {"BoolLit": True}}}
+        # B-truthy: a bare variable in condition position is only sound when
+        # it is a declared Bool parameter or its symtab value is a known
+        # BoolLit. For an Int parameter this would otherwise encode
+        # 'var == true', which is semantically wrong.
+        val = symtab.get(node.id)
+        if node.id in _BOOL_VARS or (isinstance(val, dict) and "BoolLit" in val):
+            return {"Cmp": {"lhs": _expr_to_ir(node, symtab), "op": "Eq",
+                            "rhs": {"BoolLit": True}}}
+        raise TranslationError(
+            f"Variable '{node.id}' used as a boolean condition — "
+            "implicit integer/variable truthiness is not supported. "
+            "Use an explicit comparison (e.g. 'if a != 0:'). UNSUPPORTED."
+        )
 
     # Fallback: treat as expression equality check
     raise TranslationError(
@@ -678,16 +696,22 @@ def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
     try:
         start_ir, _end_ir, count_ir = _parse_range_head(stmt.iter, symtab)
 
-        # loop body must be assignment or nested for-range only
+        # B-nested: nested for-loops are UNSUPPORTED — the outer iteration
+        # count is dropped by the closed form, producing a WRONG verdict.
         for body_stmt in stmt.body:
+            if isinstance(body_stmt, ast.For):
+                raise TranslationError(
+                    "Nested for-loop — the outer iteration count cannot be "
+                    "represented soundly in the closed form. UNSUPPORTED (B-nested)."
+                )
             if not isinstance(body_stmt,
-                              (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.For)):
+                              (ast.Assign, ast.AugAssign, ast.AnnAssign)):
                 raise TranslationError(
                     f"Unsupported statement '{type(body_stmt).__name__}' inside "
-                    f"for-loop body — only assignments and nested for-range allowed"
+                    f"for-loop body — only assignments are allowed"
                 )
 
-        # Collect loop-modified variable names (before recursing into nested loops)
+        # Collect loop-modified variable names.
         loop_modified = set()
         for body_stmt in stmt.body:
             if isinstance(body_stmt, ast.Assign):
@@ -700,10 +724,13 @@ def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
             elif isinstance(body_stmt, ast.AnnAssign):
                 if body_stmt.value and isinstance(body_stmt.target, ast.Name):
                     loop_modified.add(body_stmt.target.id)
-            elif isinstance(body_stmt, ast.For):
-                # collect inner loop target too
-                if isinstance(body_stmt.target, ast.Name):
-                    loop_modified.add(body_stmt.target.id)
+        # B-loopvar: the loop variable must be read-only inside the body.
+        if loop_var in loop_modified:
+            raise TranslationError(
+                f"Loop body modifies the loop variable '{loop_var}' — "
+                "closed-form translation requires the loop variable to be "
+                "read-only. UNSUPPORTED."
+            )
 
         # ── Helper: arithmetic sum of i ∈ [a, a+m) ────────────────────────
         # sum_{k=0}^{m-1}(a + k) = m*a + m*(m-1)//2
@@ -750,42 +777,12 @@ def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
                     if k not in loop_modified}
 
         for body_stmt in stmt.body:
+            # B-nested: nested for-loops were rejected above; this branch is
+            # dead but kept for defensive completeness.
             if isinstance(body_stmt, ast.For):
-                # Nested loop: recurse, let _apply_for_range update symtab in place.
-                # The nested loop bound must NOT reference the outer loop variable.
-                inner_iter = body_stmt.iter
-                # Quick syntactic check: does the range args reference loop_var?
-                for anode in (inner_iter.args if isinstance(inner_iter, ast.Call) else []):
-                    if _expr_mentions_var(_expr_to_ir(anode, pre_symtab), loop_var):
-                        raise TranslationError(
-                            f"Nested loop bound references outer loop variable "
-                            f"'{loop_var}' — cannot produce a closed-form"
-                        )
-                _apply_for_range(body_stmt, symtab)
-                # After the inner loop, the symtab effect is its closed-form.
-                # We now need to multiply the net inner increment by count_ir
-                # for the outer loop.  Instead: the inner loop is treated as
-                # a single-iteration block from the outer loop's perspective —
-                # each outer iteration runs the inner loop once.  The closed
-                # form already captured the full inner effect; the outer loop
-                # runs it `count_ir` times.
-                # We re-apply "acc += (inner_delta)" for each outer iteration:
-                for var_name in loop_modified:
-                    if var_name == loop_var:
-                        continue
-                    pre_val  = pre_symtab.get(var_name, {"Var": var_name})
-                    post_val = symtab.get(var_name, pre_val)
-                    # delta = post_val - pre_val, which is the inner closed-form increment.
-                    # outer accumulation: acc + count * delta
-                    delta = {"Sub": [copy.deepcopy(post_val), copy.deepcopy(pre_val)]}
-                    if not _expr_mentions_var(delta, loop_var):
-                        symtab[var_name] = {
-                            "Add": [copy.deepcopy(pre_val),
-                                    {"Mul": [copy.deepcopy(count_ir), delta]}]
-                        }
-                    # else: delta references the outer loop var — cannot close further
-                    # (already handled by the inner recursion; leave as-is)
-                continue
+                raise TranslationError(
+                    "Nested for-loop — UNSUPPORTED (B-nested)."
+                )
 
             if isinstance(body_stmt, ast.AugAssign):
                 if not isinstance(body_stmt.target, ast.Name):
@@ -800,6 +797,14 @@ def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
                 # Accumulator base: the running iteration-local value (D5).
                 cur = copy.deepcopy(symtab.get(acc_name,
                       pre_symtab.get(acc_name, {"Var": acc_name})))
+                # B1: a _CondExpr cannot be accumulated — it would leak into
+                # the IR dict as a non-JSON-serialisable Python object.
+                if isinstance(cur, _CondExpr):
+                    raise TranslationError(
+                        f"Variable '{acc_name}' holds a conditional assignment from a "
+                        "previous loop ('var = expr') and cannot be accumulated with "
+                        "'+=' inside or after another loop. UNSUPPORTED."
+                    )
 
                 if not _expr_mentions_var(rhs_ir, loop_var):
                     rhs_ref_modified = [mv for mv in loop_modified
@@ -909,6 +914,14 @@ def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
                 # from _ret_equations.  Any attempt to use the variable inside
                 # a larger expression after the loop raises TranslationError.
                 pre_val = copy.deepcopy(pre_symtab.get(var_name, {"Var": var_name}))
+                # B1: chaining a second conditional assignment on top of an
+                # earlier _CondExpr would nest non-serialisable objects.
+                if isinstance(pre_val, _CondExpr):
+                    raise TranslationError(
+                        f"Variable '{var_name}' already holds a conditional assignment "
+                        "from a previous loop and cannot be re-assigned inside another "
+                        "loop. UNSUPPORTED."
+                    )
                 symtab[var_name] = _CondExpr(
                     copy.deepcopy(count_ir), rhs_ir, pre_val
                 )
@@ -939,6 +952,14 @@ def _apply_assign(stmt, symtab: dict) -> None:
             )
         name = stmt.target.id
         cur  = symtab.get(name, {"Var": name})
+        # B1: a _CondExpr cannot feed an augmented assignment — the resulting
+        # IR dict would embed a non-JSON-serialisable Python object.
+        if isinstance(cur, _CondExpr):
+            raise TranslationError(
+                f"Variable '{name}' received a conditional assignment inside a "
+                f"for-loop ('var = expr') and cannot be used with augmented "
+                f"assignment afterwards. UNSUPPORTED."
+            )
         # B2: //= and %= are floor-division; they match Z3 euclidean div/mod
         # only when the divisor is a positive integer literal.
         op_name = type(stmt.op).__name__

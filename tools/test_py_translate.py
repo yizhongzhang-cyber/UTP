@@ -393,8 +393,8 @@ def range_ab_sum(a: int, b: int) -> int:
     check("T25 IntDiv in post", "IntDiv" in post25, "triangular number needs IntDiv")
     check("T25 Sub in post",    "Sub" in post25,    "b-a needs Sub")
 
-    # ── T26: nested for-range loops ───────────────────────────────────────
-    print("T26: nested for i in range(m): for j in range(n): acc += 1")
+    # ── T26: nested for-range loops must be rejected (B-nested) ─────────
+    print("T26: nested for-range loops must raise TranslationError")
     src26 = """
 def nested_const(m: int, n: int) -> int:
     acc = 0
@@ -403,10 +403,11 @@ def nested_const(m: int, n: int) -> int:
             acc += 1
     return acc
 """
-    impl26 = with_src_clean(src26, "nested_const")
-    post26 = json.dumps(impl26["post"])
-    check("T26 Mul in post",  "Mul" in post26, "outer m * inner n*1 must be Mul")
-    check("T26 no ForAll",    "ForAll" not in post26, "closed form, no quantifier")
+    try:
+        with_src_clean(src26, "nested_const")
+        check("T26 nested for raises TranslationError", False, "did not raise")
+    except TranslationError as e:
+        check("T26 nested for raises TranslationError", True, str(e)[:60])
 
     # ── T27: range(a, b, 1) explicit step=1 ─────────────────────────────
     print("T27: range(a, b, 1) treated same as range(a, b)")
