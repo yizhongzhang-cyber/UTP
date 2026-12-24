@@ -64,7 +64,7 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 
 <p align="center">
   <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> ·
-  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.7.0</a> ·
+  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.8.0</a> ·
   <a href="docs/README.md">中文文档</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="docs/RELEASING.md">Releasing</a> ·
