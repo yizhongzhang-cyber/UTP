@@ -448,6 +448,8 @@ def main():
                         help="Use multi-model voting for spec synthesis (set UTP_MODELS=model1,model2,...)")
     parser.add_argument("--from-source", action="store_true", dest="from_source",
                         help="Translate Python function body to impl Design (no LLM); refine-checks against spec")
+    parser.add_argument("--spec-out", default=None, dest="spec_out",
+                        help="Write synthesised spec to this explicit path (overrides --keep-spec location)")
     # Batch-mode extras
     parser.add_argument("--output", default="text",
                         choices=["text", "json", "sarif"],
@@ -552,7 +554,10 @@ def main():
     print(f"{'='*55}")
 
     # Choose output path for spec
-    if args.keep_spec:
+    if args.spec_out:
+        spec_path = Path(args.spec_out)
+        spec_path.parent.mkdir(parents=True, exist_ok=True)
+    elif args.keep_spec:
         spec_path = HERE / f"{args.func}_spec.json"
     else:
         tmp = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
@@ -736,7 +741,7 @@ def main():
         sys.exit(0 if all_ok else 1)
 
     finally:
-        if not args.keep_spec and spec_path.exists():
+        if not args.keep_spec and not args.spec_out and spec_path.exists():
             spec_path.unlink()
         if impl_is_temp and impl_path and Path(impl_path).exists():
             try:

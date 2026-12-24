@@ -309,6 +309,16 @@ def extract_cex(text: str) -> Optional[str]:
 
 
 # ---------------------------------------------------------------------------
+# Code-verifiable languages (P0-4 / D4)
+# ---------------------------------------------------------------------------
+
+# Extensions whose source run.py can deterministically translate into an
+# impl Design and refine-check against the spec. Everything else is
+# discovery/spec-only in the ledger — never reported as code-verified.
+_CODE_VERIFIABLE_EXTS = {".py", ".ts", ".js", ".tsx", ".jsx"}
+
+
+# ---------------------------------------------------------------------------
 # Synthesise spec + verify one function (calls run.py)
 # ---------------------------------------------------------------------------
 
@@ -322,43 +332,60 @@ def synth_and_verify(
 ) -> dict:
     """Run the full pipeline for one function entry.
 
-    Calls run.py with --keep-spec, then moves the generated spec JSON into
-    <out_dir>/specs/ and returns an update dict for the ledger entry.
+    P0-4 fixes carried here:
+      - D4: for code-verifiable languages (.py/.ts/.js) the command adds
+        ``--from-source`` so the function body is translated and
+        refine-checked; the ledger records ``code_verified`` and never
+        labels a spec-only result as "passed".  Non-verifiable languages get
+        status ``unsupported`` (or ``spec_only`` when the spec alone was
+        checked consistently) — never a code verdict.
+      - E2: the spec destination is passed explicitly via ``--spec-out`` so
+        it lands directly at ``<out_dir>/specs/<safe_id>_spec.json``; the
+        old ``--keep-spec`` repo-root path plus shutil.move never matched
+        run.py's actual output location and let same-named functions
+        collide.
     """
-    update: dict = {
-        "status":      "error",
-        "intent":      None,
-        "obligations": [],
-        "cex":         None,
-        "spec_path":   None,
-        "elapsed":     None,
-        "verified_at": datetime.now(timezone.utc).isoformat(),
-        "error":       None,
-    }
-
     file_path = Path(entry["file_abs"])
     func_name = entry["func"]
+    ext = file_path.suffix.lower()
+    code_verifiable = ext in _CODE_VERIFIABLE_EXTS
+
+    specs_dir = out_dir / "specs"
+    specs_dir.mkdir(parents=True, exist_ok=True)
+    # safe_id embeds the file path, so same-named functions in different
+    # files cannot collide (E2).
+    spec_dst = specs_dir / f"{entry['safe_id']}_spec.json"
+
+    update: dict = {
+        "status":        "error",
+        "code_verified": False,
+        "intent":        None,
+        "obligations":   [],
+        "cex":           None,
+        "spec_path":     None,
+        "elapsed":       None,
+        "verified_at":   datetime.now(timezone.utc).isoformat(),
+        "error":         None,
+    }
 
     cmd = [
         sys.executable, str(RUN_PY),
         "--file", str(file_path),
         "--func", func_name,
-        "--keep-spec",
+        "--spec-out", str(spec_dst),
     ]
+    if code_verifiable:
+        cmd += ["--from-source"]
     if api_key:
         cmd += ["--infer-intent"]
         if module_ctx:
             cmd += ["--module-ctx", module_ctx]
-        # pass --voted through if set in args (checked via env as a fallback)
         if os.environ.get("UTP_MODELS") and os.environ.get("UTP_VOTED", "") == "1":
             cmd += ["--voted"]
     else:
         cmd += ["--req", f"{func_name} produces the correct output for all valid inputs"]
     if no_lean:
         cmd += ["--no-lean"]
-
-    # run.py writes the spec to <file_stem>_<func>_spec.json alongside the source
-    spec_src = file_path.parent / f"{file_path.stem}_{func_name}_spec.json"
 
     try:
         t0   = time.time()
@@ -368,18 +395,36 @@ def synth_and_verify(
         )
         update["elapsed"] = round(time.time() - t0, 1)
 
-        passed = proc.returncode == 0
-        update["status"]      = "passed" if passed else "failed"
-        update["obligations"] = parse_obligations(proc.stdout + proc.stderr)
-        update["cex"]         = extract_cex(proc.stdout + proc.stderr)
+        rc = proc.returncode
+        combined = proc.stdout + proc.stderr
+        update["obligations"] = parse_obligations(combined)
+        update["cex"]         = extract_cex(combined)
 
-        # Move spec file into the managed specs directory
-        specs_dir = out_dir / "specs"
-        specs_dir.mkdir(parents=True, exist_ok=True)
-        spec_dst = specs_dir / f"{entry['safe_id']}_spec.json"
+        if code_verifiable:
+            if rc == 0:
+                update["status"]        = "passed"
+                update["code_verified"] = True
+            elif rc == 1:
+                update["status"]        = "failed"
+                update["code_verified"] = True
+            elif rc == 3:
+                update["status"] = "unsupported"
+            else:
+                update["status"] = "error"
+                update["error"]  = combined[-600:].strip()
+        else:
+            if rc == 0:
+                update["status"] = "spec_only"
+            elif rc == 1:
+                update["status"] = "failed"
+            elif rc == 3:
+                update["status"] = "unsupported"
+            else:
+                update["status"] = "error"
+                update["error"]  = combined[-600:].strip()
 
-        if spec_src.exists():
-            shutil.move(str(spec_src), str(spec_dst))
+        # run.py wrote the spec straight to spec_dst (--spec-out, E2 fix)
+        if spec_dst.exists():
             update["spec_path"] = str(
                 spec_dst.relative_to(out_dir.parent)
             ).replace("\\", "/")
@@ -390,38 +435,31 @@ def synth_and_verify(
                     or spec_data.get("_requirement")
                     or None
                 )
-                # v0.6.0: spec quality gate — re-synthesise with --voted when
-                # the spec scores below LOW_QUALITY_THRESHOLD.  Only run when
-                # the first pass already passed Z3 (no point voting on a broken
-                # spec) and UTP_MODELS is configured.
-                if (passed
+                # Spec quality gate — re-synthesise with --voted when the spec
+                # scores below LOW_QUALITY_THRESHOLD. Only when the first pass
+                # passed Z3 and UTP_MODELS is configured. The voted re-run
+                # reuses --spec-out, so spec_dst is refreshed in place.
+                if (update["status"] == "passed"
                         and os.environ.get("UTP_MODELS")
                         and not os.environ.get("UTP_VOTED", "") == "1"):
                     try:
                         _tools_dir = Path(__file__).parent
                         import sys as _sys
                         _sys.path.insert(0, str(_tools_dir))
-                        from spec_quality import score_spec, LOW_QUALITY_THRESHOLD
+                        from spec_quality import score_spec
                         qr = score_spec(spec_data)
                         if qr.low_quality:
-                            # Re-run with --voted; replace spec if the voted
-                            # version also passes Z3.
                             voted_cmd = cmd + ["--voted"]
-                            # Remove a bare --req that voting doesn't need.
                             vproc = subprocess.run(
                                 voted_cmd, capture_output=True, text=True,
                                 timeout=240, cwd=str(ROOT_UTP),
                             )
-                            if vproc.returncode == 0 and spec_src.exists():
-                                shutil.move(str(spec_src), str(spec_dst))
+                            if vproc.returncode == 0:
                                 update["_quality_escalated"] = True
                     except Exception:
                         pass  # quality escalation is best-effort
             except Exception:
                 pass
-        elif proc.returncode not in (0, 1):
-            update["status"] = "error"
-            update["error"]  = (proc.stdout + proc.stderr)[-600:].strip()
 
     except subprocess.TimeoutExpired:
         update["error"] = "timeout after 180 s"
