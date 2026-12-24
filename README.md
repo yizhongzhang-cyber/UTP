@@ -13,9 +13,15 @@
 
 # UTP Verify
 
-**Version 0.9.0**
+**Version 1.0.0**
 
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Point it at a vibe-coded project; it walks the source tree, understands what the project does, proves each function correct or hands you a Z3 counterexample, and writes a persistent ledger and a self-contained HTML report.
+
+### What's new in 1.0.0
+
+- **Machine⊑Machine strengthened** — `check_unified_refinement` now runs three checks for Machine pairs: (1) Z3 step-relation predicate implication using the corrected **disjunctive** step encoding `∨_t (state=from ∧ guard ∧ state'=to ∧ updates)`; (2) initial-state name equality; (3) forbidden-state containment (`spec.forbidden ⊆ imp.forbidden`). The old implication-of-conjunctions encoding was semantically unsound for the refinement direction; the disjunctive form is correct UTP reactive semantics.
+- **Concurrent and Protocol compilers** — `concurrent_to_upred` and `protocol_to_upred` added to the unified layer. Concurrent systems use interleaving semantics with namespaced `__state_<component>` variables; protocols encode UTP sequential-composition compatibility (`producer.post ⇒ consumer.pre`).
+- **58 tests** (42 unit + 16 Z3 integration, 4 new Machine integration tests).
 
 ### What's new in 0.9.0
 
@@ -69,7 +75,7 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 
 <p align="center">
   <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> ·
-  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.9.0</a> ·
+  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v1.0.0</a> ·
   <a href="docs/README.md">中文文档</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="docs/RELEASING.md">Releasing</a> ·
@@ -112,8 +118,8 @@ Case 2: Buggy transfer (AI forgot balance check)
 
 Downloads:
 
-- Windows: [utp-verify-v0.9.0-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.9.0/utp-verify-v0.9.0-windows-x64.zip)
-- Linux: [utp-verify-v0.9.0-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.9.0/utp-verify-v0.9.0-linux-x64.tar.gz)
+- Windows: [utp-verify-v1.0.0-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v1.0.0/utp-verify-v1.0.0-windows-x64.zip)
+- Linux: [utp-verify-v1.0.0-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v1.0.0/utp-verify-v1.0.0-linux-x64.tar.gz)
 
 ## Contents
 

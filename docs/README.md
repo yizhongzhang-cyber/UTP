@@ -4,9 +4,15 @@
 
 # UTP Verify 文档
 
-**版本：0.9.0**
+**版本：1.0.0**
 
 UTP Verify 是面向 AI 生成代码的形式化验证工具。指向一个 vibe-coding 工程目录，它自动遍历源码树，AI 先理解整个工程是什么（模块划分 + 功能摘要），再逐函数推断意图、合成规约、Z3 验证，输出持久化台账和 HTML 报告。
+
+## 1.0.0 更新
+
+- **Machine⊑Machine 加强** — `check_unified_refinement` 对 Machine 对新增三项检查：(1) 修正后的**析取式**步关系谓词蕴含（Z3）；(2) 初始状态名相等；(3) 禁止状态包含（`spec.forbidden ⊆ imp.forbidden`）。旧版合取式蕴含编码语义不正确；析取式编码为 UTP 响应式语义的正确形式。
+- **并发与协议编译器** — 统一层新增 `concurrent_to_upred`（交错语义，带有 `__state_<component>` 命名的状态变量）和 `protocol_to_upred`（UTP 顺序组合相容性：`producer.post ⇒ consumer.pre`）。
+- **58 项测试**（42 单元 + 16 Z3 集成，含 4 项 Machine 集成测试）全部通过。
 
 ## 0.9.0 更新
 
@@ -66,7 +72,7 @@ UTP Verify 是面向 AI 生成代码的形式化验证工具。指向一个 vibe
 - 项目网站：https://yizhongzhang-cyber.github.io/UTP/
 - 仓库首页说明：[README.md](../README.md)
 - 源码仓库：https://github.com/yizhongzhang-cyber/UTP
-- 下载 v0.9.0：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.9.0/utp-verify-v0.9.0-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.9.0/utp-verify-v0.9.0-linux-x64.tar.gz)
+- 下载 v1.0.0：[Windows](https://github.com/yizhongzhang-cyber/UTP/releases/download/v1.0.0/utp-verify-v1.0.0-windows-x64.zip) · [Linux](https://github.com/yizhongzhang-cyber/UTP/releases/download/v1.0.0/utp-verify-v1.0.0-linux-x64.tar.gz)
 - 参与贡献：[CONTRIBUTING.md](../CONTRIBUTING.md)
 - 更新与发布：[RELEASING.md](RELEASING.md)
 
