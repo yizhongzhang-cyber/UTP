@@ -605,4 +605,69 @@ mod unified_refine_integration {
             "machine with strictly guarded transition (x>=0) and same forbidden set \
              must refine the spec (True-guarded, same forbidden)");
     }
+
+    // =======================================================================
+    // D1 regression: ok-observable pairs must NOT get a vacuous unified
+    // refinement query. The legacy unified block encoded obligations as
+    // UNSAT(conj ∧ ¬True) — trivially unsat, so any impl passed.
+    // =======================================================================
+
+    fn ok_design(name: &str, post_rhs: i64) -> Design {
+        Design {
+            name: name.into(),
+            params: vec![int_param("x")],
+            returns: vec![int_ret("r")],
+            pre: cmp(var("x"), CmpOp::Ge, int(0)),
+            post: cmp(pvar("r"), CmpOp::Eq, int(post_rhs)),
+            invariants: vec![],
+            enums: vec![], structs: vec![], frame: vec![], nondet: vec![],
+            ok_observable: true, termination: Termination::Total,
+        }
+    }
+
+    #[test]
+    fn ok_observable_wrong_post_does_not_refine() {
+        // D1 repro: both sides ok_observable=true. spec post r'=1,
+        // impl post r'=2 under the same pre — must NOT refine. The vacuous
+        // unified query previously let this pass.
+        let c    = checker();
+        let spec = design_to_upred(&ok_design("s", 1));
+        let imp  = design_to_upred(&ok_design("i", 2));
+        let r    = check_unified_refinement(&spec, &imp, &c).unwrap();
+        assert!(!r.is_valid(),
+            "impl with r'=2 must NOT refine spec with r'=1 when both declare ok_observable (D1)");
+    }
+
+    #[test]
+    fn ok_observable_missing_guard_does_not_refine() {
+        // D1 repro (transfer form): both sides ok_observable=true; the impl
+        // drops the balance guard. The vacuous unified query previously
+        // masked the failing invariant obligation.
+        let mut spec = transfer_spec();
+        spec.ok_observable = true;
+        let mut imp = transfer_impl_buggy();
+        imp.ok_observable = true;
+        let c  = checker();
+        let su = design_to_upred(&spec);
+        let iu = design_to_upred(&imp);
+        let r  = check_unified_refinement(&su, &iu, &c).unwrap();
+        assert!(!r.is_valid(),
+            "guard-dropping impl must NOT refine the transfer spec when both declare ok_observable (D1)");
+    }
+
+    #[test]
+    fn ok_observable_correct_impl_refines() {
+        // Positive control alongside the D1 regressions: a genuinely correct
+        // ok-observable impl must still refine the ok-observable spec.
+        let mut spec = transfer_spec();
+        spec.ok_observable = true;
+        let mut imp = transfer_impl_correct();
+        imp.ok_observable = true;
+        let c  = checker();
+        let su = design_to_upred(&spec);
+        let iu = design_to_upred(&imp);
+        let r  = check_unified_refinement(&su, &iu, &c).unwrap();
+        assert!(r.is_valid(),
+            "correct transfer impl must refine the spec when both declare ok_observable");
+    }
 }

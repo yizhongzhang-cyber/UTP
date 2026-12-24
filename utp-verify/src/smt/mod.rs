@@ -265,36 +265,49 @@ impl SmtChecker {
         let invariants_hold = spec.invariants.is_empty()
             || self.check_impl_typed(&inv_frame, &inv_conj, &typed_vars, &all_enums, &all_structs)?;
 
-        // ---------------------------------------------------------------- v0.6
-        // Unified single-query refinement: when both designs opt into the
-        // ok/ok' observable encoding, the pre-weakening, post-strengthening
-        // and invariant obligations collapse into ONE complete-implication
-        // Z3 query — the UTP design refinement [P] ⇒ [Q] on the extended
-        // observation space, replacing the three independent queries above:
-        //   unsat( spec.pre ∧ imp.post' ∧
-        //          (¬imp.pre ∨ ¬spec.post ∨ ¬(spec invariants)) )
-        // H2 abort paths of the implementation (zero divisors under the spec
-        // precondition) are surfaced as healthiness notes for Total specs.
+        // ---------------------------------------------------------------- v0.6 → P0-1
+        // Unified single-query refinement (ok-observable pairs): ONE Z3
+        // query whose UNSAT establishes all four obligations at once:
+        //   unsat( (spec.pre ∧ ¬imp.pre)                        // pre weakening
+        //        ∨ (spec.pre ∧ imp.post' ∧ ¬spec.post)         // post strengthening
+        //        ∨ (imp.pre  ∧ imp.post' ∧ ¬spec.post)         // safety
+        //        ∨ (imp.pre  ∧ imp.post' ∧ ¬(⋀spec.invariants)) ) // invariant preservation
+        // The previous encoding asserted the negated obligations and then
+        // queried UNSAT(conj ∧ ¬Pred::True) — trivially unsat, so EVERY
+        // implementation passed (defect D1). Pred::False as the consequent
+        // reduces the query to UNSAT(disjunction) as intended.
         let mut healthiness_notes: Vec<String> = Vec::new();
         let unified_holds = if spec.ok_observable && imp.ok_observable {
-            let neg_obligations = {
-                let mut parts = vec![
-                    Pred::Not(Box::new(imp.pre.clone())),
-                    Pred::Not(Box::new(spec.post.clone())),
-                ];
-                if !spec.invariants.is_empty() {
-                    parts.push(Pred::Not(Box::new(inv_conj.clone())));
-                }
-                Pred::Or(parts)
-            };
-            let conj = Pred::And(vec![
+            let ce_pre = Pred::And(vec![
+                spec.pre.clone(),
+                Pred::Not(Box::new(imp.pre.clone())),
+            ]);
+            let ce_post = Pred::And(vec![
                 spec.pre.clone(),
                 imp_post.clone(),
-                neg_obligations,
+                Pred::Not(Box::new(spec.post.clone())),
             ]);
-            // Surface encoding errors the same way the legacy path does.
+            let ce_safety = Pred::And(vec![
+                imp.pre.clone(),
+                imp_post.clone(),
+                Pred::Not(Box::new(spec.post.clone())),
+            ]);
+            let mut disjuncts = vec![ce_pre, ce_post, ce_safety];
+            if !spec.invariants.is_empty() {
+                disjuncts.push(Pred::And(vec![
+                    imp.pre.clone(),
+                    imp_post.clone(),
+                    Pred::Not(Box::new(inv_conj.clone())),
+                ]));
+            }
+            let neg_disj = if disjuncts.len() == 1 {
+                disjuncts.pop().expect("non-empty disjuncts")
+            } else {
+                Pred::Or(disjuncts)
+            };
+            // UNSAT(neg_disj ∧ ¬False) ≡ UNSAT(neg_disj).
             let holds = self.check_impl_typed(
-                &conj, &Pred::True, &typed_vars, &all_enums, &all_structs,
+                &neg_disj, &Pred::False, &typed_vars, &all_enums, &all_structs,
             ).unwrap_or(false);
             // H2 transfer: the implementation must not introduce abort paths
             // outside what the spec's precondition already excludes.
@@ -2592,11 +2605,14 @@ pub struct RefinementResult {
 
 impl RefinementResult {
     pub fn is_valid(&self) -> bool {
-        // If the unified query ran, its result overrides the three sub-checks.
-        if let Some(u) = self.unified_holds {
-            return u && self.healthiness_notes.is_empty();
+        // unified_holds supplements (never overrides) the sub-checks.
+        // All five conditions must hold: unified query + all four obligations.
+        let sub = self.pre_holds && self.post_holds && self.safety_holds
+            && self.invariants_hold && self.healthiness_notes.is_empty();
+        match self.unified_holds {
+            Some(u) => u && sub,
+            None    => sub,
         }
-        self.pre_holds && self.post_holds && self.safety_holds && self.invariants_hold
     }
 }
 
