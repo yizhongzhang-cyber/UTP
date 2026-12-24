@@ -74,6 +74,7 @@ class _CondExpr:
 
 # Module-level sets refreshed per translation call.
 _STR_VARS: set = set()
+_BOOL_PARAM_VARS: set = set()
 _LOOP_CTX = {"stack": [], "closed": set()}
 
 # ---------------------------------------------------------------------------
@@ -766,8 +767,14 @@ def _pred_to_ir(node: dict, symtab: dict):
     if kind == "Name":
         if node["id"] == "true":  return "True"
         if node["id"] == "false": return "False"
-        return {"Cmp": {"lhs": _expr_to_ir(node, symtab), "op": "Eq",
-                        "rhs": {"BoolLit": True}}}
+        val = symtab.get(node["id"])
+        if node["id"] in _BOOL_PARAM_VARS or (isinstance(val, dict) and "BoolLit" in val):
+            return {"Cmp": {"lhs": _expr_to_ir(node, symtab), "op": "Eq",
+                            "rhs": {"BoolLit": True}}}
+        raise TranslationError(
+            f"Variable '{node['id']}' has type 'number' — using a number as a boolean "
+            "condition is not supported (implicit truthiness). "
+            "Use an explicit comparison (e.g. 'a !== 0'). UNSUPPORTED.")
 
     if kind == "BinOp":
         op = node["op"]
@@ -1073,6 +1080,11 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
             # Assign
             op = s["op"]
             rhs_ir = _expr_to_ir(s["value"], eval_sym)
+            # DX2: s += s (self-referential accumulation)
+            if op == "+=" and _expr_mentions_var(rhs_ir, name):
+                raise TranslationError(
+                    f"'{name} += {name}' in for-loop is self-referential "
+                    f"accumulation — cannot produce a sound closed form. UNSUPPORTED.")
             # D5: chain onto the running iteration-local accumulator.
             cur = copy.deepcopy(symtab.get(name, pre_symtab.get(name, {"Var": name})))
             # B1: a _CondExpr cannot be accumulated — it would leak into
@@ -1274,6 +1286,9 @@ def translate_ts_function(file_path: str, func_name: str,
     global _STR_VARS
     _STR_VARS = {p["name"] for p in func_data["params"]
                  if _ty_from_ts_type(p.get("_ty_str", "number")) == "Str"}
+    global _BOOL_PARAM_VARS
+    _BOOL_PARAM_VARS = {p["name"] for p in func_data["params"]
+                        if _ty_from_ts_type(p.get("_ty_str", "number")) == "Bool"}
     _LOOP_CTX["stack"] = []
     _LOOP_CTX["closed"] = set()
 

@@ -794,6 +794,11 @@ def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
                         f"(got {type(body_stmt.op).__name__})"
                     )
                 rhs_ir = _expr_to_ir(body_stmt.value, eval_sym)
+                # DX2: s += s (self-referential accumulation) — undeclared in closed form
+                if _expr_mentions_var(rhs_ir, acc_name):
+                    raise TranslationError(
+                        f"'{acc_name} += {acc_name}' in for-loop is self-referential "
+                        f"accumulation — cannot produce a sound closed form. UNSUPPORTED.")
                 # Accumulator base: the running iteration-local value (D5).
                 cur = copy.deepcopy(symtab.get(acc_name,
                       pre_symtab.get(acc_name, {"Var": acc_name})))
