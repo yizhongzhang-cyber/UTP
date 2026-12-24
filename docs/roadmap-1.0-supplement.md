@@ -466,7 +466,7 @@ C06、C07 在阶段 1 可用固定上限完全展开；上限覆盖规约允许�
 | P0-7 | 完成 | 见下方提交 | `python tools/test_p07.py` → 7/7；`cargo test --features z3_integration` → 62/62；`python tools/test_soundness.py` → 18/18 | E3：cache_key 运行时查 Z3 版本 + env!("CARGO_PKG_VERSION")；E4：check_design/check_refinement 对未声明变量报错（UTP_LENIENT_VARS=1 可豁免） |
 | P0-8 | 完成 | 8e8653b + ac9ba20 | 代码、Lean 文件、README 措辞全部更新；无 H1/H2 超声明 | 完整 H1/H2 形式化推迟至 P1-3；Rust 源内旧注释待 P1-3 |
 | P0-9 | 完成 | b389c8f + ac9ba20 + d8eba3f | README/docs/roadmap-1.0.md/index.html 均已修正；无"第一个完整机械化实现"声明 | Cargo.toml 描述 + README 能力声明 + 语言分级表 + Lean 条目 + docs 过度声明 |
-| P0-10 | 进行中 | | | 状态机精化按名称对应；等待 P0-7 编译完成后运行集成测试再提交 |
+| P0-10 | 完成 | 14ae8c2 | `cargo test --features z3_integration` → 62/62，含 `p10_ship_before_pay_does_not_refine_spec`（不通过）与 `p10_reordered_states_list_still_refines`（通过） | Machine⊑Machine 先按 spec 状态名序列重编码双方再比较；转移引用未知状态名直接报错 |
 
 进入新阶段时，把该阶段任务加入此表。
 
