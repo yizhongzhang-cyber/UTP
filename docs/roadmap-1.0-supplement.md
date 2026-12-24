@@ -463,7 +463,7 @@ C06、C07 在阶段 1 可用固定上限完全展开；上限覆盖规约允许�
 | P0-4 | 完成 | 716d513 | `python tools/test_project_scan.py` → 8/8；`python tools/test_soundness.py` → 18/18 | D4：project_scan 加 `--from-source` + `code_verified` 字段；E2：`--spec-out` 路径显式传入，safe_id 消除同名函数冲突 |
 | P0-5 | 完成 | 580ac6f + 2d3a1be | `python tools/test_py_translate.py` → 75/75；`python tools/test_ts_translate.py` → 63/63 base + 20 项 D5–D10 全过；`python tools/test_soundness.py` → 18/18 | 修复 D5–D10/DX（py + ts）；E1a 预期从 exit 3 改为 exit 0/1 |
 | P0-6 | 完成 | df3ada5 | `python tools/test_soundness.py` D11 exits 3；D11c threshold 1.0 unforced exits 1 → 18/18 | D11：0<threshold<1 → UNSUPPORTED exit 3；bench/examples prob_* 更新为 threshold 1.0 |
-| P0-7 | 完成 | 见下方提交 | `python tools/test_p07.py` → 7/7；`cargo test --features z3_integration` → 62/62；`python tools/test_soundness.py` → 18/18 | E3：cache_key 运行时查 Z3 版本 + env!("CARGO_PKG_VERSION")；E4：check_design/check_refinement 对未声明变量报错（UTP_LENIENT_VARS=1 可豁免） |
+| P0-7 | 完成 | c8d4365 → (audit补丁) | `python tools/test_p07.py` → 7/7；`cargo test --features z3_integration` → 63/63；审计补丁：B6（UTP_LENIENT_VARS 加入缓存键）、B7（check_refinement 也检查 invariants 的未声明变量）、B8（ENCODER_VERSION 常量） | E3+E4 在 c8d4365 完成；审计指出的 B6/B7/B8 在此次补丁中修复 |
 | P0-8 | 完成 | 8e8653b + ac9ba20 | 代码、Lean 文件、README 措辞全部更新；无 H1/H2 超声明 | 完整 H1/H2 形式化推迟至 P1-3；Rust 源内旧注释待 P1-3 |
 | P0-9 | 完成 | b389c8f + ac9ba20 + d8eba3f | README/docs/roadmap-1.0.md/index.html 均已修正；无"第一个完整机械化实现"声明 | Cargo.toml 描述 + README 能力声明 + 语言分级表 + Lean 条目 + docs 过度声明 |
 | P0-10 | 完成 | 14ae8c2 | `cargo test --features z3_integration` → 63/63（含 `ok_observable_correct_impl_refines` 恢复），`p10_ship_before_pay_does_not_refine_spec`（不通过）、`p10_reordered_states_list_still_refines`（通过） | Machine⊑Machine 先按 spec 状态名序列重编码双方再比较；转移引用未知状态名直接报错 |

@@ -420,12 +420,23 @@ def run_new_defect_tests():
         check("D10 /= raises", False, "should have raised")
     except TranslationError as e:
         check("D10 /= raises", True, str(e)[:60])
-    # Math.floor(a / b) must work
-    impl_floor = clean("function f(x: number, y: number): number { return Math.floor(x / y); }", "f")
+    # %/%= must raise (B3)
+    try:
+        with_src("function f(x: number): number { x %= 3; return x; }", "f")
+        check("D10/%=  raises (B3)", False, "should have raised")
+    except TranslationError as e:
+        check("D10/%=  raises (B3)", True, str(e)[:60])
+    # Math.floor(a / b) with positive literal divisor must work (B3)
+    impl_floor = clean("function f(x: number): number { return Math.floor(x / 2); }", "f")
     p_floor = json.dumps(impl_floor["post"])
-    check("D10 floor/div → IntDiv", '"IntDiv"' in p_floor)
-    check("D10 floor/div no raw div error", True)
-    # banking.ts applyDiscount uses Math.floor(price * ... / 100) — must still work
+    check("D10 floor/div pos-lit → IntDiv", '"IntDiv"' in p_floor)
+    # Math.floor(x / y) with variable y → UNSUPPORTED (B3: sign of y unknown)
+    try:
+        with_src("function f(x: number, y: number): number { return Math.floor(x / y); }", "f")
+        check("D10 floor/div var-divisor raises (B3)", False, "should have raised")
+    except TranslationError as e:
+        check("D10 floor/div var-divisor raises (B3)", True, str(e)[:60])
+    # banking.ts applyDiscount uses Math.floor(price * ... / 100) — divisor 100 is literal ✓
     impl_ad = strip_meta(translate_ts_function(BANKING, "applyDiscount"))
     check("D10 banking applyDiscount still works", '"IntDiv"' in json.dumps(impl_ad["post"]))
 

@@ -402,6 +402,8 @@ jobs:
           python tools/test_ts_translate.py
           python tools/test_soundness.py
           python tools/test_p07.py
+          python tools/test_e2e_translate.py
+          python tools/test_p07.py
           python tools/test_e2e.py
           python synth.py translate --file examples/banking.py --func transfer --out py_translate_smoke.json
           if (-not (Test-Path py_translate_smoke.json)) {

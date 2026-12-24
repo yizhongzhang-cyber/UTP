@@ -655,6 +655,24 @@ mod unified_refine_integration {
             "guard-dropping impl must NOT refine the transfer spec when both declare ok_observable (D1)");
     }
 
+    #[test]
+    fn ok_observable_correct_impl_refines() {
+        // Positive control alongside the D1 regressions: a genuinely correct
+        // ok-observable impl must still refine the ok-observable spec.
+        // (Restored 2026-12-24: this test was accidentally dropped from the
+        // tail of the file when the P0-10 machine tests were appended.)
+        let mut spec = transfer_spec();
+        spec.ok_observable = true;
+        let mut imp = transfer_impl_correct();
+        imp.ok_observable = true;
+        let c  = checker();
+        let su = design_to_upred(&spec);
+        let iu = design_to_upred(&imp);
+        let r  = check_unified_refinement(&su, &iu, &c).unwrap();
+        assert!(r.is_valid(),
+            "correct transfer impl must refine the spec when both declare ok_observable");
+    }
+
     // =======================================================================
     // P0-10: machine refinement must match states BY NAME, not by index.
     // spec: pay → ship (Idle→WaitPayment→Shipped)

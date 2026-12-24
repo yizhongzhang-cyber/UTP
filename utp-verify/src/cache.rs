@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 /// B8: Increment whenever the SMT encoding or translation semantics change in a
 /// way that can alter verification results for previously cached specs, without
 /// necessarily bumping CARGO_PKG_VERSION.  This invalidates stale cache entries.
-const ENCODER_VERSION: &str = "2"; // B4: Abs scalar fix; B2/B3: div semantics
+const ENCODER_VERSION: &str = "2";
 
 // ---------------------------------------------------------------------------
 // SHA-256 (pure Rust, no external crate)
@@ -109,12 +109,6 @@ pub fn sha256_hex(data: &[u8]) -> String {
 // ---------------------------------------------------------------------------
 // Cache store
 // ---------------------------------------------------------------------------
-
-/// B8: encoder revision, independent of CARGO_PKG_VERSION. Bump this manually
-/// whenever the SMT encoding, translator semantics, or predicate compilation
-/// changes in a way that could change a verdict — cached verdicts obtained
-/// before the bump are then automatically invalidated.
-const ENCODER_VERSION: &str = "2";
 
 /// Query the actual Z3 binary version at runtime.
 /// Falls back to "z3-unknown" on any error so the cache still works

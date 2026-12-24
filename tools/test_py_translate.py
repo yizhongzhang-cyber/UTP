@@ -176,8 +176,8 @@ def classify(score: int) -> int:
     check("T10 grade=1 literal",  '"IntLit": 1' in post10 or '"IntLit":1' in post10)
     check("T10 grade=3 literal",  '"IntLit": 3' in post10 or '"IntLit":3' in post10)
 
-    # ── T11: early return style (guard then main return) ──────────────────────
-    print("T11: early-return style (if cond: return x; return y)")
+    # ── T11: a // b with variable divisor → UNSUPPORTED (B2) ──────────────────
+    print("T11: a // b with variable divisor → UNSUPPORTED (B2)")
     src11 = """
 def safe_div(a: int, b: int) -> int:
     if b == 0:
@@ -185,13 +185,20 @@ def safe_div(a: int, b: int) -> int:
     result = a // b
     return result
 """
-    impl11 = with_src_clean(src11, "safe_div")
-    post11 = json.dumps(impl11["post"])
-    check("T11 has Implies",   "Implies" in post11)
-    # zero-branch must produce IntLit 0
-    check("T11 zero branch",   '"IntLit": 0' in post11 or '"IntLit":0' in post11)
-    # non-zero branch must produce Div
-    check("T11 Div in post",   "Div" in post11)
+    try:
+        with_src(src11, "safe_div")
+        check("T11 var-divisor raises (B2)", False, "should have raised TranslationError")
+    except TranslationError as e:
+        check("T11 var-divisor raises (B2)", True, str(e)[:80])
+    # Positive integer literal divisor must still work (the common case)
+    src11b = """
+def half(a: int) -> int:
+    return a // 2
+"""
+    impl11b = with_src_clean(src11b, "half")
+    post11b = json.dumps(impl11b["post"])
+    check("T11b literal divisor OK",  "IntDiv" in post11b)
+    check("T11b IntLit 2 in post",    '"IntLit": 2' in post11b or '"IntLit":2' in post11b)
 
     # ── T12: augmented-assignment chain (multiple +=/-=) ─────────────────────
     print("T12: augmented-assignment chain")
