@@ -516,6 +516,7 @@ impl SmtChecker {
                 name: d.name.clone(),
                 certain_passed: false,
                 probable_passed: false,
+                unsupported: false,
                 threshold: d.threshold,
                 outcomes: d.outcomes,
                 details,
@@ -523,18 +524,33 @@ impl SmtChecker {
         }
         details.push(format!("✓ post_certain verified for `{}`", d.name));
 
-        // Probabilistic check (v0.6.0 sound encoding).
-        //
-        // A deterministic design observed through `outcomes` symbolic outcome
-        // sets either CAN satisfy post_probable under pre (probability mass 1)
-        // or cannot (mass 0).  The previous bounded-expansion counting query
-        // only established that the BEST CASE reaches the threshold, which is
-        // unsound for thresholds near 1 — prob_fail.json (threshold 1.0,
-        // result == 42 unforced) passed although the obligation is violated.
-        // Threshold-cased obligations instead:
+        // D11 (roadmap-1.0-supplement §2.1): a threshold strictly between 0
+        // and 1 requires pGCL weakest-pre-expectation semantics (P5-1).
+        // The old satisfiability check was unsound: it passed the 99%-threshold
+        // spec by merely showing post_probable is *attainable*, not that it
+        // holds with the required probability mass. Return UNSUPPORTED until
+        // pGCL is implemented.
+        if d.threshold > 0.0 && d.threshold < 1.0 {
+            details.push(format!(
+                "✗ UNSUPPORTED: threshold {:.4} is in (0, 1); pGCL weakest-\
+pre-expectation semantics are not yet implemented (roadmap P5-1). \
+Use threshold = 1.0 for a deterministic post_probable check, or \
+threshold = 0.0 to disable the probabilistic obligation.",
+                d.threshold
+            ));
+            return Ok(ProbCheckResult {
+                name: d.name.clone(),
+                certain_passed: true,
+                probable_passed: false,
+                unsupported: true,
+                threshold: d.threshold,
+                outcomes: d.outcomes,
+                details,
+            });
+        }
+
+        // Threshold-cased obligations for the remaining sound cases:
         //   t >= 1  — validity: pre ⇒ post_probable must hold for every state
-        //   0 < t < 1 — satisfiability: pre ∧ post_probable is feasible
-        //               (best-case mass 1 meets any sub-unit threshold)
         //   t <= 0  — vacuous: nothing to discharge
         let n = d.outcomes.max(1) as usize;
         let probable_passed = if d.threshold <= 0.0 {
@@ -561,61 +577,29 @@ impl SmtChecker {
                 }
             }
 
-            if d.threshold >= 1.0 {
-                let holds = self.check_impl_typed(
-                    &d.pre, &d.post_probable, &pvars, &d.enums, &d.structs,
-                ).unwrap_or(false);
-                if holds {
-                    details.push(format!(
-                        "✓ post_probable holds with probability 1 (threshold {:.0}%): pre ⇒ post_probable is valid",
-                        d.threshold * 100.0
-                    ));
-                } else {
-                    details.push(format!(
-                        "✗ post_probable violated at threshold {:.0}%: pre does not force post_probable — a satisfying state exists that misses it",
-                        d.threshold * 100.0
-                    ));
-                }
-                holds
+            // threshold >= 1.0: validity check (pre ⇒ post_probable)
+            let holds = self.check_impl_typed(
+                &d.pre, &d.post_probable, &pvars, &d.enums, &d.structs,
+            ).unwrap_or(false);
+            if holds {
+                details.push(format!(
+                    "✓ post_probable holds with probability 1 (threshold {:.0}%): pre ⇒ post_probable is valid",
+                    d.threshold * 100.0
+                ));
             } else {
-                // Satisfiability of pre ∧ post_probable over the typed universe.
-                let mut script = String::new();
-                script.push_str(&enum_decls(&d.enums));
-                declare_typed(&mut script, &pvars, &d.structs);
-                script.push_str(&format!("(assert {})\n", enc_pred(&d.pre)?));
-                script.push_str(&format!("(assert {})\n", enc_pred(&d.post_probable)?));
-                script.push_str("(check-sat)\n");
-                let out = self.run(&script)?;
-                match first_status(&out) {
-                    Some("sat") => {
-                        details.push(format!(
-                            "✓ post_probable attainable under pre (best-case probability 1 ≥ threshold {:.0}%)",
-                            d.threshold * 100.0
-                        ));
-                        true
-                    }
-                    Some("unsat") => {
-                        details.push(format!(
-                            "✗ post_probable unattainable under pre: probability 0 < threshold {:.0}%",
-                            d.threshold * 100.0
-                        ));
-                        false
-                    }
-                    _ => {
-                        details.push(format!(
-                            "? probabilistic check inconclusive for `{}` (z3 unknown)",
-                            d.name
-                        ));
-                        false
-                    }
-                }
+                details.push(format!(
+                    "✗ post_probable violated at threshold {:.0}%: pre does not force post_probable — a satisfying state exists that misses it",
+                    d.threshold * 100.0
+                ));
             }
+            holds
         };
 
         Ok(ProbCheckResult {
             name: d.name.clone(),
             certain_passed: true,
             probable_passed,
+            unsupported: false,
             threshold: d.threshold,
             outcomes: n as u32,
             details,
@@ -2809,13 +2793,16 @@ pub struct ProbCheckResult {
     pub name: String,
     pub certain_passed: bool,
     pub probable_passed: bool,
+    /// True when the threshold is in (0, 1): pGCL semantics not yet
+    /// implemented (D11 / roadmap P5-1). Callers must exit 3 (UNSUPPORTED).
+    pub unsupported: bool,
     pub threshold: f64,
     pub outcomes: u32,
     pub details: Vec<String>,
 }
 
 impl ProbCheckResult {
-    pub fn passed(&self) -> bool { self.certain_passed && self.probable_passed }
+    pub fn passed(&self) -> bool { !self.unsupported && self.certain_passed && self.probable_passed }
 }
 
 

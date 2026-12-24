@@ -470,6 +470,11 @@ fn main() -> Result<()> {
             let checker = SmtChecker::new();
             let result = checker.check_probabilistic_design(&design)?;
             let passed = result.passed();
+            // D11: threshold in (0,1) → UNSUPPORTED (exit 3) until pGCL (P5-1)
+            if result.unsupported {
+                for line in &result.details { eprintln!("{}", line); }
+                std::process::exit(3);
+            }
             if output == "json" {
                 let status = if passed { "pass" } else { "fail" };
                 println!("{}", serde_json::json!({

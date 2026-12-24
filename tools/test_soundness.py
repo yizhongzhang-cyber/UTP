@@ -136,9 +136,8 @@ def run_all():
     check("D3 says SPEC CONSISTENT", "SPEC CONSISTENT" in out)
     os.unlink(pyf)
 
-    # ── D11: unconstrained 99% threshold must NOT pass (pending P0-6) ──────
-    print("D11: unconstrained probabilistic spec, threshold 0.99 "
-          "(TODO(P0-6): expected UNSUPPORTED exit 3)")
+    # ── D11: threshold in (0,1) must be UNSUPPORTED (P0-6 landed) ───────────
+    print("D11: unconstrained probabilistic spec, threshold 0.99 → UNSUPPORTED exit 3")
     prob = tmp_json({
         "type": "probabilistic", "name": "p",
         "params": [{"name": "x", "ty": "Int"}],
@@ -150,14 +149,27 @@ def run_all():
     })
     code, out = run_cmd([str(VERIFY), "probabilistic", "--spec", prob,
                          "--no-cache"])
-    if code == 3:
-        check("D11 unsupported (P0-6 landed)", True, "exit=3")
-    else:
-        # TODO(P0-6): today the binary still exits 0 (false pass). Recorded
-        # as expected_fail_until_p06 — reported, does not fail this suite.
-        check("D11 expected_fail_until_p06", code == 0,
-              f"exit={code} — flip expectation to exit 3 in P0-6")
+    check("D11 exits 3", code == 3, f"exit={code}")
+    check("D11 says UNSUPPORTED", "UNSUPPORTED" in out)
+    check("D11 never claims pass", "✓ post_probable attainable" not in out)
     os.unlink(prob)
+
+    # Control: threshold = 1.0 keeps the sound validity path. An unforced
+    # post_probable (r == 42 with pre True) must FAIL, not pass.
+    print("D11c: threshold 1.0 unforced post_probable → exit 1 (REFUTED)")
+    prob1 = tmp_json({
+        "type": "probabilistic", "name": "p1",
+        "params": [{"name": "x", "ty": "Int"}],
+        "returns": [{"name": "r", "ty": "Int"}],
+        "pre": "True", "post_certain": "True",
+        "post_probable": {"Cmp": {"lhs": {"PrimedVar": "r"}, "op": "Eq",
+                                  "rhs": {"IntLit": 42}}},
+        "threshold": 1.0, "outcomes": 10,
+    })
+    code, out = run_cmd([str(VERIFY), "probabilistic", "--spec", prob1,
+                         "--no-cache"])
+    check("D11c threshold 1 unforced exits 1", code == 1, f"exit={code}")
+    os.unlink(prob1)
 
     # ── P0-5: --from-source dispatch for .ts (gate opened) ─────────────────
     # E1a: .ts dispatch is now live (P0-5 fixed D5-D10 in ts_translate.py).

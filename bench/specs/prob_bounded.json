@@ -19,6 +19,6 @@
       {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Le", "rhs": {"Var": "cap"}}}
     ]
   },
-  "threshold": 0.9,
+  "threshold": 1.0,
   "outcomes": 10
 }
