@@ -65,6 +65,10 @@ TS = {
 "true_eq_num": "if (true === b) { return 1; } return 0;",
 "num_ne_false": "if (b !== false) { return 1; } return 0;",
 "num_eq_num": "if (b === 2) { return 1; } return 0;",
+"expr_eq_true": "if (b + 0 === true) { return 1; } return 0;",
+"cmp_eq_true": "if ((b > 0) === true) { return 1; } return 0;",
+"cmp_eq_cmp": "if ((a > 0) === (b > 0)) { return 1; } return 0;",
+"cmp_lt_num": "if ((a > 0) < b) { return 1; } return 0;",
 }
 wr("t.py", "\n".join(f"def {n}(a: int, b: int) -> int:\n" + "\n".join("    " + l for l in s.split("\n")) for n, s in PY.items()))
 wr("t.ts", "\n".join(f"function {n}(a: number, b: number): number {{ {s} }}" for n, s in TS.items()))
