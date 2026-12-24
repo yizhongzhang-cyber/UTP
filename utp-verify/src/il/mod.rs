@@ -471,8 +471,25 @@ fn walk_seq(stmts: &[Stmt], ctx: &mut Ctx, path: &str, errors: &mut Vec<Validati
                 let mut refs = Vec::new();
                 scan_pred(&s.cond, ctx, &format!("{}.cond", here), errors, &mut refs);
                 check_refs(&refs, ctx, &format!("{}.cond", here), errors);
+                // item 3: Div/Mod inside If.cond must be guarded by prior guards
+                check_div_guards_pred(&s.cond, ctx, &format!("{}.cond", here), errors);
+
+                // item 1: snapshot guards; each branch may add new ones
+                let div_before = ctx.div_guards.clone();
+                let intmin_before = ctx.intmin_guards.clone();
+
                 walk_seq(&s.then_, ctx, &format!("{}.then", here), errors);
+                let div_after_then    = ctx.div_guards.clone();
+                let intmin_after_then = ctx.intmin_guards.clone();
+
+                // restore, run else branch from the same starting set
+                ctx.div_guards    = div_before;
+                ctx.intmin_guards = intmin_before;
                 walk_seq(&s.else_, ctx, &format!("{}.else", here), errors);
+
+                // item 1: after If only retain guards that hold on BOTH paths
+                ctx.div_guards.retain(|k| div_after_then.contains(k));
+                ctx.intmin_guards.retain(|k| intmin_after_then.contains(k));
             }
             Stmt::Loop(s) => {
                 if ctx.declared.contains(s.var.as_str()) {
@@ -487,6 +504,9 @@ fn walk_seq(stmts: &[Stmt], ctx: &mut Ctx, path: &str, errors: &mut Vec<Validati
                 scan_expr(&s.start, ctx, &format!("{}.start", here), errors, &mut refs);
                 scan_expr(&s.end, ctx, &format!("{}.end", here), errors, &mut refs);
                 check_refs(&refs, ctx, &format!("{}.start/end", here), errors);
+                // item 3: Div/Mod inside Loop.start/end must be guarded too
+                check_div_guards(&s.start, ctx, &format!("{}.start", here), errors);
+                check_div_guards(&s.end, ctx, &format!("{}.end", here), errors);
                 // (9) nested loops — recurse into If branches as well.
                 for bad in find_nested_loops(&s.body) {
                     errors.push(ValidationError {
@@ -503,14 +523,23 @@ fn walk_seq(stmts: &[Stmt], ctx: &mut Ctx, path: &str, errors: &mut Vec<Validati
                     });
                 }
                 ctx.open_loops.push(s.var.clone());
+                // item 1: snapshot guards; guards established inside the loop
+                // body are scoped to the body and do not survive the loop.
+                let div_before_loop = ctx.div_guards.clone();
+                let intmin_before_loop = ctx.intmin_guards.clone();
                 walk_seq(&s.body, ctx, &format!("{}.body", here), errors);
                 ctx.open_loops.pop();
+                ctx.div_guards = div_before_loop;
+                ctx.intmin_guards = intmin_before_loop;
                 ctx.closed_loops.insert(s.var.clone());
             }
             Stmt::Check(c) => {
                 let mut refs = Vec::new();
                 scan_pred(&c.pred, ctx, &format!("{}.pred", here), errors, &mut refs);
                 check_refs(&refs, ctx, &format!("{}.pred", here), errors);
+                // item 3: Div/Mod inside Check.pred may only use guards from
+                // Checks that precede this one on the path.
+                check_div_guards_pred(&c.pred, ctx, &format!("{}.pred", here), errors);
                 harvest_guards(&c.pred, ctx);
             }
             Stmt::Return(r) => {
@@ -625,7 +654,36 @@ fn scan_expr(e: &Expr, ctx: &Ctx, path: &str, errors: &mut Vec<ValidationError>,
             message: "FloatLit is forbidden inside IL bodies (Float is not part of IL v1)"
                 .into(),
         }),
-        IntLit(_) | BigLit(_) | BoolLit(_) | StrLit(_) | CharLit(_)
+        IntLit(v) => {
+            // item 6: safe_int literals must stay within ±(2^53−1)
+            if matches!(ctx.int_rule, IntRule::SafeInt)
+                && (*v as i128).unsigned_abs() > 9_007_199_254_740_991u128
+            {
+                errors.push(ValidationError {
+                    path: path.into(),
+                    message: format!(
+                        "integer literal {} exceeds safe_int range ±(2^53−1 = 9007199254740991)",
+                        v
+                    ),
+                });
+            }
+        }
+        BigLit(s) => {
+            if matches!(ctx.int_rule, IntRule::SafeInt) {
+                if let Ok(v) = s.parse::<i128>() {
+                    if v.unsigned_abs() > 9_007_199_254_740_991u128 {
+                        errors.push(ValidationError {
+                            path: path.into(),
+                            message: format!(
+                                "integer literal {} exceeds safe_int range ±(2^53−1 = 9007199254740991)",
+                                s
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+        BoolLit(_) | StrLit(_) | CharLit(_)
         | MachineRef(_) | EnumVal { .. } | StateRef { .. } => {}
         Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Mod(a, b)
         | StrIndexOf(a, b) | SeqConcat(a, b) | StrConcat(a, b)
@@ -751,6 +809,12 @@ fn scan_pred(p: &Pred, ctx: &Ctx, path: &str, errors: &mut Vec<ValidationError>,
 
 /// Extract div-by-zero / INT_MIN guards from a Check predicate.
 ///
+/// Extract div-by-zero / INT_MIN guards from a Check predicate.
+///
+/// Only the Check's top-level condition, or conjuncts of an And-chain, count
+/// as guards (audit item 2): `Or`, `Not`, `Implies` never establish a guard —
+/// `Check(x != 0 Or p)` does not imply `x != 0`.
+///
 /// Div-by-zero:  `D != 0` or `0 != D`  → records expr_key(D) in div_guards.
 /// INT_MIN:      `V != INT_MIN` or `INT_MIN != V` → records expr_key(V) in
 ///               intmin_guards so that "V / -1" can be validated.
@@ -776,9 +840,9 @@ fn harvest_guards(p: &Pred, ctx: &mut Ctx) {
                 }
             }
         }
-        And(v) | Or(v) => { for c in v { harvest_guards(c, ctx); } }
-        Not(a) => harvest_guards(a, ctx),
-        Implies(a, b) => { harvest_guards(a, ctx); harvest_guards(b, ctx); }
+        And(v) => { for c in v { harvest_guards(c, ctx); } }
+        // Or / Not / Implies: a disjunct or negated/displaced condition does
+        // not establish a guard — do NOT recurse.
         _ => {}
     }
 }
@@ -865,6 +929,80 @@ fn check_div_guards_batch(es: &[Expr], ctx: &Ctx, path: &str,
                           errors: &mut Vec<ValidationError>) {
     let mut seen = Vec::new();
     for e in es { check_div_guards_in(e, ctx, path, errors, &mut seen); }
+}
+
+/// Walk a Pred recursively and enforce div-by-zero / INT_MIN guards on every
+/// Expr sub-term that contains Div or Mod.  Used for If.cond, Check.pred,
+/// and Loop.start/end (audit item 3).
+fn check_div_guards_pred(p: &Pred, ctx: &Ctx, path: &str,
+                         errors: &mut Vec<ValidationError>) {
+    let mut seen = Vec::new();
+    check_div_guards_in_pred(p, ctx, path, errors, &mut seen);
+}
+
+fn check_div_guards_in_pred(p: &Pred, ctx: &Ctx, path: &str,
+                             errors: &mut Vec<ValidationError>,
+                             seen: &mut Vec<(String, String)>) {
+    use crate::ir::Pred::*;
+    match p {
+        Cmp { lhs, rhs, .. } => {
+            check_div_guards_in(lhs, ctx, path, errors, seen);
+            check_div_guards_in(rhs, ctx, path, errors, seen);
+        }
+        And(v) | Or(v) => {
+            for c in v { check_div_guards_in_pred(c, ctx, path, errors, seen); }
+        }
+        Not(a) => check_div_guards_in_pred(a, ctx, path, errors, seen),
+        Implies(a, b) => {
+            check_div_guards_in_pred(a, ctx, path, errors, seen);
+            check_div_guards_in_pred(b, ctx, path, errors, seen);
+        }
+        // predicates that contain Expr sub-terms
+        StrContains { haystack, needle } | StrPrefix { prefix: haystack, s: needle }
+        | StrSuffix { suffix: haystack, s: needle }
+        | SeqContains { seq: haystack, elem: needle } => {
+            check_div_guards_in(haystack, ctx, path, errors, seen);
+            check_div_guards_in(needle, ctx, path, errors, seen);
+        }
+        ForAll { bound, body, .. } | Exists { bound, body, .. } => {
+            check_div_guards_in(bound, ctx, path, errors, seen);
+            check_div_guards_in_pred(body, ctx, path, errors, seen);
+        }
+        IsSome { opt } | IsNone { opt } | IsOk { res: opt } | IsErr { res: opt } => {
+            check_div_guards_in(opt, ctx, path, errors, seen);
+        }
+        MapHasKey { map, key, sentinel, .. } => {
+            for e in [map, key, sentinel] {
+                check_div_guards_in(e, ctx, path, errors, seen);
+            }
+        }
+        SetContains { set, elem } => {
+            check_div_guards_in(set, ctx, path, errors, seen);
+            check_div_guards_in(elem, ctx, path, errors, seen);
+        }
+        SetSubset { sub, sup, .. } => {
+            check_div_guards_in(sub, ctx, path, errors, seen);
+            check_div_guards_in(sup, ctx, path, errors, seen);
+        }
+        MapEmpty { map, sentinel, .. } => {
+            check_div_guards_in(map, ctx, path, errors, seen);
+            check_div_guards_in(sentinel, ctx, path, errors, seen);
+        }
+        SetEmpty { set, .. } => {
+            check_div_guards_in(set, ctx, path, errors, seen);
+        }
+        MapForAll { map, sentinel, body, .. }
+        | MapExists { map, sentinel, body, .. } => {
+            check_div_guards_in(map, ctx, path, errors, seen);
+            check_div_guards_in(sentinel, ctx, path, errors, seen);
+            check_div_guards_in_pred(body, ctx, path, errors, seen);
+        }
+        SetExists { set, body, .. } => {
+            check_div_guards_in(set, ctx, path, errors, seen);
+            check_div_guards_in_pred(body, ctx, path, errors, seen);
+        }
+        True | False => {}
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1718,6 +1856,326 @@ mod tests {
             label: "assert".into(),
         }));
         f.body.push(last);
+        assert!(validate(&f).is_ok());
+    }
+
+    // ── Guard path-sensitivity (audit rev2 item 1) ─────────────────────
+
+    fn if_amount_gt(then_: Vec<Stmt>, else_: Vec<Stmt>) -> Stmt {
+        Stmt::If(IfStmt {
+            cond: Pred::Cmp {
+                lhs: Expr::Var("amount".into()),
+                op: CmpOp::Gt,
+                rhs: Expr::IntLit(0),
+            },
+            then_,
+            else_,
+        })
+    }
+    fn div_from_by_amount() -> Expr {
+        Expr::Div(
+            Box::new(Expr::Var("from_balance".into())),
+            Box::new(Expr::Var("amount".into())),
+        )
+    }
+    fn check_and_amount_ne_zero() -> Stmt {
+        Stmt::Check(CheckStmt {
+            pred: Pred::And(vec![
+                Pred::Cmp {
+                    lhs: Expr::Var("amount".into()),
+                    op: CmpOp::Ne,
+                    rhs: Expr::IntLit(0),
+                },
+                Pred::Cmp {
+                    lhs: Expr::Var("amount".into()),
+                    op: CmpOp::Gt,
+                    rhs: Expr::IntLit(-1),
+                },
+            ]),
+            label: "and_guard".into(),
+        })
+    }
+    fn check_or_amount_ne_zero() -> Stmt {
+        Stmt::Check(CheckStmt {
+            pred: Pred::Or(vec![
+                Pred::Cmp {
+                    lhs: Expr::Var("amount".into()),
+                    op: CmpOp::Ne,
+                    rhs: Expr::IntLit(0),
+                },
+                Pred::Cmp {
+                    lhs: Expr::Var("amount".into()),
+                    op: CmpOp::Gt,
+                    rhs: Expr::IntLit(-1),
+                },
+            ]),
+            label: "or_guard".into(),
+        })
+    }
+
+    #[test]
+    fn t04_reject_guard_established_in_one_branch_only() {
+        let mut f = transfer_py();
+        f.body = vec![
+            if_amount_gt(
+                vec![check_div_ne("amount")],
+                vec![assign("new_from", Expr::IntLit(0))],
+            ),
+            assign("new_from", div_from_by_amount()),
+            assign("new_to", Expr::Var("to_balance".into())),
+            ret2("new_from", "new_to"),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("divisor is not guarded")));
+    }
+
+    #[test]
+    fn t04_accept_guard_established_in_both_branches() {
+        let mut f = transfer_py();
+        f.body = vec![
+            if_amount_gt(
+                vec![check_div_ne("amount")],
+                vec![check_div_ne("amount")],
+            ),
+            assign("new_from", div_from_by_amount()),
+            assign("new_to", Expr::Var("to_balance".into())),
+            ret2("new_from", "new_to"),
+        ];
+        assert!(validate(&f).is_ok());
+    }
+
+    #[test]
+    fn t04_reject_guard_established_inside_loop_body() {
+        let mut f = transfer_py();
+        f.body = vec![
+            loop0("i", vec![check_div_ne("amount")]),
+            assign("new_from", div_from_by_amount()),
+            assign("new_to", Expr::Var("to_balance".into())),
+            ret2("new_from", "new_to"),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("divisor is not guarded")));
+    }
+
+    #[test]
+    fn t04_accept_guard_established_before_loop() {
+        let mut f = transfer_py();
+        f.body = vec![
+            check_div_ne("amount"),
+            loop0("i", vec![]),
+            assign("new_from", div_from_by_amount()),
+            assign("new_to", Expr::Var("to_balance".into())),
+            ret2("new_from", "new_to"),
+        ];
+        assert!(validate(&f).is_ok());
+    }
+
+    // ── Guard conjunct shape (audit rev2 item 2) ───────────────────────
+
+    #[test]
+    fn t04_reject_guard_inside_or_disjunct() {
+        let mut f = transfer_py();
+        f.body = vec![
+            check_or_amount_ne_zero(),
+            assign("new_from", div_from_by_amount()),
+            assign("new_to", Expr::Var("to_balance".into())),
+            ret2("new_from", "new_to"),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("divisor is not guarded")));
+    }
+
+    #[test]
+    fn t04_accept_guard_inside_and_conjunct() {
+        let mut f = transfer_py();
+        f.body = vec![
+            check_and_amount_ne_zero(),
+            assign("new_from", div_from_by_amount()),
+            assign("new_to", Expr::Var("to_balance".into())),
+            ret2("new_from", "new_to"),
+        ];
+        assert!(validate(&f).is_ok());
+    }
+
+    // ── Div/Mod inside If.cond / Check.pred / Loop bounds (item 3) ─────
+
+    #[test]
+    fn t04_reject_div_inside_if_cond_unguarded() {
+        let mut f = transfer_py();
+        f.body = vec![
+            Stmt::If(IfStmt {
+                cond: Pred::Cmp {
+                    lhs: div_from_by_amount(),
+                    op: CmpOp::Gt,
+                    rhs: Expr::IntLit(0),
+                },
+                then_: vec![ret2("new_from", "new_to")],
+                else_: vec![ret2("new_from", "new_to")],
+            }),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("divisor is not guarded")));
+    }
+
+    #[test]
+    fn t04_accept_div_inside_if_cond_with_prior_guard() {
+        let mut f = transfer_py();
+        f.body = vec![
+            check_div_ne("amount"),
+            Stmt::If(IfStmt {
+                cond: Pred::Cmp {
+                    lhs: div_from_by_amount(),
+                    op: CmpOp::Gt,
+                    rhs: Expr::IntLit(0),
+                },
+                then_: vec![ret2("new_from", "new_to")],
+                else_: vec![ret2("new_from", "new_to")],
+            }),
+        ];
+        assert!(validate(&f).is_ok());
+    }
+
+    #[test]
+    fn t04_reject_div_inside_check_pred_unguarded() {
+        let mut f = transfer_py();
+        let last = f.body.pop().unwrap();
+        f.body.push(Stmt::Check(CheckStmt {
+            pred: Pred::Cmp {
+                lhs: div_from_by_amount(),
+                op: CmpOp::Ne,
+                rhs: Expr::IntLit(0),
+            },
+            label: "div_nonzero".into(),
+        }));
+        f.body.push(last);
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("divisor is not guarded")));
+    }
+
+    #[test]
+    fn t04_accept_div_inside_check_pred_with_prior_guard() {
+        let mut f = transfer_py();
+        let last = f.body.pop().unwrap();
+        f.body.push(check_div_ne("amount"));
+        f.body.push(Stmt::Check(CheckStmt {
+            pred: Pred::Cmp {
+                lhs: div_from_by_amount(),
+                op: CmpOp::Ne,
+                rhs: Expr::IntLit(0),
+            },
+            label: "div_nonzero".into(),
+        }));
+        f.body.push(last);
+        assert!(validate(&f).is_ok());
+    }
+
+    #[test]
+    fn t04_reject_div_inside_loop_end_unguarded() {
+        let mut f = transfer_py();
+        f.body = vec![
+            Stmt::Loop(LoopStmt {
+                var: "i".into(),
+                start: Expr::IntLit(0),
+                end: div_from_by_amount(),
+                inclusive: false,
+                body: vec![],
+            }),
+            ret2("new_from", "new_to"),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("divisor is not guarded")));
+    }
+
+    #[test]
+    fn t04_accept_div_inside_loop_end_with_prior_guard() {
+        let mut f = transfer_py();
+        f.body = vec![
+            check_div_ne("amount"),
+            Stmt::Loop(LoopStmt {
+                var: "i".into(),
+                start: Expr::IntLit(0),
+                end: div_from_by_amount(),
+                inclusive: false,
+                body: vec![],
+            }),
+            ret2("new_from", "new_to"),
+        ];
+        assert!(validate(&f).is_ok());
+    }
+
+    // ── INT_MIN guard path rules (audit rev2 item 4) ──────────────────
+
+    #[test]
+    fn t03_reject_intmin_guard_one_branch_only() {
+        let mut f = transfer_c();
+        f.body = vec![
+            Stmt::If(IfStmt {
+                cond: Pred::Cmp {
+                    lhs: Expr::Var("amount".into()),
+                    op: CmpOp::Gt,
+                    rhs: Expr::IntLit(0),
+                },
+                then_: vec![check_intmin_ne("from_balance", 32)],
+                else_: vec![assign("new_from", Expr::IntLit(0))],
+            }),
+            assign("new_from", Expr::Div(
+                Box::new(Expr::Var("from_balance".into())),
+                Box::new(Expr::IntLit(-1)),
+            )),
+            Stmt::Return(ReturnStmt {
+                values: vec![Expr::Var("new_from".into())],
+            }),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("INT_MIN")));
+    }
+
+    #[test]
+    fn t03_accept_intmin_guard_both_branches() {
+        let mut f = transfer_c();
+        f.body = vec![
+            Stmt::If(IfStmt {
+                cond: Pred::Cmp {
+                    lhs: Expr::Var("amount".into()),
+                    op: CmpOp::Gt,
+                    rhs: Expr::IntLit(0),
+                },
+                then_: vec![check_intmin_ne("from_balance", 32)],
+                else_: vec![check_intmin_ne("from_balance", 32)],
+            }),
+            assign("new_from", Expr::Div(
+                Box::new(Expr::Var("from_balance".into())),
+                Box::new(Expr::IntLit(-1)),
+            )),
+            Stmt::Return(ReturnStmt {
+                values: vec![Expr::Var("new_from".into())],
+            }),
+        ];
+        assert!(validate(&f).is_ok());
+    }
+
+    // ── safe_int literal range (audit rev2 item 6) ─────────────────────
+
+    #[test]
+    fn t10_reject_ts_literal_above_2_pow_53_minus_1() {
+        let mut f = transfer_ts();
+        f.body = vec![
+            assign("newFrom", Expr::IntLit(9_007_199_254_740_992)), // 2^53
+            assign("newTo", Expr::Var("toBalance".into())),
+            ret2("newFrom", "newTo"),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("exceeds safe_int range")));
+    }
+
+    #[test]
+    fn t10_accept_ts_literal_at_2_pow_53_minus_1() {
+        let mut f = transfer_ts();
+        f.body = vec![
+            assign("newFrom", Expr::IntLit(9_007_199_254_740_991)), // 2^53−1
+            assign("newTo", Expr::Var("toBalance".into())),
+            ret2("newFrom", "newTo"),
+        ];
         assert!(validate(&f).is_ok());
     }
 
