@@ -252,9 +252,16 @@ impl SmtChecker {
         {
             let spec_declared = design_typed_vars(spec);
             check_no_undeclared(&spec_declared, &[&spec.pre, &spec.post], &spec.name)?;
+            // B7: invariants must be checked for undeclared variables too.
+            for inv in &spec.invariants {
+                check_no_undeclared(&spec_declared, &[inv], &spec.name)?;
+            }
             // Check impl against its own declared returns, not the renamed post.
             let imp_declared = design_typed_vars(imp);
             check_no_undeclared(&imp_declared, &[&imp.pre, &imp.post], &imp.name)?;
+            for inv in &imp.invariants {
+                check_no_undeclared(&imp_declared, &[inv], &imp.name)?;
+            }
         }
 
         // Merge enum and struct definitions from both designs.
