@@ -36,6 +36,17 @@ impl SmtChecker {
     ///   A5 — Frame conditions: when d.frame is non-empty, synthesises equality
     ///        invariants for every primed param/return not in the frame list.
     pub fn check_design(&self, d: &Design) -> Result<CheckResult> {
+        // ------------------------------------------------------------------ E4
+        // Reject specs that reference undeclared variables. Must run against
+        // the DECLARED-only typed vars (design_typed_vars), not the closure
+        // vars that already absorb free names as Int (design_closure_vars).
+        {
+            let declared = design_typed_vars(d);
+            check_no_undeclared(&declared, &[&d.pre, &d.post], &d.name)?;
+            for inv in &d.invariants {
+                check_no_undeclared(&declared, &[inv], &d.name)?;
+            }
+        }
         // ------------------------------------------------------------------ C5
         // Vacuity check: run a separate Z3 query asserting only declarations +
         // pre.  If UNSAT, no input can ever satisfy the precondition — the spec
@@ -44,7 +55,7 @@ impl SmtChecker {
             let vars = design_closure_vars(d);
             let mut vac = String::new();
             vac.push_str(&enum_decls(&d.enums));
-            declare_typed(&mut vac, &vars, &d.structs);
+            declare_typed(&mut vac, &vars, &d.structs)?;
             vac.push_str(&format!("(assert {})\n(check-sat)\n", enc_pred(&d.pre)?));
             let vac_out = self.run(&vac)?;
             if first_status(&vac_out) == Some("unsat") {
@@ -75,7 +86,7 @@ impl SmtChecker {
         let names: Vec<String> = vars.iter().map(|(n, _)| n.clone()).collect();
         let mut script = String::new();
         script.push_str(&enum_decls(&d.enums));
-        declare_typed(&mut script, &vars, &d.structs);
+        declare_typed(&mut script, &vars, &d.structs)?;
         script.push_str(&format!("(assert {})\n", enc_pred(&d.pre)?));
         script.push_str(&format!("(assert {})\n", enc_pred(&d.post)?));
         if all_invariants.is_empty() {
@@ -179,7 +190,7 @@ impl SmtChecker {
             let div_smt = enc_expr(div)?;
             let mut script = String::new();
             script.push_str(&enum_decls(&d.enums));
-            declare_typed(&mut script, &vars, &d.structs);
+            declare_typed(&mut script, &vars, &d.structs)?;
             script.push_str(&format!("(assert {})\n", enc_pred(&d.pre)?));
             script.push_str(&format!("(assert (= {} 0))\n", div_smt));
             script.push_str("(check-sat)\n");
@@ -232,6 +243,19 @@ impl SmtChecker {
             &[&spec.pre, &spec.post, &imp.pre, &imp_post],
             seeds,
         );
+
+        // E4: reject undeclared variables in both spec and impl.
+        // The imp_post has already had its return variables renamed to match
+        // spec names (subst_primed above), so check the impl against its
+        // ORIGINAL declared returns — after renaming "result_post" becomes
+        // "r_post" (the spec's symbol) which would otherwise look undeclared.
+        {
+            let spec_declared = design_typed_vars(spec);
+            check_no_undeclared(&spec_declared, &[&spec.pre, &spec.post], &spec.name)?;
+            // Check impl against its own declared returns, not the renamed post.
+            let imp_declared = design_typed_vars(imp);
+            check_no_undeclared(&imp_declared, &[&imp.pre, &imp.post], &imp.name)?;
+        }
 
         // Merge enum and struct definitions from both designs.
         let mut all_enums: Vec<EnumDef> = spec.enums.clone();
@@ -316,7 +340,7 @@ impl SmtChecker {
                     let div_smt = enc_expr(div)?;
                     let mut script = String::new();
                     script.push_str(&enum_decls(&all_enums));
-                    declare_typed(&mut script, &typed_vars, &all_structs);
+                    declare_typed(&mut script, &typed_vars, &all_structs)?;
                     script.push_str(&format!("(assert {})\n", enc_pred(&spec.pre)?));
                     script.push_str(&format!("(assert {})\n", enc_pred(&imp.pre)?));
                     script.push_str(&format!("(assert (= {} 0))\n", div_smt));
@@ -566,16 +590,8 @@ threshold = 0.0 to disable the probabilistic obligation.",
             for v in &d.returns {
                 pvars.push((format!("{}{}", v.name, POST), v.ty.clone()));
             }
-            // Free-variable closure so LLM specs with undeclared names declare.
-            let mut acc: BTreeSet<String> = BTreeSet::new();
-            scan_pred(&d.pre, &mut acc);
-            scan_pred(&d.post_probable, &mut acc);
-            for name in acc {
-                let sym = format!("{}{}", name, POST);
-                if !pvars.iter().any(|(n, _)| n == &name || n == &sym) {
-                    pvars.push((name, Ty::Int));
-                }
-            }
+            // E4: reject undeclared free variables in probabilistic predicates.
+            check_no_undeclared(&pvars, &[&d.pre, &d.post_probable], &d.name)?;
 
             // threshold >= 1.0: validity check (pre ⇒ post_probable)
             let holds = self.check_impl_typed(
@@ -617,7 +633,7 @@ threshold = 0.0 to disable the probabilistic obligation.",
     ) -> Result<bool> {
         let mut s = String::new();
         s.push_str(&enum_decls(enums));
-        declare_typed(&mut s, vars, structs);
+        declare_typed(&mut s, vars, structs)?;
         s.push_str(&format!(
             "(assert (and {} (not {})))\n(check-sat)\n",
             enc_pred(p)?,
@@ -735,16 +751,17 @@ pub(crate) fn z3_sort(ty: &Ty) -> Result<String> {
 /// ResultT{ok:T,..}    -> name__ok (Bool), name__val (sort T).
 /// StructT{name}       -> name__field (field sort) for each field in structs.
 /// All other types use their direct sort (Option gets companion bool).
-fn component_declare(script: &mut String, name: &str, ty: &Ty, structs: &[StructDef]) {
+/// E4: an unknown StructT definition is an error, not an Int placeholder.
+fn component_declare(script: &mut String, name: &str, ty: &Ty, structs: &[StructDef]) -> Result<()> {
     match ty {
         Ty::Tuple { fields } => {
             for (i, f) in fields.iter().enumerate() {
-                component_declare(script, &format!("{name}__{i}"), f, structs);
+                component_declare(script, &format!("{name}__{i}"), f, structs)?;
             }
         }
         Ty::ResultT { ok, .. } => {
             script.push_str(&format!("(declare-fun {name}__ok () Bool)\n"));
-            component_declare(script, &format!("{name}__val"), ok, structs);
+            component_declare(script, &format!("{name}__val"), ok, structs)?;
         }
         Ty::Option(_) => {
             script.push_str(&format!(
@@ -761,13 +778,12 @@ fn component_declare(script: &mut String, name: &str, ty: &Ty, structs: &[Struct
             ));
         }
         Ty::StructT { name: sname } => {
-            if let Some(def) = structs.iter().find(|d| d.name == *sname) {
-                for f in &def.fields {
-                    component_declare(script, &format!("{name}__{}", f.name), &f.ty, structs);
-                }
-            } else {
-                // Unknown struct definition: declare as Int placeholder.
-                script.push_str(&format!("(declare-fun {name} () Int)\n"));
+            let def = structs.iter().find(|d| d.name == *sname)
+                .ok_or_else(|| anyhow!(
+                    "undeclared struct type '{sname}' for variable '{name}' — add it to the spec's structs list (E4)"
+                ))?;
+            for f in &def.fields {
+                component_declare(script, &format!("{name}__{}", f.name), &f.ty, structs)?;
             }
         }
         _ => {
@@ -777,13 +793,15 @@ fn component_declare(script: &mut String, name: &str, ty: &Ty, structs: &[Struct
             ));
         }
     }
+    Ok(())
 }
 
 /// Declare a set of typed variables (flattens Tuple, ResultT, and StructT).
-pub fn declare_typed(script: &mut String, vars: &[(String, Ty)], structs: &[StructDef]) {
+pub fn declare_typed(script: &mut String, vars: &[(String, Ty)], structs: &[StructDef]) -> Result<()> {
     for (name, ty) in vars {
-        component_declare(script, name, ty, structs);
+        component_declare(script, name, ty, structs)?;
     }
+    Ok(())
 }
 
 /// Emit SMT-LIB2 constant declarations for all enum definitions.
@@ -899,6 +917,39 @@ fn scan_expr(e: &Expr, acc: &mut BTreeSet<String>) {
         Expr::EnumVal { .. } => {}
         Expr::FieldGet { rec, .. } => scan_expr(rec, acc),
     }
+}
+
+/// E4: Reject a Design whose predicates reference a name that is not declared
+/// in `params` or `returns`. Called from `check_design` and
+/// `check_refinement` after the typed-var map is built, so the error surfaces
+/// before any Z3 query runs.
+///
+/// Primed-variable SMT symbols (`x_post`) come from declared returns and are
+/// already in the typed map — this check never fires on them.
+///
+/// The check can be disabled by setting `UTP_LENIENT_VARS=1` for callers that
+/// intentionally use free constants (advisory / Protocol paths).
+fn check_no_undeclared(vars: &[(String, Ty)], preds: &[&Pred], design_name: &str) -> Result<()> {
+    if std::env::var("UTP_LENIENT_VARS").as_deref() == Ok("1") {
+        return Ok(());
+    }
+    let declared: BTreeSet<&str> = vars.iter().map(|(n, _)| n.as_str()).collect();
+    let mut free: BTreeSet<String> = BTreeSet::new();
+    for p in preds {
+        scan_pred(p, &mut free);
+    }
+    let mut undecl: Vec<String> = free
+        .into_iter()
+        .filter(|n| !declared.contains(n.as_str()))
+        .collect();
+    undecl.sort();
+    if !undecl.is_empty() {
+        return Err(anyhow!(
+            "undeclared variable(s) {:?} in spec/impl '{}' — add them to params or returns (E4)",
+            undecl, design_name
+        ));
+    }
+    Ok(())
 }
 
 /// Merge a Design's typed vars with every free variable its predicates
@@ -2697,7 +2748,7 @@ fn check_nondet_safety(
     // Shared prologue: enum/struct declarations + typed variable declarations.
     let mut decls = String::new();
     decls.push_str(&enum_decls(&d.enums));
-    declare_typed(&mut decls, &vars, &d.structs);
+    declare_typed(&mut decls, &vars, &d.structs)?;
 
     // Shared assertion prelude: pre ∧ post.
     let mut prelude = String::new();
@@ -2824,7 +2875,7 @@ fn sat_check_design(z3: &str, design: &Design, extra_pred: &Pred) -> Result<bool
     let vars = design_closure_vars(design);
     let mut script = String::new();
     script.push_str(&enum_decls(&design.enums));
-    declare_typed(&mut script, &vars, &design.structs);
+    declare_typed(&mut script, &vars, &design.structs)?;
     script.push_str(&format!("(assert {})\n(check-sat)\n", enc_pred(extra_pred)?));
     let out = checker.run(&script)?;
     Ok(first_status(&out) == Some("sat"))
@@ -2924,7 +2975,7 @@ fn still_violates(
     let vars = design_closure_vars(design);
     let mut script = String::new();
     script.push_str(&enum_decls(&design.enums));
-    declare_typed(&mut script, &vars, &design.structs);
+    declare_typed(&mut script, &vars, &design.structs)?;
     script.push_str(&format!("(assert {})\n", enc_pred(&design.pre)?));
     script.push_str(&format!("(assert {})\n", enc_pred(&design.post)?));
     if !all_invariants.is_empty() {

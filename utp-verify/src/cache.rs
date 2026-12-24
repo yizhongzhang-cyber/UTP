@@ -98,9 +98,18 @@ pub fn sha256_hex(data: &[u8]) -> String {
 // Cache store
 // ---------------------------------------------------------------------------
 
-/// Z3 version placeholder: bumped manually whenever the encoder output or the
-/// bundled z3 changes in a way that can alter verdicts.
-const Z3_VERSION_KEY: &str = "z3-5.5.0";
+/// Query the actual Z3 binary version at runtime.
+/// Falls back to "z3-unknown" on any error so the cache still works
+/// even if Z3 is unavailable (lookups will just always miss).
+fn z3_version_string(z3_path: &str) -> String {
+    std::process::Command::new(z3_path)
+        .arg("--version")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| "z3-unknown".into())
+}
 
 fn disabled(no_cache_flag: bool) -> bool {
     if no_cache_flag {
@@ -121,6 +130,13 @@ fn cache_file(spec_path: &str) -> PathBuf {
 }
 
 fn cache_key(spec_path: &str, imp_path: Option<&str>, command: &str) -> Option<String> {
+    // E3: include the actual Z3 binary version and the utp-verify tool version
+    // in the cache key so stale entries are automatically invalidated after any
+    // Z3 or encoder upgrade.
+    let z3 = std::env::var("UTP_Z3").unwrap_or_else(|_| "z3".to_string());
+    let z3_ver = z3_version_string(&z3);
+    let tool_ver = env!("CARGO_PKG_VERSION");
+
     let spec = std::fs::read_to_string(spec_path).ok()?;
     let mut key = sha256_hex(spec.as_bytes());
     if let Some(imp) = imp_path {
@@ -128,7 +144,8 @@ fn cache_key(spec_path: &str, imp_path: Option<&str>, command: &str) -> Option<S
         key.push_str(&sha256_hex(imp_content.as_bytes()));
     }
     key.push_str(command);
-    key.push_str(Z3_VERSION_KEY);
+    key.push_str(&z3_ver);
+    key.push_str(tool_ver);
     Some(sha256_hex(key.as_bytes()))
 }
 

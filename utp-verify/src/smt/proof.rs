@@ -178,7 +178,7 @@ pub fn capture_check(z3: &str, d: &Design, ts: &str) -> Result<CaptureOutput> {
 
     let vars = design_closure_vars(d);
     let mut s = String::from("(set-option :produce-proofs true)\n");
-    declare_typed(&mut s, &vars, &[] as &[StructDef]);
+    declare_typed(&mut s, &vars, &[] as &[StructDef])?;
     s.push_str(&format!("(assert {})\n", enc_pred(&d.pre)?));
     s.push_str(&format!("(assert {})\n", enc_pred(&d.post)?));
     if d.invariants.is_empty() {
@@ -231,7 +231,7 @@ pub fn capture_refinement(z3: &str, spec: &Design, imp: &Design, ts: &str) -> Re
     let mut run_obligation = |title: &str, obligation: &str,
                               conj: Vec<&Pred>, neg: &Pred| -> Result<()> {
         let mut s = String::from("(set-option :produce-proofs true)\n");
-        declare_typed(&mut s, &typed_vars, &[] as &[StructDef]);
+        declare_typed(&mut s, &typed_vars, &[] as &[StructDef])?;
         let parts: Vec<String> = conj.iter()
             .map(|p| enc_pred(p)).collect::<Result<Vec<_>>>()?;
         if parts.len() == 1 {
