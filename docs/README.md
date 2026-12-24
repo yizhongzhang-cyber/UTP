@@ -32,13 +32,13 @@ UTP Verify 是面向 AI 生成代码的形式化验证工具。指向一个 vibe
 - **MCP `check_refinement_chain`**：第 11 个 MCP 工具，接受规格文件列表，逐条报告 ✓/✗。Design 到 Design 与 `refine` 使用同一套义务。
 - **spec_quality 评分器**（`tools/spec_quality.py`）：对后置条件覆盖率和前置条件强度打分（[0,1]），低于 0.6 触发自动 `--voted` 重跑（需设置 `UTP_MODELS`）。21/21 测试。
 - **`range(a,b)` 与嵌套循环**（`py_translate`）：`range(a,b)` 闭式求和 `m*a + m*(m-1)//2`；嵌套循环内层增量乘以外层次数；支持 `len/abs/min/max` 内建。63/63 测试。
-- **Lean 4 H1/H2 健全性证书**：`lean/HealthinessCert.lean` 命题级证明 H1（`¬ok ⊢ ¬ok'`）与 H2-Total（`ok ∧ pre ⊢ ok'`），包含除零中止路径形态。
+- **Lean 4 启动空真/终止性证书**：`lean/HealthinessCert.lean` 命题级证明启动空真义务（`¬ok ⊢ ¬ok'`）与 Total 终止性主张（`ok ∧ pre ⊢ ok'`），包含除零中止路径形态。**注意**：这些不是 UTP 理论中 H1/H2 谓词等式（H1 为 `P = (ok ⇒ P)`，H2 为 `P[false/ok'] ⇒ P[true/ok']`）的证明；正式的 H1/H2 形式化推迟到路线图任务 P1-3，此前不得对外宣称已完成 H1/H2 形式化。
 - **基准测试套件**：`bench/specs/` 扩充至 50 个 JSON 规格，覆盖全部范式；CI 自动运行 `batch --dir bench/specs`。
 - **Z3 集成测试**（共 10 个）：含 transfer 正确/缺守卫回归对，捕获了统一层假通过 bug。
 
 ## 0.6.0 更新
 
-- **ok/ok' 健康性**：Design 规格可声明 `"ok_observable": true` 与 `"termination": "Total"`；检查器对后置条件中除法/取模做 H2 中止路径检测。
+- **ok/ok' 启动空真与终止性检查**：Design 规格可声明 `"ok_observable": true` 与 `"termination": "Total"`；检查器对后置条件中除法/取模做中止路径检测。编码的条件是启动空真（`¬ok ⊢ ¬ok'`）与全终止（`ok ∧ pre ⊢ ok'`），历史上曾称为“H1/H2”，但这不是 UTP 理论中 H1/H2 谓词等式，命名已更正。
 - **统一精化查询**：ok-observable 规格+实现对用一次完整蕴含查询代替三次独立 Z3 子查询。
 - **有界 for-range 翻译**（`py_translate`）：`range(n)` 闭式 IR，不发射量词；支持 `len/abs/min/max`。
 

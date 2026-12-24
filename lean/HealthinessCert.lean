@@ -1,29 +1,36 @@
--- HealthinessCert.lean — UTP Verify v0.6.0
--- H1/H2 healthiness conditions for UTP Designs (standalone, no Mathlib).
+-- HealthinessCert.lean — UTP Verify
+-- Termination/start obligations for UTP Designs (standalone, no Mathlib).
 --
--- In UTP a Design is a predicate over observation variables ok, ok', and
--- the program's input/output variables.  Two healthiness conditions govern
--- every well-formed Design:
+-- NAMING NOTE (roadmap P0-8): the obligations below were historically called
+-- "H1" and "H2" in this codebase.  That naming is WRONG for UTP and has been
+-- withdrawn from all user-facing claims:
 --
---   H1 : ¬ok → ¬ok'
---      The program cannot terminate normally (ok' = true) if it was never
---      started (ok = false).  Encoded here as a theorem that
---      h1_not_ok ∧ h2_ok_prime → False.
+--   * UTP H1 is the healthiness condition  P = (ok ⇒ P):
+--     an observation made before the program starts constrains nothing —
+--     the predicate holds vacuously when ok = false.  It is NOT the
+--     implication ¬ok ⇒ ¬ok'.
+--   * UTP H2 is  P[false/ok'] ⇒ P[true/ok']:
+--     the design must not demand non-termination.  It is NOT the
+--     implication ok ∧ pre ⇒ ok'.
 --
---   H2 (Total) : ok ∧ pre → ok'
---      A Total design that was started and whose precondition holds must
---      terminate normally.  Encoded as: given ok ∧ pre ∧ ¬ok' → False.
+-- What this file actually certifies are two Design-level obligations:
 --
--- The H2 abort-path check in smt/mod.rs surfaces cases where the
--- precondition permits a zero divisor, violating H2 for Total designs.
--- This file provides the Lean-level certificates for the two canonical
--- violation shapes:
+--   * start-vacuity obligation (historically "H1"):
+--       ok = false ⇒ ok' = false
+--     a program that was never started cannot be observed to have
+--     terminated normally.
+--   * termination claim (historically "H2", Total designs):
+--       ok = true ∧ pre ⇒ ok' = true
+--     a Total design asserts that every execution satisfying pre
+--     terminates normally.  The SMT layer additionally scans for abort
+--     paths (zero divisors) under the precondition.
 --
---   1. H1 violation: a witness where ¬ok holds but ok' holds — impossible.
---   2. H2 violation: a witness where ok ∧ pre holds but ok' is false — the
---      design claimed Total but can abort.
+-- Formal UTP definitions of H1/H2 as predicate equations, and Lean proofs
+-- that Designs satisfy them, are deferred to roadmap task P1-3.  Until then
+-- this project must not claim "H1/H2 healthiness has been formalised".
 --
--- These are purely propositional; omega closes all goals.
+-- Everything here is propositional/linear arithmetic; simp_all or omega
+-- close all goals.
 
 set_option linter.unusedVariables false
 
