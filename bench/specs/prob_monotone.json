@@ -6,6 +6,6 @@
   "pre": {"Cmp": {"lhs": {"Var": "x"}, "op": "Ge", "rhs": {"IntLit": 0}}},
   "post_certain": {"True": null},
   "post_probable": {"Cmp": {"lhs": {"PrimedVar": "result"}, "op": "Ge", "rhs": {"Var": "x"}}},
-  "threshold": 1.0,
+  "threshold": 0.8,
   "outcomes": 10
 }

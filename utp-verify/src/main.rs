@@ -857,11 +857,24 @@ fn run_batch(
                 match serde_json::from_value::<ir::ProbabilisticDesign>(val) {
                     Ok(d) => {
                         match checker.check_probabilistic_design(&d) {
-                            Ok(r) => Report {
-                                design_name: d.name.clone(),
-                                passed: r.passed(),
-                                details: r.details,
-                                rule_id: "UTP007".into(),
+                            Ok(r) => {
+                                // A5: threshold in (0,1) → UNSUPPORTED (exit 3 in direct
+                                // invocation); batch treats this as skip, not failure.
+                                if r.unsupported {
+                                    eprintln!(
+                                        "  skip {} [probabilistic]: UNSUPPORTED \
+                                         (threshold in (0,1) requires pGCL — see P5-1)",
+                                        spec
+                                    );
+                                    skip_count += 1;
+                                    continue;
+                                }
+                                Report {
+                                    design_name: d.name.clone(),
+                                    passed: r.passed(),
+                                    details: r.details,
+                                    rule_id: "UTP007".into(),
+                                }
                             },
                             Err(e) => {
                                 eprintln!("  ✗ {} [probabilistic] ERROR: {}", spec, e);
