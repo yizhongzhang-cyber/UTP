@@ -25,115 +25,160 @@
   "params":  [{ "name": "from_balance", "ty": "Int" }],
   "returns": [{ "name": "new_from", "ty": "Int" }],
   "locals":  [{ "name": "tmp", "ty": "Int" }],
-  "body":    [ <Stmt>, ... ]
+  "body":    [ <Stmt>, ... ],
+  "il_version": 1
 }
 ```
 
 - `lang`：`python | typescript | go | java | c`。仅供报告与差分测试标注，
-  语义只由 `int_rule` / `div_rule` 决定。
+  语义只由 `int_rule` / `div_rule` 决定，且校验器强制两者匹配。
 - `params` / `returns` / `locals`：变量表。返回值是命名槽位；多返回值语言
   （Go 的 `(int, int)`、Python 元组）就是多个返回槽位。**按位置对应**：规约
   的 returns 列表与 IL 的 returns 列表按序匹配（roadmap：规约按位置对应，
   另允许一份显式映射文件）。
-- `body`：语句序列。函数必须恰好有一个正常出口路径集合；所有路径以
-  `Return` 结束。
+- **参数不可赋值**：`params` 是前置状态可观测变量，只读。函数体内对参数名
+  的 `Assign` 是校验错误。返回槽位与局部变量可赋值。
+- `body`：语句序列。每条路径必须以 `Return` 或 `Unsupported` 结束；终止语句
+  （Return/Unsupported，或双分支均终止的 If）之后不得再出现语句。
 
 ## 3. 类型
 
 | IL 类型 | 含义 |
 |---|---|
-| `Int` | 数学整数（任意精度） |
-| `WInt{width}` | 位宽 width 的二补码回绕整数（width ∈ 8/16/32/64） |
+| `Int` | 数学整数（任意精度）；仅在 `bigint` 与 `safe_int` 规则下可用 |
+| `WInt{width}` | 位宽 width 的二补码回绕整数（width ∈ 8/16/32/64）；仅在 `wrap` 与 `checked_c` 规则下可用，且 `checked_c` 下所有 WInt 的位宽必须等于规则的 width |
 | `Bool` | 布尔 |
 | `Tuple{tys}` | 多返回值的载体，仅出现在 Return 中 |
 
-字符串、浮点等类型留待阶段 2+（C08 之外不涉及），第一版不定义。
+`wrap` / `checked_c` 规则下出现 `Int` 类型变量、`bigint` / `safe_int` 规则
+下出现 `WInt` 类型变量，均为校验错误。字符串、浮点等类型留待阶段 2+（C08
+之外不涉及），第一版不定义；IL 体内也不允许出现 `FloatLit`。
 
 ## 4. 整数规则 `int_rule`
 
 | 规则 | 语言 | 语义 |
 |---|---|---|
-| `{"kind":"bigint"}` | Python | 数学整数，无回绕。溢出不可能。 |
-| `{"kind":"wrap","width":N}` | Java / Go / TS | 二补码按位宽回绕（Java `int` → wrap 32；Go `int` 按目标平台，前端默认 64；TS `number` 超出 ±2^53 时前端必须判不支持——见阶段 0 已知限制）。 |
-| `{"kind":"checked_c"}` | C | 有符号运算在无法证明不溢出时生成 `Check` 节点；未证明即失败（符合 roadmap：C 有符号溢出生成检查）。 |
+| `{"kind":"bigint"}` | Python | 数学整数，无回绕，溢出不可能。 |
+| `{"kind":"wrap"}` | Go、Java | 二补码按**变量自身的 WInt 位宽**回绕（Java `int`→WInt32、`long`→WInt64；Go `int`→WInt64 等，由前端按声明类型给出）。运算结果的回绕位宽由操作数类型决定，P1-2/P1-4 按操作数位宽逐节点解释。 |
+| `{"kind":"safe_int"}` | TypeScript | TS 不用 wrap：在 ±(2^53−1)（即 ±9,007,199,254,740,991）以内按数学整数运算。**任何一步算术的中间或最终结果可能超出该范围时，前端必须判 Unsupported，或先生成 Check（如乘法前检查操作数界）再放行**。此外，TS 的 `/` 与 `%` 在 IL v1 中一律不支持——除非前端已证明操作数是安全整数（v1 没有该证明机制，因此校验器对 safe_int 规则下的 `Div` / `Mod` / `IntDiv` 节点直接报错；IEEE-754 Infinity/NaN 语义不在 v1 建模）。 |
+| `{"kind":"checked_c","width":32}` | C | 有符号运算在无法证明不溢出时生成 `Check` 节点；未证明即失败。width 必须给出（如 `int`→32、`long long`→64），且所有变量的 WInt 位宽必须与之一致。特别地：`INT_MIN / -1` 与 `INT_MIN % -1` 同样必须生成 Check（除数为 `-1` 时必须伴随对被除数 ≠ INT_MIN 的检查）。 |
 
-`wrap` 语义层编码：`(e mod 2^w)` 的二补码解释。验证条件生成时对每个
-算术结果包裹 Wrap 谓词；Z3 用位向量或整式均可，由编码器决定，语义不变。
+`wrap` 语义层编码：`(e mod 2^w)` 的二补码解释。验证条件生成时对每个算术
+结果包裹 Wrap 谓词；Z3 用位向量或整式均可，由编码器决定，语义不变。
 
 ## 5. 除法与取模 `div_rule`
 
 | 规则 | 语言 | `Div` | `Mod` |
 |---|---|---|---|
-| `{"kind":"floor"}` | Python | 向 −∞ 取整 | 符号随除数 |
-| `{"kind":"trunc"}` | Java / C / TS / Go | 向 0 截断 | 符号随被除数 |
+| `{"kind":"floor"}` | Python | 向 −∞ 取整 | 余数符号随**除数** |
+| `{"kind":"trunc"}` | Java / C / Go / TS | 向 0 截断 | 余数符号随**被除数** |
 
-除零：**所有语言一律生成 `Check(Denominator ≠ 0)`**——Java/TS 抛异常或得
-Infinity，C 是未定义行为，Go panic；验证层必须显式证明除数非零，证明不了就
-`REFUTED`（缺守卫）而不是臆测一个值。
+**节点语义**：IL 体内表示整除/取模使用共享表达式层的 `Div` 与 `Mod` 节点；
+它们的含义由顶层 `div_rule` 决定——floor 即 Python 规则，trunc 即向零取
+整、余数符号随被除数（C/Java/Go 规则）。阶段 0 `ir::Expr` 中的 `IntDiv` 是
+**欧几里得语义**（`(div a b)`，余数落在 [0, |b|)），属规约侧遗留节点，与
+IL 的 `Div`/`Mod` 不同：**IL 体内出现 `IntDiv` 节点是校验错误**。P1-2 解释
+器与 P1-4 验证条件生成必须按 `div_rule` 实现 `Div`/`Mod`，不得直接套用现
+有 Z3 欧几里得编码。
 
-C03（负数除法与取模）由此表驱动：同一 IL 节点在不同 `div_rule` 下得到不同
-验证条件，这正是差分测试要覆盖的点。
+**除零**（按语言分别规定）：
+
+- Python、Go、Java：除零是运行期异常（ZeroDivisionError / panic /
+  ArithmeticException），IL 必须在含 `Div`/`Mod` 的语句**之前**生成
+  `Check(除数 ≠ 0)`；缺 Check 即校验错误。
+- C：除零是未定义行为，同样生成 `Check(除数 ≠ 0)`；加上 §4 的
+  INT_MIN 检查。
+- TypeScript：整数除法与取模在 v1 中不支持（见 §4 safe_int），不得以
+  Check 替代建模。
+
+Check 的结构匹配规则（校验器实现依据）：除数表达式 `D` 的守卫是一条在同行
+为路径上先行的 `Check` 语句，其谓词中含 `Cmp{lhs: D, op: Ne, rhs: 0}`；
+`D` 的同一性按 JSON 结构比较。C 的 INT_MIN 守卫为 `Cmp{lhs: 被除数,
+op: Ne, rhs: −2^(w−1)}`，仅在除数为字面量 `-1` 时额外要求。
 
 ## 6. 语句节点（Stmt）
 
 ```json
 {"Assign":  {"lhs":"x", "rhs": <Expr>}}
 {"If":      {"cond": <Pred>, "then": [..], "else": [..]}}
-{"Loop":    {"kind":"bounded", "start": <Expr>, "end": <Expr>,
-             "inclusive": false, "var":"i", "body": [..]}}
+{"Loop":    {"var":"i", "start": <Expr>, "end": <Expr>,
+             "inclusive": false, "body": [..]}}
 {"Check":   {"pred": <Pred>, "label":"div_by_zero"}}
 {"Return":  {"values": [ <Expr>, ... ]}}
 {"Unsupported": {"reason":"while-loop"}}
 ```
 
-- **Assign**：单赋值目标。类型必须与变量表一致。
-- **If**：双分支，`else` 可为空数组。不做 else-if 语法糖，前端展开。
+- **Assign**：单赋值目标；目标可以是局部变量或返回槽位，**不能是参数**。
+  `Assign.rhs` 引用的每个变量都必须已声明（参数/局部/返回槽位，或处于作用
+  域内的循环变量）。
+- **If**：双分支，`else` 可为空数组；不做 else-if 语法糖，前端展开。分支内
+  递归适用全部校验规则（包括嵌套循环检查）。
 - **Loop**：第一版只有 bounded for 形态（`for i in [start,end)`，闭区间用
   `inclusive:true`）。`while` 及归纳不变量属阶段 3（P3-1），前端遇到一律
-  `Unsupported`。循环变量在循环后不可引用（阶段 0 结论的延续）。
-- **Check**：语义层把 `Check(p)` 编码为 "pre ⇒ p"，失败即整个设计不满足——
-  它是程序自带的断言（除零、C 溢出检查、显式 assert 都降到这里）。`label`
-  仅供反例报告区分来源。
-- **Return**：多值返回 = 多表达式列表，与 returns 槽位按位置对应。提前返回
-  就是多条 Return 语句，各在各自的路径条件下。
-- **Unsupported**：显式占位。校验器允许它出现（这样差分测试能对"拒绝"计
-  数），但语义层见到即整函数判 UNSUPPORTED，绝不静默跳过。
+  `Unsupported`。约束：
+  - 循环变量名不得遮蔽任何已声明变量；
+  - 循环体内（含 If 分支）不得对循环变量赋值；
+  - 循环结束后循环变量不得再被引用；
+  - 循环体内不得嵌套 `Loop`（含 If 分支内的嵌套），也不得包含 `Return`
+    （提前返回只允许出现在顺序语句与 If 分支中）；
+  - `start` / `end` 表达式引用的变量必须已声明。
+- **Check**：语义层把 `Check(p)` 编码为 "pre ⇒ p"，失败即整个设计不满足。
+  它承载除零守卫、C 溢出与 INT_MIN 守卫、TS 安全整数界检查与显式 assert。
+  `label` 仅供反例报告区分来源。
+- **Return**：多值返回 = 多表达式列表，与 returns 槽位按位置对应；提前返回
+  就是多条 Return 语句，各在各自的路径条件下。`Return.values` 引用的每个
+  变量都必须已声明。
+- **Unsupported**：显式占位。校验器允许它出现（差分测试能对"拒绝"计数），
+  但语义层见到即整函数判 UNSUPPORTED，绝不静默跳过。
+
+**终止性**：每个语句序列必须存在一条终止结构——`Return` / `Unsupported`，
+或一个双分支均终止的 `If`；终止语句之后不得再有语句（校验错误）。
+
+**谓词与表达式上下文**：`If.cond` / `Check.pred` 中引用的变量必须已声明；
+IL 体内不允许出现 `PrimedVar`（后置变量只属于规约侧）。
 
 ## 7. 表达式与谓词节点
 
-表达式（`Expr`）与谓词（`Pred`）**直接复用阶段 0 的 `ir::Expr` / `ir::Pred`**
-（`IntLit`、`Add`、`Sub`、`Mul`、`Div`、`Mod`、`Cmp`、`And`、…）。
-IL 不新造表达式语言；新增的只有：
+表达式（`Expr`）与谓词（`Pred`）复用阶段 0 的 `ir::Expr` / `ir::Pred`
+（`IntLit`、`Add`、`Sub`、`Mul`、`Div`、`Mod`、`Cmp`、`And`、…），但：
 
-- `Wrap{width, expr}` — wrap 规则下的取模解释（仅语义层内部生成，前端不写）；
-- 前端对 `Div` / `Mod` 的使用必须先确认 `div_rule` 已声明。
+- IL 体内禁用 `IntDiv`（欧几里得遗留，见 §5）、`PrimedVar`、`FloatLit`；
+- 前端对 `Div` / `Mod` 的使用必须满足 §5 的守卫要求；
+- 量化节点（`ForAll`/`Exists`/`MapForAll`/`MapExists`/`SetExists`）的绑定
+  变量不计入"引用的变量"，允许遮蔽程序变量。
 
 ## 8. JSON 编解码与校验（P1-1 交付物）
 
 - Rust 类型：`utp-verify/src/il/mod.rs`，serde 序列化，字段名与本文档一致。
-- 校验器（`il::validate`）逐条检查：
-  1. `lang` 属于五种之一；`int_rule` 与 `lang` 匹配（python→bigint；
-     java/go/typescript→wrap；c→checked_c）。前端不能给 Go 选 floor 除法以
-     外的语义表，同理 java/c/typescript 必须 trunc，python 必须 floor——
-     `div_rule` 与 `lang` 不匹配直接报错。
-  2. `returns` 非空；所有路径可达一个 `Return`（纯结构可达性，不做类型推
-     断）。
-  3. 变量表内名字唯一；`Assign.lhs`、`Loop.var`、`Return` 引用的名字都已
-     声明（params/locals/returns 槽位只可写一次语义由语义层管）。
-  4. `Loop.var` 在循环体内不被赋值；`Loop` 体内不出现嵌套 `Loop`（阶段 0
-     结论：嵌套循环闭式不可靠）与 `Loop.var` 的循环外引用。
-  5. `Check` / `Assign.rhs` / `If.cond` 内不引用循环变量。
-  6. `WInt` 位宽 ∈ {8,16,32,64}；`wrap` 规则必须给出位宽。
-  7. `Unsupported` 出现时，其所在函数其余部分不做进一步语义检查（校验器仍
-     全量检查结构合法性）。
-- 任何一条不满足 → 校验错误，带节点路径（如 `body[2].then[0]`）。
+- 校验器（`il::validate`）逐条检查（每条都带节点路径，如 `body[2].then[0]`）：
+  1. `il_version == IL_VERSION (=1)`；
+  2. `lang` ↔ `int_rule`/`div_rule` 匹配（python→bigint+floor；
+     typescript→safe_int+trunc；go/java→wrap+trunc；c→checked_c{width}+trunc）；
+  3. `returns` 非空；
+  4. 变量名在 params/returns/locals 间唯一；
+  5. WInt 位宽 ∈ {8,16,32,64}；`wrap`/`checked_c` 下禁止 `Int` 类型变量、
+     `checked_c` 下所有 WInt 位宽等于规则 width；`bigint`/`safe_int` 下禁止
+     `WInt` 类型变量；
+  6. 每条路径以 Return/Unsupported（或双分支终止的 If）结束；终止语句之后
+     无语句；
+  7. `Assign.lhs` 已声明且不是参数；`Assign.rhs`、`Return.values`、
+     `If.cond`、`Check.pred`、`Loop.start/end` 中引用的每个变量都已声明；
+  8. 循环变量在循环体内（含 If 分支）不被赋值；循环结束后不被引用；
+  9. 嵌套循环检查递归进入 If 分支；
+  10. `Return.values` 长度等于 returns 槽位数；
+  11. Div/Mod 守卫：python/go/java/c 下每个除数表达式必须被先行 Check 守卫；
+      C 下除数为 `-1` 时还须有被除数 ≠ INT_MIN 守卫；TS 下 Div/Mod/IntDiv
+      一律拒绝；
+  12. IL 体内出现 `IntDiv`、`PrimedVar`、`FloatLit` 即报错；
+  13. `Unsupported` 出现时其余结构仍全量校验。
 
 ## 9. 与语义层的衔接（P1-2/P1-4 预告，本文档不实现）
 
 - 解释器（P1-2）：按 `int_rule`/`div_rule` 直接求值，供差分测试对照原语言
   运行结果。
-- 验证条件生成（P1-4）：每条路径 `⌈pre ∧ path-cond ∧ checks⌉ ⇒ post`，环
-  走闭式或显式展开（C06/C07 固定上限展开）。
+- 验证条件生成（P1-4）：每条路径 `⌈pre ∧ path-cond ∧ checks⌉ ⇒ post`，环走
+  闭式或显式展开（C06/C07 固定上限展开）；Div/Mod 按 div_rule 编码，不得复
+  用欧几里得 IntDiv 的 Z3 编码。
 - 差分框架：P1-2 完成后立即建立，默认关闭，显式开启并限时限内存限网络。
 
 ## 10. 版本
