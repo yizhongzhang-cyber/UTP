@@ -34,6 +34,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Install Lean 4
         shell: bash
         run: |
@@ -395,16 +400,29 @@ jobs:
           PYTHONUTF8: "1"
         run: |
           python -c "import synth, run; from synth import extract_function_sol; print('ok')"
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::synth import failed"; exit 1 }
           python -c "import synth, json; src = open('examples/banking.sol').read(); d = synth.extract_function_sol(src, 'transfer'); assert d['name'] == 'transfer' and d['_lang'] == 'sol'; print('sol-ok')"
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::sol extraction failed"; exit 1 }
           python tools/spec_diff.py examples/transfer_req_spec.json examples/transfer_impl_correct.json
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::spec_diff failed"; exit 1 }
           python tools/test_py_translate.py
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::test_py_translate failed"; exit 1 }
           python tools/test_spec_quality.py
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::test_spec_quality failed"; exit 1 }
           python tools/test_ts_translate.py
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::test_ts_translate failed"; exit 1 }
           python tools/test_soundness.py
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::test_soundness failed"; exit 1 }
           python tools/test_p07.py
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::test_p07 failed"; exit 1 }
           python tools/test_e2e_translate.py
-          python tools/test_p07.py
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::test_e2e_translate failed"; exit 1 }
           python tools/test_e2e.py
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::test_e2e failed"; exit 1 }
+          python tools/test_project_scan.py
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::test_project_scan failed"; exit 1 }
+          python tools/test_differential.py .
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::test_differential failed — WRONG/CRASH/VACUOUS/OTHER > 0"; exit 1 }
           python synth.py translate --file examples/banking.py --func transfer --out py_translate_smoke.json
           if (-not (Test-Path py_translate_smoke.json)) {
             Write-Host "::error::synth.py translate did not write an impl Design"
