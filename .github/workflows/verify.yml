@@ -96,8 +96,25 @@ jobs:
           Write-Host "UTP_Z3=$fullZ3"
 
       - name: Build verifier
-        run: cargo build --release --bin utp-verify
+        run: cargo build --release --bin utp-verify --bin utp-mcp
         working-directory: utp-verify
+
+      - name: Unit tests (no Z3 required)
+        run: cargo test
+        working-directory: utp-verify
+
+      - name: Z3 integration tests
+        shell: pwsh
+        env:
+          UTP_Z3: ${{ env.UTP_Z3 }}
+        run: |
+          cd utp-verify
+          cargo test --features z3_integration
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::Z3 integration tests failed"
+            exit 1
+          }
+          Write-Host "Z3 integration tests ok"
 
       - name: Set EXE variable and run demo
         shell: pwsh

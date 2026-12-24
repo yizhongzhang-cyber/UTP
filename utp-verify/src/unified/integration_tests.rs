@@ -366,8 +366,7 @@ mod unified_refine_integration {
             ],
             returns: vec![int_ret("new_from"), int_ret("new_to")],
             pre: Pred::And(vec![
-                cmp(var("from_balance"), CmpOp::Ge, int(0)),
-                cmp(var("to_balance"),   CmpOp::Ge, int(0)),
+                cmp(var("from_balance"), CmpOp::Ge, int(0)),                cmp(var("to_balance"),   CmpOp::Ge, int(0)),
                 cmp(var("amount"),       CmpOp::Ge, int(0)),
                 cmp(var("amount"),       CmpOp::Le, var("from_balance")),
             ]),
@@ -391,5 +390,92 @@ mod unified_refine_integration {
         let r = check_unified_refinement(&su, &iu, &c).unwrap();
         assert!(!r.is_valid(),
             "impl whose post satisfies its own clauses but breaks the spec invariant must NOT refine the spec");
+    }
+
+    // =======================================================================
+    // B — Enum/Struct: enums must be declared in the SMT script.
+    // These tests use the predicate-implication fallback path (they are
+    // non-Design ⊑ non-Design via a machine, or they explicitly test the
+    // merged enum declaration).  An enum constant in a predicate that is
+    // never declared causes Z3 to return an error or a spurious result.
+    // =======================================================================
+
+    #[test]
+    fn enum_design_self_refines() {
+        // A Design whose params/post reference an enum constant must still
+        // self-refine; the enum declaration must reach check_refinement.
+        use crate::ir::EnumDef;
+        let status_enum = EnumDef {
+            name: "OrderStatus".into(),
+            variants: vec!["Pending".into(), "Paid".into(), "Shipped".into()],
+        };
+        // param: status : OrderStatus; post: status' = Paid
+        let d = Design {
+            name: "confirm_order".into(),
+            params: vec![Var { name: "status".into(),
+                ty: Ty::EnumT { name: "OrderStatus".into() } }],
+            returns: vec![Var { name: "status".into(),
+                ty: Ty::EnumT { name: "OrderStatus".into() } }],
+            pre: cmp(
+                Expr::EnumVal { ty: "OrderStatus".into(), variant: "Pending".into() },
+                CmpOp::Eq,
+                Expr::Var("status".into()),
+            ),
+            post: cmp(
+                Expr::PrimedVar("status".into()),
+                CmpOp::Eq,
+                Expr::EnumVal { ty: "OrderStatus".into(), variant: "Paid".into() },
+            ),
+            invariants: vec![],
+            enums: vec![status_enum],
+            structs: vec![], frame: vec![], nondet: vec![],
+            ok_observable: false, termination: Termination::Total,
+        };
+        let c = checker();
+        let u = design_to_upred(&d);
+        let r = check_unified_refinement(&u, &u, &c).unwrap();
+        assert!(r.is_valid(),
+            "enum-typed design must self-refine; enum constants must be declared in the SMT query");
+    }
+
+    #[test]
+    fn enum_design_wrong_post_does_not_refine() {
+        // Spec: pre=Pending, post=status'=Paid
+        // Impl: pre=Pending, post=status'=Shipped  — wrong transition
+        use crate::ir::{EnumDef};
+        let status_enum = || EnumDef {
+            name: "OrderStatus".into(),
+            variants: vec!["Pending".into(), "Paid".into(), "Shipped".into()],
+        };
+        fn enum_cmp(lhs: Expr, rhs: Expr) -> Pred {
+            Pred::Cmp { lhs, op: CmpOp::Eq, rhs }
+        }
+        let make = |variant: &str, name: &str| Design {
+            name: name.into(),
+            params: vec![Var { name: "status".into(),
+                ty: Ty::EnumT { name: "OrderStatus".into() } }],
+            returns: vec![Var { name: "status".into(),
+                ty: Ty::EnumT { name: "OrderStatus".into() } }],
+            pre: enum_cmp(
+                Expr::EnumVal { ty: "OrderStatus".into(), variant: "Pending".into() },
+                Expr::Var("status".into()),
+            ),
+            post: enum_cmp(
+                Expr::PrimedVar("status".into()),
+                Expr::EnumVal { ty: "OrderStatus".into(), variant: variant.into() },
+            ),
+            invariants: vec![],
+            enums: vec![status_enum()],
+            structs: vec![], frame: vec![], nondet: vec![],
+            ok_observable: false, termination: Termination::Total,
+        };
+        let spec = make("Paid", "confirm_spec");
+        let imp  = make("Shipped", "confirm_wrong");
+        let c = checker();
+        let su = design_to_upred(&spec);
+        let iu = design_to_upred(&imp);
+        let r = check_unified_refinement(&su, &iu, &c).unwrap();
+        assert!(!r.is_valid(),
+            "impl transitioning to Shipped must NOT refine spec that requires Paid");
     }
 }

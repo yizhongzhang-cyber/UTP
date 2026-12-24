@@ -68,6 +68,8 @@ pub fn design_to_upred(d: &Design) -> UPred {
         pred: body,
         healthiness,
         design: Some(d.clone()),
+        enums: d.enums.clone(),
+        structs: d.structs.clone(),
     }
 }
 
@@ -144,6 +146,8 @@ pub fn machine_to_upred(m: &StateMachine) -> UPred {
         pred: body,
         healthiness,
         design: None,
+        enums: m.enums.clone(),
+        structs: m.structs.clone(),
     }
 }
 
@@ -162,7 +166,7 @@ pub(crate) fn frame_conjunct(name: &str) -> Pred {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{CmpOp, EnumDef, LtlSpec, StructDef, Transition, Var};
+    use crate::ir::{CmpOp, LtlSpec, StructDef, Transition, Var};
 
     fn design_fixture() -> Design {
         Design {

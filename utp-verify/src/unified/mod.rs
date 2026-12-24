@@ -120,6 +120,15 @@ pub struct UPred {
     /// predicate-implication check on `pred`/`healthiness`.
     #[serde(skip)]
     pub design: Option<crate::ir::Design>,
+    /// Enum definitions the predicate's expressions reference. Merged into
+    /// the SMT script by `refine.rs`'s implication path so enum constants
+    /// (`<ty>_<variant>`) are declared before use.
+    #[serde(default)]
+    pub enums: Vec<crate::ir::EnumDef>,
+    /// Struct definitions the observation variables use. Needed by
+    /// `declare_typed` to flatten StructT variables into per-field symbols.
+    #[serde(default)]
+    pub structs: Vec<crate::ir::StructDef>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -208,6 +217,8 @@ mod tests {
             pred: Pred::True,
             healthiness: vec![ok_prime_is_true()],
             design: None,
+            enums: vec![],
+            structs: vec![],
         };
         match u.semantic() {
             Pred::And(ps) => assert_eq!(ps.len(), 2),

@@ -100,13 +100,31 @@ fn predicate_implication_check(
     let merged_obs = spec.obs.merge(&imp.obs);
     let vars = obs_to_smt_vars(&merged_obs);
 
+    // Merge enum and struct definitions from both sides — enum constants
+    // (`<ty>_<variant>`) and StructT flattening require them to be declared
+    // in the script before the predicates reference them. Design ⊑ Design
+    // pairs never reach this path (they delegate to check_refinement), so
+    // this only feeds cross-paradigm / Machine-pair queries.
+    let mut all_enums = spec.enums.clone();
+    for e in &imp.enums {
+        if !all_enums.iter().any(|x| x.name == e.name) {
+            all_enums.push(e.clone());
+        }
+    }
+    let mut all_structs = spec.structs.clone();
+    for s in &imp.structs {
+        if !all_structs.iter().any(|x| x.name == s.name) {
+            all_structs.push(s.clone());
+        }
+    }
+
     // Direction: imp ⇒ spec  ⟺  spec ⊑ imp.
     let holds = checker.check_impl_typed(
         &imp_sem,
         &spec_sem,
         &vars,
-        &[],
-        &[],
+        &all_enums,
+        &all_structs,
     )?;
 
     Ok(RefinementResult {
@@ -237,6 +255,8 @@ mod tests {
             },
             healthiness: vec![],
             design: None,
+            enums: vec![],
+            structs: vec![],
         };
         let vars = obs_to_smt_vars(&u.obs);
         let names: Vec<&str> = vars.iter().map(|(n, _)| n.as_str()).collect();
