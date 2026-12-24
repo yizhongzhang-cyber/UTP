@@ -1305,7 +1305,7 @@ fn build_frame_invariants(d: &Design) -> Vec<Pred> {
 // ---------------------------------------------------------------------------
 
 /// Rewrite each PrimedVar(name) in a predicate to Var(map[name]) for probabilistic outcome encoding.
-fn subst_primed_to_var(p: &Pred, map: &std::collections::HashMap<String, String>) -> Pred {
+pub(crate) fn subst_primed_to_var(p: &Pred, map: &std::collections::HashMap<String, String>) -> Pred {
     if map.is_empty() { return p.clone(); }
     match p {
         Pred::True | Pred::False => p.clone(),

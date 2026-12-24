@@ -54,10 +54,15 @@ pub fn check_unified_refinement(
         }
     }
 
+    // ── Machine ⊑ Machine — step-relation + initial/forbidden checks ───────
+    if spec.kind == UPredKind::Machine && imp.kind == UPredKind::Machine {
+        if let (Some(sm), Some(im)) = (&spec.machine, &imp.machine) {
+            return machine_refinement_check(spec, imp, sm, im, checker);
+        }
+    }
+
     // ── Fallback: predicate-implication ────────────────────────────────────
-    // Used for Machine ⊑ Machine or cross-paradigm pairs where the full
-    // Design IR is not available.  The result is sound for showing failures
-    // but may miss obligations that require knowledge of the original IR.
+    // Used for cross-paradigm pairs where the full IR is not available.
     predicate_implication_check(spec, imp, checker)
 }
 
@@ -137,6 +142,68 @@ fn predicate_implication_check(
         unified_holds:    Some(holds),
         healthiness_notes: vec![],
     })
+}
+
+// ---------------------------------------------------------------------------
+// Machine ⊑ Machine — step-relation + initial/forbidden checks
+// ---------------------------------------------------------------------------
+
+/// Strengthened Machine refinement:
+///   1. Step-relation predicate implication (same as the fallback path).
+///   2. Initial-state name equality — the implementation must start in the
+///      same named state as the specification.
+///   3. Forbidden-state containment — every state the spec forbids must also
+///      be forbidden by the implementation; a refinement cannot unlock states
+///      the spec ruled out.
+///
+/// If either structural check fails the result is immediately FAIL (all
+/// `holds` fields set to false) with a healthiness note describing which
+/// obligation was violated.  The Z3 step-relation check is still run so that
+/// callers receive full diagnostic information even when both checks fail.
+fn machine_refinement_check(
+    spec:    &UPred,
+    imp:     &UPred,
+    sm:      &crate::ir::StateMachine,
+    im:      &crate::ir::StateMachine,
+    checker: &SmtChecker,
+) -> Result<RefinementResult> {
+    // ── 1. Step-relation predicate implication ──────────────────────────────
+    let mut result = predicate_implication_check(spec, imp, checker)?;
+
+    // ── 2. Initial-state name equality ──────────────────────────────────────
+    if sm.initial != im.initial {
+        let note = format!(
+            "Machine initial-state mismatch: spec starts in '{}', impl starts in '{}'",
+            sm.initial, im.initial,
+        );
+        result.pre_holds        = false;
+        result.post_holds       = false;
+        result.safety_holds     = false;
+        result.invariants_hold  = false;
+        result.unified_holds    = Some(false);
+        result.healthiness_notes.push(note);
+        return Ok(result);
+    }
+
+    // ── 3. Forbidden-state containment: spec.forbidden ⊆ imp.forbidden ─────
+    let missing: Vec<&String> = sm.forbidden.iter()
+        .filter(|s| !im.forbidden.contains(s))
+        .collect();
+    if !missing.is_empty() {
+        let note = format!(
+            "Machine forbidden-state containment violated: spec forbids {:?} but impl does not",
+            missing,
+        );
+        result.pre_holds        = false;
+        result.post_holds       = false;
+        result.safety_holds     = false;
+        result.invariants_hold  = false;
+        result.unified_holds    = Some(false);
+        result.healthiness_notes.push(note);
+        return Ok(result);
+    }
+
+    Ok(result)
 }
 
 // ---------------------------------------------------------------------------
@@ -255,6 +322,7 @@ mod tests {
             },
             healthiness: vec![],
             design: None,
+            machine: None,
             enums: vec![],
             structs: vec![],
         };

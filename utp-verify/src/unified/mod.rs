@@ -120,6 +120,11 @@ pub struct UPred {
     /// predicate-implication check on `pred`/`healthiness`.
     #[serde(skip)]
     pub design: Option<crate::ir::Design>,
+    /// Original StateMachine IR when this UPred was compiled from a Machine.
+    /// Machine ⊑ Machine refinement checks initial-state and forbidden-state
+    /// obligations beyond the step-relation predicate implication.
+    #[serde(skip)]
+    pub machine: Option<crate::ir::StateMachine>,
     /// Enum definitions the predicate's expressions reference. Merged into
     /// the SMT script by `refine.rs`'s implication path so enum constants
     /// (`<ty>_<variant>`) are declared before use.
@@ -217,6 +222,7 @@ mod tests {
             pred: Pred::True,
             healthiness: vec![ok_prime_is_true()],
             design: None,
+            machine: None,
             enums: vec![],
             structs: vec![],
         };

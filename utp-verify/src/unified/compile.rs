@@ -5,7 +5,8 @@
 /// conjuncts. Compilation is structural — no re-encoding of Pred/Expr —
 /// so the SMT backend discharges the results with its existing encoders.
 
-use crate::ir::{Design, Expr, Pred, StateMachine, Ty};
+use crate::ir::{ConcurrentSystem, Design, Expr, Pred, Protocol, StateMachine, Ty};
+use crate::smt::subst_primed_to_var;
 use super::{eq_pred, ok_is_true, ok_prime_is_true, ObsSpace, ObsVar, UPred, UPredKind};
 
 // ---------------------------------------------------------------------------
@@ -68,6 +69,7 @@ pub fn design_to_upred(d: &Design) -> UPred {
         pred: body,
         healthiness,
         design: Some(d.clone()),
+        machine: None,
         enums: d.enums.clone(),
         structs: d.structs.clone(),
     }
@@ -80,9 +82,14 @@ pub fn design_to_upred(d: &Design) -> UPred {
 /// Compile a state machine into the unified predicate layer.
 ///
 /// A StateMachine compiles to the predicate characterising its one-step
-/// transition relation: for every transition t,
-///     state = idx(t.from) ∧ guard(t) ⇒ state' = idx(t.to) ∧ ⋀ update(t)
-/// conjoined with the frame conditions for variables no transition writes.
+/// transition relation as a **disjunction of guarded steps**:
+///     ⋁_t ( state = idx(t.from) ∧ guard(t) ∧ state' = idx(t.to) ∧ ⋀ update(t) )
+/// This is the UTP reactive step-relation reading: each disjunct is one
+/// possible step, so restricting a guard (or removing a transition) yields a
+/// logically stronger predicate — exactly the subset-of-behaviours ordering
+/// refinement needs.  (Encoding the relation as a conjunction of
+/// implications instead would treat each implication as a total obligation
+/// and would let stricter guards pass vacuously in the wrong direction.)
 /// The observation space is {__state} ∪ data vars (∪ their primed forms,
 /// which the SMT encoder realises as `x_post`).
 ///
@@ -96,7 +103,7 @@ pub fn machine_to_upred(m: &StateMachine) -> UPred {
     }
     let obs = ObsSpace::new(vars, false);
 
-    // Transition predicate: disjunction of per-transition implications.
+    // Step predicate: disjunction of per-transition guarded steps.
     let mut branches: Vec<Pred> = Vec::new();
     for t in &m.transitions {
         let from_idx = m
@@ -106,31 +113,27 @@ pub fn machine_to_upred(m: &StateMachine) -> UPred {
             .state_index(&t.to)
             .unwrap_or(0) as i64;
 
-        // lhs: state = from ∧ guard
+        // One step: state = from ∧ guard ∧ state' = to ∧ updates.
         let state_is_from = Pred::Cmp {
             lhs: Expr::Var("__state".into()),
             op: crate::ir::CmpOp::Eq,
             rhs: Expr::IntLit(from_idx),
         };
-        let antecedent = Pred::And(vec![state_is_from, t.guard.clone()]);
-
-        // rhs: state' = to ∧ updates
         let state_to_is = Pred::Cmp {
             lhs: Expr::PrimedVar("__state".into()),
             op: crate::ir::CmpOp::Eq,
             rhs: Expr::IntLit(to_idx),
         };
-        let mut consequents = vec![state_to_is];
-        consequents.extend(t.update.iter().cloned());
-        let consequent = Pred::And(consequents);
+        let mut step_parts = vec![state_is_from, t.guard.clone(), state_to_is];
+        step_parts.extend(t.update.iter().cloned());
 
-        branches.push(Pred::Implies(Box::new(antecedent), Box::new(consequent)));
+        branches.push(Pred::And(step_parts));
     }
 
-    let body = if branches.is_empty() {
-        Pred::True
-    } else {
-        Pred::And(branches)
+    let body = match branches.len() {
+        0 => Pred::False,      // no transitions ⇒ no steps ⇒ empty behaviour set
+        1 => branches.remove(0),
+        _ => Pred::Or(branches),
     };
 
     let mut healthiness: Vec<Pred> = Vec::new();
@@ -146,6 +149,7 @@ pub fn machine_to_upred(m: &StateMachine) -> UPred {
         pred: body,
         healthiness,
         design: None,
+        machine: Some(m.clone()),
         enums: m.enums.clone(),
         structs: m.structs.clone(),
     }
@@ -161,6 +165,240 @@ pub fn machine_to_upred(m: &StateMachine) -> UPred {
 #[allow(dead_code)]
 pub(crate) fn frame_conjunct(name: &str) -> Pred {
     eq_pred(Expr::PrimedVar(name.into()), Expr::Var(name.into()))
+}
+
+// ---------------------------------------------------------------------------
+// ConcurrentSystem → UPred
+// ---------------------------------------------------------------------------
+
+/// Compile a concurrent system (interleaving composition of StateMachines)
+/// into the unified predicate layer.
+///
+/// **Observation space** — each component contributes its own state integer
+/// variable `__state_<component>` plus the shared data variables in `cs.vars`.
+///
+/// **Predicate body** — interleaving semantics: exactly one component fires at
+/// each step.  For component `c` firing:
+///   - `c`'s step predicate holds (the conjunction of its transition implications,
+///     rewritten to use `__state_<c>` instead of `__state`).
+///   - Every other component's state is unchanged: `__state_<other>' = __state_<other>`.
+///
+/// **Healthiness** — the system-level joint invariants from `cs.joint_invariants`.
+#[allow(dead_code)]
+pub fn concurrent_to_upred(cs: &ConcurrentSystem) -> UPred {
+    // Build observation space: one __state_<name> per component + shared vars.
+    let mut vars: Vec<ObsVar> = Vec::new();
+    for comp in &cs.components {
+        vars.push(ObsVar {
+            name: format!("__state_{}", comp.name),
+            ty: Ty::Int,
+        });
+    }
+    for v in &cs.vars {
+        if !vars.iter().any(|x| x.name == v.name) {
+            vars.push(ObsVar { name: v.name.clone(), ty: v.ty.clone() });
+        }
+    }
+    let obs = ObsSpace::new(vars, false);
+
+    // Build the step predicate for each component and form a disjunction.
+    let all_state_names: Vec<String> = cs.components.iter()
+        .map(|c| format!("__state_{}", c.name))
+        .collect();
+
+    let mut component_steps: Vec<Pred> = Vec::new();
+    for (ci, comp) in cs.components.iter().enumerate() {
+        let state_var = format!("__state_{}", comp.name);
+        let m = &comp.machine;
+
+        // Build the per-transition step predicate with the renamed state var.
+        // Uses the same disjunctive-step encoding as machine_to_upred.
+        let mut branches: Vec<Pred> = Vec::new();
+        for t in &m.transitions {
+            let from_idx = m.state_index(&t.from).unwrap_or(0) as i64;
+            let to_idx   = m.state_index(&t.to).unwrap_or(0) as i64;
+
+            let state_is_from = Pred::Cmp {
+                lhs: Expr::Var(state_var.clone()),
+                op: crate::ir::CmpOp::Eq,
+                rhs: Expr::IntLit(from_idx),
+            };
+            let state_to_is = Pred::Cmp {
+                lhs: Expr::PrimedVar(state_var.clone()),
+                op: crate::ir::CmpOp::Eq,
+                rhs: Expr::IntLit(to_idx),
+            };
+            let mut step_parts = vec![state_is_from, t.guard.clone(), state_to_is];
+            step_parts.extend(t.update.iter().cloned());
+            branches.push(Pred::And(step_parts));
+        }
+        let firing_pred = match branches.len() {
+            0 => Pred::False,
+            1 => branches.remove(0),
+            _ => Pred::Or(branches),
+        };
+
+        // Stutter conditions: all other components' state vars stay unchanged.
+        let mut stutter: Vec<Pred> = Vec::new();
+        for (oi, other_state) in all_state_names.iter().enumerate() {
+            if oi != ci {
+                stutter.push(frame_conjunct(other_state));
+            }
+        }
+
+        if stutter.is_empty() {
+            component_steps.push(firing_pred);
+        } else {
+            let mut parts = vec![firing_pred];
+            parts.extend(stutter);
+            component_steps.push(Pred::And(parts));
+        }
+    }
+
+    let body = match component_steps.len() {
+        0 => Pred::True,
+        1 => component_steps.remove(0),
+        _ => Pred::Or(component_steps),
+    };
+
+    let healthiness: Vec<Pred> = cs.joint_invariants.clone();
+
+    // Collect enum/struct definitions from all components.
+    let mut all_enums: Vec<crate::ir::EnumDef> = Vec::new();
+    let mut all_structs: Vec<crate::ir::StructDef> = Vec::new();
+    for comp in &cs.components {
+        for e in &comp.machine.enums {
+            if !all_enums.iter().any(|x| x.name == e.name) {
+                all_enums.push(e.clone());
+            }
+        }
+        for s in &comp.machine.structs {
+            if !all_structs.iter().any(|x| x.name == s.name) {
+                all_structs.push(s.clone());
+            }
+        }
+    }
+
+    UPred {
+        name: cs.name.clone(),
+        kind: UPredKind::Concurrent,
+        obs,
+        returns: vec![],
+        pred: body,
+        healthiness,
+        design: None,
+        machine: None,
+        enums: all_enums,
+        structs: all_structs,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Protocol → UPred
+// ---------------------------------------------------------------------------
+
+/// Compile a two-service Protocol compatibility check into the unified
+/// predicate layer.
+///
+/// **UTP sequential composition compatibility**: producer's postcondition must
+/// imply consumer's precondition on the shared interface variables.  Formally:
+///     ∀ shared. producer.post(shared) ⇒ consumer.pre(shared)
+///
+/// We encode this as the implication predicate:
+///     `producer.post ⇒ consumer.pre_renamed`
+/// where the interface variables' post-state names (from the producer) are
+/// renamed to the consumer's pre-state parameter names.
+///
+/// **Observation space** — union of producer params/returns and consumer
+/// params/returns.
+///
+/// **Healthiness** — empty (compatibility is a single obligation).
+#[allow(dead_code)]
+pub fn protocol_to_upred(p: &Protocol) -> UPred {
+    let mut vars: Vec<ObsVar> = Vec::new();
+    for v in &p.producer.params {
+        if !vars.iter().any(|x| x.name == v.name) {
+            vars.push(ObsVar { name: v.name.clone(), ty: v.ty.clone() });
+        }
+    }
+    for v in &p.producer.returns {
+        if !vars.iter().any(|x| x.name == v.name) {
+            vars.push(ObsVar { name: v.name.clone(), ty: v.ty.clone() });
+        }
+    }
+    for v in &p.consumer.params {
+        if !vars.iter().any(|x| x.name == v.name) {
+            vars.push(ObsVar { name: v.name.clone(), ty: v.ty.clone() });
+        }
+    }
+    for v in &p.consumer.returns {
+        if !vars.iter().any(|x| x.name == v.name) {
+            vars.push(ObsVar { name: v.name.clone(), ty: v.ty.clone() });
+        }
+    }
+    let obs = ObsSpace::new(vars, false);
+
+    // Build a rename map: for each interface variable, map the producer's
+    // return name (primed in producer.post) to the corresponding consumer
+    // parameter name so the predicate reads consistently.
+    // We match by position in p.interface_vars: each entry is a name that
+    // appears as a producer return and also as a consumer param.
+    let mut rename_map: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    for ivar in &p.interface_vars {
+        // Producer return named `ivar` → primed → consumer param also `ivar`.
+        // If names differ, the caller sets up interface_vars accordingly.
+        // Here we simply check if consumer has a param with the same name;
+        // if the producer return has a *different* name, we still bind it.
+        let prod_ret = p.producer.returns.iter().find(|r| r.name == *ivar);
+        let cons_par = p.consumer.params.iter().find(|r| r.name == *ivar);
+        if let (Some(pr), Some(cp)) = (prod_ret, cons_par) {
+            if pr.name != cp.name {
+                rename_map.insert(pr.name.clone(), cp.name.clone());
+            }
+        }
+    }
+
+    // Rename consumer.pre if interface variable names differ.
+    let consumer_pre = if rename_map.is_empty() {
+        p.consumer.pre.clone()
+    } else {
+        subst_primed_to_var(&p.consumer.pre, &rename_map)
+    };
+
+    // Body: producer.post ⇒ consumer.pre (over the interface vars).
+    let body = Pred::Implies(
+        Box::new(p.producer.post.clone()),
+        Box::new(consumer_pre),
+    );
+
+    let all_enums: Vec<crate::ir::EnumDef> = {
+        let mut v = p.producer.enums.clone();
+        for e in &p.consumer.enums {
+            if !v.iter().any(|x| x.name == e.name) { v.push(e.clone()); }
+        }
+        v
+    };
+    let all_structs: Vec<crate::ir::StructDef> = {
+        let mut v = p.producer.structs.clone();
+        for s in &p.consumer.structs {
+            if !v.iter().any(|x| x.name == s.name) { v.push(s.clone()); }
+        }
+        v
+    };
+
+    UPred {
+        name: p.name.clone(),
+        kind: UPredKind::Reactive,
+        obs,
+        returns: vec![],
+        pred: body,
+        healthiness: vec![],
+        design: None,
+        machine: None,
+        enums: all_enums,
+        structs: all_structs,
+    }
 }
 
 #[cfg(test)]
@@ -257,11 +495,171 @@ mod tests {
         assert_eq!(u.kind, UPredKind::Machine);
         // __state + counter
         assert_eq!(u.obs.vars.len(), 2);
-        // one transition branch + one invariant healthiness conjunct
+        // one transition → body is a single And(state_from, guard, state_to, updates)
+        // (the disjunctive encoding for a single branch elides the Or wrapper)
         match &u.pred {
-            Pred::And(ps) => assert_eq!(ps.len(), 1),
-            other => panic!("expected And body, got {:?}", other),
+            Pred::And(ps) => assert!(ps.len() >= 2,
+                "step predicate must have at least state_from + state_to parts"),
+            other => panic!("expected And body for single transition, got {:?}", other),
         }
         assert_eq!(u.healthiness.len(), 1);
+        // v0.10.0: the machine IR rides along for the strengthened
+        // Machine ⊑ Machine initial/forbidden obligations.
+        assert!(u.machine.is_some(), "machine_to_upred must carry the machine IR");
+    }
+
+    // -----------------------------------------------------------------------
+    // ConcurrentSystem → UPred
+    // -----------------------------------------------------------------------
+
+    fn concurrent_fixture() -> crate::ir::ConcurrentSystem {
+        use crate::ir::{MachineComponent, Transition};
+        let comp = |name: &str, states: Vec<&str>, from: &str, to: &str| MachineComponent {
+            name: name.into(),
+            machine: StateMachine {
+                name: format!("{}_sm", name),
+                states: states.iter().map(|s| s.to_string()).collect(),
+                initial: states[0].into(),
+                transitions: vec![Transition {
+                    label: "go".into(),
+                    from: from.into(),
+                    to: to.into(),
+                    guard: Pred::True,
+                    update: vec![],
+                }],
+                forbidden: vec![],
+                reachable: vec![],
+                vars: vec![],
+                invariants: vec![],
+                enums: vec![],
+                structs: vec![],
+                ltl: vec![],
+            },
+        };
+        crate::ir::ConcurrentSystem {
+            name: "cs".into(),
+            components: vec![
+                comp("alpha", vec!["a0", "a1"], "a0", "a1"),
+                comp("beta",  vec!["b0", "b1"], "b0", "b1"),
+            ],
+            vars: vec![Var { name: "shared".into(), ty: Ty::Int }],
+            joint_invariants: vec![Pred::Cmp {
+                lhs: Expr::Var("shared".into()),
+                op: CmpOp::Ge,
+                rhs: Expr::IntLit(0),
+            }],
+        }
+    }
+
+    #[test]
+    fn concurrent_to_upred_obs_space_contains_all_component_states() {
+        let u = concurrent_to_upred(&concurrent_fixture());
+        assert_eq!(u.kind, UPredKind::Concurrent);
+        let names: Vec<&str> = u.obs.vars.iter().map(|v| v.name.as_str()).collect();
+        assert!(names.contains(&"__state_alpha"),
+            "per-component state var missing: {:?}", names);
+        assert!(names.contains(&"__state_beta"),
+            "per-component state var missing: {:?}", names);
+        assert!(names.contains(&"shared"),
+            "shared data var missing: {:?}", names);
+        assert!(!names.contains(&"__state"),
+            "un-namespaced __state must not leak into the concurrent space");
+        assert_eq!(u.obs.vars.len(), 3);
+    }
+
+    #[test]
+    fn concurrent_to_upred_body_is_or_of_step_predicates() {
+        let u = concurrent_to_upred(&concurrent_fixture());
+        // Two components ⇒ the interleaving body is a disjunction of the two
+        // per-component step predicates (each conjoined with the other's
+        // stutter/frame conjunct).
+        match &u.pred {
+            Pred::Or(disjuncts) => {
+                assert_eq!(disjuncts.len(), 2,
+                    "two components must yield two interleaving disjuncts");
+                for d in disjuncts {
+                    // firing predicate ∧ stutter conjunct(s)
+                    match d {
+                        Pred::And(parts) => assert_eq!(parts.len(), 2,
+                            "each disjunct = own step ∧ other's stutter"),
+                        other => panic!("expected And disjunct, got {:?}", other),
+                    }
+                }
+            }
+            other => panic!("expected Or body, got {:?}", other),
+        }
+        // joint invariants ride along as healthiness conjuncts
+        assert_eq!(u.healthiness.len(), 1);
+    }
+
+    // -----------------------------------------------------------------------
+    // Protocol → UPred
+    // -----------------------------------------------------------------------
+
+    fn protocol_fixture() -> crate::ir::Protocol {
+        crate::ir::Protocol {
+            name: "proto".into(),
+            producer: Design {
+                name: "producer".into(),
+                params: vec![Var { name: "req".into(), ty: Ty::Int }],
+                returns: vec![Var { name: "resp".into(), ty: Ty::Int }],
+                pre: Pred::Cmp {
+                    lhs: Expr::Var("req".into()),
+                    op: CmpOp::Ge,
+                    rhs: Expr::IntLit(0),
+                },
+                post: Pred::Cmp {
+                    lhs: Expr::PrimedVar("resp".into()),
+                    op: CmpOp::Ge,
+                    rhs: Expr::IntLit(1),
+                },
+                invariants: vec![], enums: vec![], structs: vec![],
+                frame: vec![], nondet: vec![],
+                ok_observable: false,
+                termination: crate::ir::Termination::Total,
+            },
+            consumer: Design {
+                name: "consumer".into(),
+                params: vec![Var { name: "resp".into(), ty: Ty::Int }],
+                returns: vec![Var { name: "done".into(), ty: Ty::Int }],
+                pre: Pred::Cmp {
+                    lhs: Expr::Var("resp".into()),
+                    op: CmpOp::Ge,
+                    rhs: Expr::IntLit(1),
+                },
+                post: Pred::Cmp {
+                    lhs: Expr::PrimedVar("done".into()),
+                    op: CmpOp::Eq,
+                    rhs: Expr::IntLit(1),
+                },
+                invariants: vec![], enums: vec![], structs: vec![],
+                frame: vec![], nondet: vec![],
+                ok_observable: false,
+                termination: crate::ir::Termination::Total,
+            },
+            interface_vars: vec!["resp".into()],
+        }
+    }
+
+    #[test]
+    fn protocol_to_upred_obs_has_producer_and_consumer_vars() {
+        let u = protocol_to_upred(&protocol_fixture());
+        assert_eq!(u.kind, UPredKind::Reactive);
+        let names: Vec<&str> = u.obs.vars.iter().map(|v| v.name.as_str()).collect();
+        // producer params/returns: req, resp; consumer params/returns: resp, done
+        assert!(names.contains(&"req"),  "producer param missing: {:?}", names);
+        assert!(names.contains(&"resp"), "interface var missing: {:?}", names);
+        assert!(names.contains(&"done"), "consumer return missing: {:?}", names);
+        // deduplicated resp keeps the space at 3 vars
+        assert_eq!(u.obs.vars.len(), 3);
+        // body: Implies(producer.post, consumer.pre)
+        match &u.pred {
+            Pred::Implies(_, rhs) => match &**rhs {
+                Pred::Cmp { op: CmpOp::Ge, .. } => {}
+                other => panic!("expected consumer pre Cmp(Ge), got {:?}", other),
+            },
+            other => panic!("expected Implies body, got {:?}", other),
+        }
+        assert!(u.healthiness.is_empty(), "protocol compiles with no healthiness conjuncts");
     }
 }

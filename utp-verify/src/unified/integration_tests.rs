@@ -478,4 +478,131 @@ mod unified_refine_integration {
         assert!(!r.is_valid(),
             "impl transitioning to Shipped must NOT refine spec that requires Paid");
     }
+
+    // =======================================================================
+    // A — Machine ⊑ Machine: strengthened initial/forbidden checks
+    // =======================================================================
+
+    fn simple_machine(name: &str, initial: &str, forbidden: Vec<&str>) -> crate::ir::StateMachine {
+        use crate::ir::{Transition, Var};
+        crate::ir::StateMachine {
+            name: name.into(),
+            states: vec!["s0".into(), "s1".into(), "s2".into()],
+            initial: initial.into(),
+            transitions: vec![Transition {
+                label: "step".into(),
+                from: "s0".into(),
+                to: "s1".into(),
+                guard: Pred::True,
+                update: vec![],
+            }],
+            forbidden: forbidden.into_iter().map(|s| s.to_string()).collect(),
+            reachable: vec![],
+            vars: vec![Var { name: "x".into(), ty: Ty::Int }],
+            invariants: vec![],
+            enums: vec![],
+            structs: vec![],
+            ltl: vec![],
+        }
+    }
+
+    fn strict_guard_machine(name: &str) -> crate::ir::StateMachine {
+        use crate::ir::{Transition, Var};
+        // Stricter guard on the s0 → s1 transition: x >= 0
+        crate::ir::StateMachine {
+            name: name.into(),
+            states: vec!["s0".into(), "s1".into(), "s2".into()],
+            initial: "s0".into(),
+            transitions: vec![Transition {
+                label: "step".into(),
+                from: "s0".into(),
+                to: "s1".into(),
+                guard: Pred::Cmp {
+                    lhs: Expr::Var("x".into()),
+                    op: CmpOp::Ge,
+                    rhs: Expr::IntLit(0),
+                },
+                update: vec![],
+            }],
+            forbidden: vec!["s2".into()],
+            reachable: vec![],
+            vars: vec![Var { name: "x".into(), ty: Ty::Int }],
+            invariants: vec![],
+            enums: vec![],
+            structs: vec![],
+            ltl: vec![],
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Test: machine self-refines → HOLD
+    // -----------------------------------------------------------------------
+    #[test]
+    fn machine_self_refines() {
+        let c = checker();
+        let m  = simple_machine("m", "s0", vec!["s2"]);
+        let mu = crate::unified::compile::machine_to_upred(&m);
+        let r  = check_unified_refinement(&mu, &mu, &c).unwrap();
+        assert!(r.is_valid(), "every machine must refine itself");
+    }
+
+    // -----------------------------------------------------------------------
+    // Test: different initial state → FAIL
+    // -----------------------------------------------------------------------
+    #[test]
+    fn machine_different_initial_does_not_refine() {
+        let c    = checker();
+        let spec = simple_machine("spec", "s0", vec![]);
+        let imp  = simple_machine("imp",  "s1", vec![]); // different initial
+        let su   = crate::unified::compile::machine_to_upred(&spec);
+        let iu   = crate::unified::compile::machine_to_upred(&imp);
+        let r    = check_unified_refinement(&su, &iu, &c).unwrap();
+        assert!(!r.is_valid(),
+            "machine with different initial state must NOT refine the spec");
+        assert!(
+            r.healthiness_notes.iter().any(|n| n.contains("initial")),
+            "must report initial-state mismatch in healthiness notes: {:?}",
+            r.healthiness_notes,
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Test: impl missing a spec-forbidden state → FAIL
+    // -----------------------------------------------------------------------
+    #[test]
+    fn machine_missing_forbidden_does_not_refine() {
+        let c    = checker();
+        let spec = simple_machine("spec", "s0", vec!["s2"]); // s2 is forbidden
+        let imp  = simple_machine("imp",  "s0", vec![]);     // imp allows s2
+        let su   = crate::unified::compile::machine_to_upred(&spec);
+        let iu   = crate::unified::compile::machine_to_upred(&imp);
+        let r    = check_unified_refinement(&su, &iu, &c).unwrap();
+        assert!(!r.is_valid(),
+            "impl that does not forbid spec-forbidden state s2 must NOT refine the spec");
+        assert!(
+            r.healthiness_notes.iter().any(|n| n.contains("forbidden")),
+            "must report forbidden-state violation in healthiness notes: {:?}",
+            r.healthiness_notes,
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Test: impl with stricter guard on a transition → HOLD
+    // -----------------------------------------------------------------------
+    #[test]
+    fn machine_stricter_guard_refines() {
+        // spec: s0 →(True)→ s1; forbidden: s2
+        // imp : s0 →(x>=0)→ s1; forbidden: s2 (same or more)
+        // Stricter guard means imp fires fewer transitions ⊆ spec's behaviours:
+        // imp's step predicate implies spec's step predicate.
+        let c    = checker();
+        let spec = simple_machine("spec", "s0", vec!["s2"]);
+        let imp  = strict_guard_machine("imp");
+        let su   = crate::unified::compile::machine_to_upred(&spec);
+        let iu   = crate::unified::compile::machine_to_upred(&imp);
+        let r    = check_unified_refinement(&su, &iu, &c).unwrap();
+        assert!(r.is_valid(),
+            "machine with strictly guarded transition (x>=0) and same forbidden set \
+             must refine the spec (True-guarded, same forbidden)");
+    }
 }
