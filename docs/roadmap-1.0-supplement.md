@@ -460,13 +460,13 @@ C06、C07 在阶段 1 可用固定上限完全展开；上限覆盖规约允许�
 | P0-1 | 完成 | 4f3a26d | `cargo test --features z3_integration` → 61/61 通过；`ok_observable_wrong_post_does_not_refine` 先失败再修复 | 修复 D1：统一查询改为反例析取 + `Pred::False`；`is_valid()` 改为合取 |
 | P0-2 | 完成 | 4ae5f9a | `python tools/test_soundness.py` → 14/14 通过 | 新增 `verdict.rs`；修复 D2（翻译失败→ UNSUPPORTED exit 3）、D3（无实现→ SPEC CONSISTENT exit 0） |
 | P0-3 | 完成 | 0316ae1 | `python tools/test_soundness.py` → E1b exit 3（P0-3）；E1a 在 P0-5 后改预期为 exit 0/1 → 通过 | `run.py` 按扩展名分发；`.ts/.js` 直接接入 ts_translate |
-| P0-4 | 进行中 | | | D4/E2：project_scan 台账分级 + 规约路径显式传入 |
-| P0-5 | 完成 | 580ac6f | `python tools/test_py_translate.py` → 75/75；`python tools/test_ts_translate.py` → 63/63（base）+ 20 项 D5–D10 缺陷检查全过；`python tools/test_soundness.py` → 15/15 | 修复 D5–D10/DX（py + ts）；E1a 预期更新 |
-| P0-6 | 未开始 | | | D11：0<threshold<1 → UNSUPPORTED exit 3 |
-| P0-7 | 未开始 | | | E3 缓存键含版本；E4 未声明变量报错 |
-| P0-8 | 完成 | 8e8653b | 文档与 Lean 文件中无 H1/H2 命名 | 撤下 H1/H2 标签；T1/T2 仅作 start-vacuity/termination claim 引用；Rust 源内旧注释待 P1-3 |
-| P0-9 | 进行中 | b389c8f（Cargo.toml）| README 英文版能力声明 / 语言分级表已更新（本批次） | 剩 docs/roadmap-1.0.md、docs/index.html 过度声明清理 |
-| P0-10 | 未开始 | | | 负责人追加：状态机精化按状态名对应；先发货再付款应失败；仅调换 states 顺序应通过 |
+| P0-4 | 完成 | 716d513 | `python tools/test_project_scan.py` → 8/8；`python tools/test_soundness.py` → 18/18 | D4：project_scan 加 `--from-source` + `code_verified` 字段；E2：`--spec-out` 路径显式传入，safe_id 消除同名函数冲突 |
+| P0-5 | 完成 | 580ac6f + 2d3a1be | `python tools/test_py_translate.py` → 75/75；`python tools/test_ts_translate.py` → 63/63 base + 20 项 D5–D10 全过；`python tools/test_soundness.py` → 18/18 | 修复 D5–D10/DX（py + ts）；E1a 预期从 exit 3 改为 exit 0/1 |
+| P0-6 | 完成 | df3ada5 | `python tools/test_soundness.py` D11 exits 3；D11c threshold 1.0 unforced exits 1 → 18/18 | D11：0<threshold<1 → UNSUPPORTED exit 3；bench/examples prob_* 更新为 threshold 1.0 |
+| P0-7 | 完成 | 见下方提交 | `python tools/test_p07.py` → 7/7；`cargo test --features z3_integration` → 62/62；`python tools/test_soundness.py` → 18/18 | E3：cache_key 运行时查 Z3 版本 + env!("CARGO_PKG_VERSION")；E4：check_design/check_refinement 对未声明变量报错（UTP_LENIENT_VARS=1 可豁免） |
+| P0-8 | 完成 | 8e8653b + ac9ba20 | 代码、Lean 文件、README 措辞全部更新；无 H1/H2 超声明 | 完整 H1/H2 形式化推迟至 P1-3；Rust 源内旧注释待 P1-3 |
+| P0-9 | 完成 | b389c8f + ac9ba20 + d8eba3f | README/docs/roadmap-1.0.md/index.html 均已修正；无"第一个完整机械化实现"声明 | Cargo.toml 描述 + README 能力声明 + 语言分级表 + Lean 条目 + docs 过度声明 |
+| P0-10 | 进行中 | | | 状态机精化按名称对应；等待 P0-7 编译完成后运行集成测试再提交 |
 
 进入新阶段时，把该阶段任务加入此表。
 
