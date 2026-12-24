@@ -512,18 +512,28 @@ def main():
         except Exception as e:
             abort(f"intent inference failed: {e}")
 
-    # ── Deterministic Python → impl Design (--from-source) ────────────────────
+    # ── Deterministic source → impl Design (--from-source) ─────────────────
     impl_path = args.impl or ""
     impl_is_temp = False
+    _translation_error: str = ""   # non-empty signals D2: failed translation
     if args.from_source:
         sys.path.insert(0, str(HERE / "tools"))
+        _ext = Path(args.file).suffix.lower()
+        if _ext != ".py":
+            lang_name = _ext.lstrip(".") or "unknown"
+            print(
+                f"\n{FAIL} UNSUPPORTED: source translation is not supported for "
+                f"{lang_name!r} files yet. Supported: .py",
+                flush=True,
+            )
+            sys.exit(3)
         try:
-            from py_translate import translate_python_function, strip_meta, TranslationError
+            from py_translate import translate_python_function as _translate_fn, \
+                strip_meta, TranslationError
         except ImportError as e:
-            abort(f"py_translate unavailable (tools/py_translate.py): {e}")
-        if Path(args.file).suffix.lower() != ".py":
-            abort("--from-source requires a Python source file")
-        step("Translating Python body → impl Design (deterministic, no LLM)")
+            print(f"\n{FAIL} UNSUPPORTED: py_translate unavailable: {e}", flush=True)
+            sys.exit(3)
+        step("Translating .py body → impl Design (deterministic, no LLM)")
 
     print(f"\n{'='*55}")
     print(f"  UTP Verifier — {args.func}  ({Path(args.file).name})")
@@ -635,12 +645,13 @@ def main():
         # ── 3. Refinement (optional) ────────────────────────────────────────
         refine_ok = True
         refine_details = ""
-        # --from-source: translate Python body to impl, then refine-check
+        # --from-source: translate body to impl, then refine-check (P0-2/P0-3)
         if args.from_source:
-            step("Translating Python body → impl Design (py_translate)")
+            _ext = Path(args.file).suffix.lower()
+            step(f"Translating {_ext} body → impl Design (_translate_fn)")
             try:
                 spec_data = json.loads(spec_path.read_text(encoding="utf-8")) if spec else None
-                impl_design = translate_python_function(args.file, args.func, spec_data)
+                impl_design = _translate_fn(args.file, args.func, spec_data)
                 impl_clean  = strip_meta(impl_design)
                 impl_tmp    = tempfile.NamedTemporaryFile(
                     suffix="_impl.json", delete=False, mode="w", encoding="utf-8"
@@ -651,9 +662,13 @@ def main():
                 impl_is_temp    = True
                 ok(f"Impl Design written → {impl_path}")
             except TranslationError as e:
-                fail(f"Python translation failed: {e}")
+                # D2 fix: translation failure must NOT lead to VERIFIED output.
+                # Set _translation_error so the final verdict block knows.
+                _translation_error = str(e)
+                fail(f"Source translation failed: {e}")
                 impl_path = ""
             except Exception as e:
+                _translation_error = str(e)
                 fail(f"Translation error: {e}")
                 impl_path = ""
 
@@ -676,19 +691,35 @@ def main():
             failure_text = format_counterexample(failure_text)
             suggest_fix(args.file, args.func, args.req, failure_text)
 
-        # ── 6. Final verdict ─────────────────────────────────────────────────
+        # ── 6. Final verdict (P0-2 D2/D3 fix) ───────────────────────────────
         print(f"\n{'='*55}")
-        all_ok = spec_ok and refine_ok
-        # Lean mismatch is advisory — the obligation still counts as verified
-        # by Z3 (best-effort design), but we surface the flag.
         lean_flag = (lean_cert_ok is False) or (lean_refine_ok is False)
+
+        # D2: translation failed — UNSUPPORTED, never VERIFIED
+        if _translation_error:
+            print(f"  {FAIL}  UNSUPPORTED — source translation failed: {_translation_error}")
+            print(f"{'='*55}\n")
+            sys.exit(3)
+
+        # D3: no impl was checked — spec-only, NOT code-verified
+        if not effective_impl:
+            if spec_ok:
+                print(f"  {PASS}  SPEC CONSISTENT — spec obligations discharged; "
+                      f"code NOT verified (no implementation provided)")
+            else:
+                print(f"  {FAIL}  SPEC INCONSISTENT — see details above")
+            print(f"{'='*55}\n")
+            sys.exit(0 if spec_ok else 1)
+
+        # Normal path: impl was checked
+        all_ok = spec_ok and refine_ok
         if all_ok and not lean_flag:
             tag = "(dual-encoded: Z3 + Lean)" if (lean_cert_ok or lean_refine_ok) else ""
-            print(f"  {PASS}  VERIFIED — all obligations discharged  {tag}")
+            print(f"  {PASS}  PROVED — code satisfies spec  {tag}")
         elif all_ok and lean_flag:
-            print(f"  {PASS}  VERIFIED by Z3 — Lean re-proof flagged mismatch (see above)")
+            print(f"  {PASS}  PROVED by Z3 — Lean re-proof flagged mismatch (see above)")
         else:
-            print(f"  {FAIL}  FAILED   — see details above")
+            print(f"  {FAIL}  REFUTED — see details above")
         print(f"{'='*55}\n")
         sys.exit(0 if all_ok else 1)
 

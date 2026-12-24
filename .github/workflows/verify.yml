@@ -400,6 +400,7 @@ jobs:
           python tools/test_py_translate.py
           python tools/test_spec_quality.py
           python tools/test_ts_translate.py
+          python tools/test_soundness.py
           python synth.py translate --file examples/banking.py --func transfer --out py_translate_smoke.json
           if (-not (Test-Path py_translate_smoke.json)) {
             Write-Host "::error::synth.py translate did not write an impl Design"

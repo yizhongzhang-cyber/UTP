@@ -4,6 +4,7 @@ mod report;
 mod lean_emit;
 mod cache;
 mod unified;
+mod verdict;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
