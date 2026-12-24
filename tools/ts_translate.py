@@ -781,6 +781,28 @@ def _pred_to_ir(node: dict, symtab: dict):
         cmp_map = {"===": "Eq", "!==": "Ne", "==": "Eq", "!=": "Ne",
                    "<": "Lt", "<=": "Le", ">": "Gt", ">=": "Ge"}
         if op in cmp_map:
+            # Reject comparisons where one side is a boolean literal (true/false)
+            # and the other is a number-typed variable — bool/int mixing is unsound.
+            def _is_bool_literal(n):
+                return (n.get("kind") == "Bool"
+                        or (n.get("kind") == "Name" and n.get("id") in ("true", "false")))
+            def _is_number_var(n):
+                name = n.get("id") if n.get("kind") == "Name" else None
+                return (name is not None
+                        and name not in ("true", "false")
+                        and name not in _BOOL_PARAM_VARS)
+            left, right = node["left"], node["right"]
+            if (_is_bool_literal(left) and _is_number_var(right)):
+                raise TranslationError(
+                    f"Comparison '{op}' mixes a boolean literal with number-typed "
+                    f"variable '{right.get('id')}' — boolean/number comparison is "
+                    "not supported. Use an explicit numeric comparison. UNSUPPORTED.")
+            if (_is_bool_literal(right) and _is_number_var(left)):
+                raise TranslationError(
+                    f"Comparison '{op}' mixes number-typed variable "
+                    f"'{left.get('id')}' with a boolean literal — boolean/number "
+                    "comparison is not supported. Use an explicit numeric comparison. "
+                    "UNSUPPORTED.")
             return {"Cmp": {"lhs": _expr_to_ir(node["left"], symtab),
                             "op":  cmp_map[op],
                             "rhs": _expr_to_ir(node["right"], symtab)}}
