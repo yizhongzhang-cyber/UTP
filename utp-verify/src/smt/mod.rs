@@ -702,6 +702,21 @@ pub fn design_typed_vars(d: &Design) -> Vec<(String, Ty)> {
     for v in &d.returns {
         out.insert(format!("{}{}", v.name, POST), v.ty.clone());
     }
+    // E4/frame interplay: a postcondition may legitimately prime a PARAM
+    // (frame condition "v' == v" for a non-frame param) and may reference a
+    // RETURN's pre-state constant. Their SMT symbols — `param_post` and the
+    // unprimed return name — must therefore count as declared for the
+    // undeclared-variable guard, otherwise specs like examples/frame_test.json
+    // are rejected with a spurious E4 error before Z3 even runs.
+    // or_insert: the authoritative entries above (param base symbol, return
+    // post symbol) always win over these auxiliary declarations.
+    for v in &d.params {
+        out.entry(format!("{}{}", v.name, POST))
+            .or_insert_with(|| v.ty.clone());
+    }
+    for v in &d.returns {
+        out.entry(v.name.clone()).or_insert_with(|| v.ty.clone());
+    }
     out.into_iter().collect()
 }
 
@@ -855,8 +870,21 @@ fn scan_pred(p: &Pred, acc: &mut BTreeSet<String>) {
         Pred::StrPrefix { prefix, s }    => { scan_expr(prefix, acc); scan_expr(s, acc); }
         Pred::StrSuffix { suffix, s }    => { scan_expr(suffix, acc); scan_expr(s, acc); }
         Pred::SeqContains { seq, elem }  => { scan_expr(seq, acc); scan_expr(elem, acc); }
-        Pred::ForAll { bound, body, .. } => { scan_expr(bound, acc); scan_pred(body, acc); }
-        Pred::Exists { bound, body, .. } => { scan_expr(bound, acc); scan_pred(body, acc); }
+        Pred::ForAll { var: v, bound, body } => {
+            scan_expr(bound, acc);
+            // v is bound inside body — scan body in a fresh set, then remove v.
+            let mut inner = BTreeSet::new();
+            scan_pred(body, &mut inner);
+            inner.remove(v.as_str());
+            acc.extend(inner);
+        }
+        Pred::Exists { var: v, bound, body } => {
+            scan_expr(bound, acc);
+            let mut inner = BTreeSet::new();
+            scan_pred(body, &mut inner);
+            inner.remove(v.as_str());
+            acc.extend(inner);
+        }
         Pred::IsSome { opt } | Pred::IsNone { opt } => scan_expr(opt, acc),
         Pred::IsOk { res } | Pred::IsErr { res } => scan_expr(res, acc),
         Pred::MapHasKey { map, key, sentinel, bound } => {
@@ -872,21 +900,33 @@ fn scan_pred(p: &Pred, acc: &mut BTreeSet<String>) {
             scan_expr(map, acc); scan_expr(sentinel, acc);
             if let Some(b) = bound { scan_expr(b, acc); }
         }
-        Pred::MapForAll { map, sentinel, body, bound, .. } => {
-            scan_expr(map, acc); scan_expr(sentinel, acc); scan_pred(body, acc);
+        Pred::MapForAll { map, sentinel, body, bound, key_var: kv } => {
+            scan_expr(map, acc); scan_expr(sentinel, acc);
             if let Some(b) = bound { scan_expr(b, acc); }
+            let mut inner = BTreeSet::new();
+            scan_pred(body, &mut inner);
+            inner.remove(kv.as_str());
+            acc.extend(inner);
         }
         Pred::SetEmpty { set, bound } => {
             scan_expr(set, acc);
             if let Some(b) = bound { scan_expr(b, acc); }
         }
-        Pred::MapExists { map, sentinel, body, bound, .. } => {
-            scan_expr(map, acc); scan_expr(sentinel, acc); scan_pred(body, acc);
+        Pred::MapExists { map, sentinel, body, bound, key_var: kv } => {
+            scan_expr(map, acc); scan_expr(sentinel, acc);
             if let Some(b) = bound { scan_expr(b, acc); }
+            let mut inner = BTreeSet::new();
+            scan_pred(body, &mut inner);
+            inner.remove(kv.as_str());
+            acc.extend(inner);
         }
-        Pred::SetExists { set, body, bound, .. } => {
-            scan_expr(set, acc); scan_pred(body, acc);
+        Pred::SetExists { set, body, bound, elem_var: ev } => {
+            scan_expr(set, acc);
             if let Some(b) = bound { scan_expr(b, acc); }
+            let mut inner = BTreeSet::new();
+            scan_pred(body, &mut inner);
+            inner.remove(ev.as_str());
+            acc.extend(inner);
         }
     }
 }
