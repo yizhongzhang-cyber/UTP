@@ -472,6 +472,13 @@ C06、C07 在阶段 1 可用固定上限完全展开；上限覆盖规约允许�
 | B4 | 完成 | 753e45f | `tools/test_differential.py` 加入仓库；本地运行：py 21 match + 9 rejected(ok)，ts 15 match + 17 rejected(ok)，WRONG/CRASH/VACUOUS/OTHER = 0；`python tools/test_differential.py .` exit 0 | Node ≥ 22.18，需 UTP\_Z3 和 release 二进制 |
 | B5 | 完成 | 4fc9b1b | verify.yml：每个 Python 测试后加 `$LASTEXITCODE` 保护；setup-node@v4 node-version 22.18；test\_project\_scan + test\_differential 加入 CI；删除重复 test\_p07.py 步骤；5 个测试脚本 `_default_z3()`+`_utp_binary()` 跨平台路径 | Linux CI 可用 |
 | B6–B7 | 完成 | （本次）| bench/run\_all.ps1 去重（原3份→1份）；概率规格改用 `Run-Spec-Unsupported`（断言 exit 3）；bench/README.md 成绩改为 "47 通过、3 不支持"；版本号 0.10.0 | 不写 50/50 |
+| B1-TS-int | 完成 | （本次）| ts\_translate.py：`number` 类型变量用作 if 条件 / `!a` / `a &&` / 三目测试时抛 TranslationError；`boolean` 类型参数不受影响；`tools/test_differential_2.py` → ts if\_int/not\_int/and\_int/tern\_int 均 rejected(ok) | TS 整数真值与 py `if a:` 对齐 |
+| B2-loop-self | 完成 | （本次）| py/ts：`s += s` 在 for 循环体内抛 TranslationError（DX2 自引用累积）；`loop_double` → rejected(ok) | 防止未声明变量 E4 |
+| B4b | 完成 | （本次）| `tools/test_differential_2.py` 加入仓库并入 CI；py 8 match + 11 rejected(ok)，ts 7 match + 15 rejected(ok)，WRONG/OTHER = 0 | 覆盖整数条件、自引用累积等新用例 |
+
+**已知限制（阶段 1 前适用）**
+
+> **TS number 整数限制**：ts_translate.py 将 TypeScript `number` 类型按数学整数处理。当运算结果的绝对值超过 2^53（即 9,007,199,254,740,992）时，TypeScript 实际执行 IEEE-754 双精度浮点运算，验证结论不可靠。此限制将在阶段 1 中引入 BigInt 支持后解决。
 
 进入新阶段时，把该阶段任务加入此表。
 
