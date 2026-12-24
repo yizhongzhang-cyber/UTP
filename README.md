@@ -107,8 +107,8 @@ Case 2: Buggy transfer (AI forgot balance check)
 
 Downloads:
 
-- Windows: [utp-verify-v0.7.0-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.7.0/utp-verify-v0.7.0-windows-x64.zip)
-- Linux: [utp-verify-v0.7.0-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.7.0/utp-verify-v0.7.0-linux-x64.tar.gz)
+- Windows: [utp-verify-v0.8.0-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.8.0/utp-verify-v0.8.0-windows-x64.zip)
+- Linux: [utp-verify-v0.8.0-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.8.0/utp-verify-v0.8.0-linux-x64.tar.gz)
 
 ## Contents
 
