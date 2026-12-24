@@ -6,8 +6,9 @@ Supported subset
 - Params : number, boolean, string (unannotated → Int)
 - Return types : number, boolean, string, tuple [T, T, ...]
 - Statements : const/let/var declaration with initializer, compound assignment
-  (+=, -=, *=, /=, %=), simple assignment, if/else, return,
+  (+=, -=, *=), simple assignment, if/else, return,
   bounded C-style for-loops and nested bounded for-loops
+  ('/=' and '%=' are UNSUPPORTED — D10/B3)
 - For-loop heads : for (let i = start; i < end; i++)
                    for (let i = start; i <= end; i++)
                    for (let i = start; i < end; i += 1)
@@ -17,11 +18,13 @@ Supported subset
     acc += c    → acc + m*c
     acc += v    → acc + (m*a + m*(m-1)//2)
     acc += k*v  → acc + k*(m*a + m*(m-1)//2)   (k free of v)
-    var = expr  → expr   (expr must not reference v or loop-modified vars)
-- Expressions : +, -, *, / (integer division), %, unary -, comparisons
+    var = expr  → expr   (var must be NEW: not defined before the loop — B1)
+- Expressions : +, -, *, unary -, comparisons
   (===, !==, ==, !=, <, <=, >, >=), logical ops (&&, ||, !),
   integer/boolean literals, variable names,
-  Math.floor(x), Math.abs(x), Math.min(a,b), Math.max(a,b)
+  Math.floor(a / b) — only with a POSITIVE integer-literal divisor b (B3);
+  bare '/' and '%' are UNSUPPORTED (D10/B3),
+  Math.abs(x), Math.min(a,b), Math.max(a,b)
 - Ternary expr ? a : b only in direct return position
 
 Unsupported (raises TranslationError):
@@ -31,6 +34,8 @@ Unsupported (raises TranslationError):
 - Attribute access other than Math.xxx()
 - Function calls other than Math.xxx()
 - Ternary in non-return position
+- '%' and '%=' (sign-of-dividend semantics differ from Z3 euclidean mod — B3)
+- Math.floor(a / b) with non-positive-literal or variable divisor (B3)
 
 Usage
 -----
@@ -46,6 +51,25 @@ from typing import Optional
 
 class TranslationError(Exception):
     pass
+
+
+class _CondExpr:
+    """Conditional expression produced by 'var = expr' in a for-loop body.
+
+    When the loop executes at least once (count > 0) the variable equals
+    ``rhs_ir``; when the loop is skipped entirely (count ≤ 0) the variable
+    retains its pre-loop value ``pre_ir``.
+
+    A ``_CondExpr`` stored in ``symtab`` cannot be used as an IR sub-expression
+    in a larger expression (the IR has no ITE node).  Any attempt to do so
+    raises ``TranslationError`` with guidance on how to restructure.
+    """
+    __slots__ = ("count_ir", "rhs_ir", "pre_ir")
+
+    def __init__(self, count_ir, rhs_ir, pre_ir):
+        self.count_ir = count_ir
+        self.rhs_ir   = rhs_ir
+        self.pre_ir   = pre_ir
 
 
 # Module-level sets refreshed per translation call.
@@ -612,7 +636,15 @@ def _expr_to_ir(node: dict, symtab: dict):
                 f"Loop variable '{name}' referenced after its loop — "
                 "post-loop value is not tracked")
         if name in symtab:
-            return copy.deepcopy(symtab[name])
+            val = symtab[name]
+            if isinstance(val, _CondExpr):
+                raise TranslationError(
+                    f"Variable '{name}' received a conditional assignment inside a "
+                    f"for-loop ('var = expr' where the loop may execute 0 times) — "
+                    f"cannot be used inside a larger expression. "
+                    f"Return '{name}' directly, or restructure to use '+=' accumulation."
+                )
+            return copy.deepcopy(val)
         return {"Var": name}
 
     if kind == "BinOp":
@@ -624,9 +656,17 @@ def _expr_to_ir(node: dict, symtab: dict):
                 "Operator '/' in expression context is not supported — "
                 "TS '/' is IEEE 754 float division, not integer division. "
                 "Use Math.floor(a / b) for integer division (D10)")
+        # B3: TS '%' has truncated (sign-of-dividend) semantics. Z3 'mod' is
+        # euclidean (always non-negative remainder). They agree only when the
+        # dividend is non-negative — not statically guaranteeable. UNSUPPORTED.
+        if op == "%":
+            raise TranslationError(
+                "TS '%' operator — truncated (sign-of-dividend) semantics differ "
+                "from Z3 euclidean mod. Use Math.floor(a / b) for integer division "
+                "and restructure to avoid modulo. UNSUPPORTED (B3).")
         lhs = _expr_to_ir(node["left"],  symtab)
         rhs = _expr_to_ir(node["right"], symtab)
-        mapping = {"+": "Add", "-": "Sub", "*": "Mul", "%": "Mod"}
+        mapping = {"+": "Add", "-": "Sub", "*": "Mul"}
         if op not in mapping:
             raise TranslationError(
                 f"Operator '{op}' cannot appear in arithmetic expression context")
@@ -645,11 +685,22 @@ def _expr_to_ir(node: dict, symtab: dict):
                 raise TranslationError("Math.floor() requires one argument")
             # D10: Math.floor(a / b) is the ONLY sound integer division —
             # rewrite the division node directly into IntDiv.
+            # B3: divisor must be a positive integer literal — Z3 euclidean div
+            # may differ from Math.floor(a/b) when b < 0 or b is not a literal.
             arg = args[0]
             if (isinstance(arg, dict) and arg.get("kind") == "BinOp"
                     and arg.get("op") == "/"):
+                b_node = arg["right"]
+                b_is_pos_lit = (b_node.get("kind") == "Num"
+                                and isinstance(b_node.get("value"), int)
+                                and b_node["value"] > 0)
+                if not b_is_pos_lit:
+                    raise TranslationError(
+                        "Math.floor(a / b): divisor must be a positive integer literal. "
+                        "Z3 euclidean div may differ from Math.floor(a/b) when b < 0 "
+                        "or b is not a literal. UNSUPPORTED (B3).")
                 a_ir = _expr_to_ir(arg["left"],  symtab)
-                b_ir = _expr_to_ir(arg["right"], symtab)
+                b_ir = _expr_to_ir(b_node, symtab)
                 return {"IntDiv": [a_ir, b_ir]}
             return _expr_to_ir(arg, symtab)
         if func == "abs":
@@ -726,7 +777,12 @@ def _augmented_to_binop(op: str) -> str:
     if op == "/=":
         raise TranslationError(
             "Operator '/=' is not supported — TS '/=' is float division (D10)")
-    mapping = {"+=": "Add", "-=": "Sub", "*=": "Mul", "%=": "Mod"}
+    # B3: '%=' has truncated (sign-of-dividend) semantics — Z3 mod is euclidean.
+    if op == "%=":
+        raise TranslationError(
+            "Operator '%=' is not supported — TS '%' has sign-of-dividend semantics "
+            "that differ from Z3 euclidean mod. UNSUPPORTED (B3).")
+    mapping = {"+=": "Add", "-=": "Sub", "*=": "Mul"}
     if op not in mapping:
         raise TranslationError(f"Unsupported assignment operator '{op}'")
     return mapping[op]
@@ -748,6 +804,14 @@ def _apply_assign(stmt: dict, symtab: dict) -> None:
 def _eval_return_expr(expr: dict, symtab: dict):
     if expr["kind"] == "Array":
         return [_expr_to_ir(e, symtab) for e in expr["elements"]]
+    # B1: a bare `return name` whose variable holds a _CondExpr (conditional
+    # assignment inside a for-loop) must bypass _expr_to_ir, which rejects
+    # _CondExpr inside larger expressions. _ret_equations emits the guarded
+    # equalities that preserve zero-iteration semantics.
+    if expr["kind"] == "Name":
+        val = symtab.get(expr["id"])
+        if isinstance(val, _CondExpr):
+            return val
     return _expr_to_ir(expr, symtab)
 
 
@@ -814,6 +878,10 @@ def _stmts_to_paths(stmts: list, symtab: dict, path_cond: list) -> list:
 # ---------------------------------------------------------------------------
 
 def _expr_mentions_var(ir, var_name: str) -> bool:
+    if isinstance(ir, _CondExpr):
+        return (_expr_mentions_var(ir.count_ir, var_name)
+                or _expr_mentions_var(ir.rhs_ir, var_name)
+                or _expr_mentions_var(ir.pre_ir, var_name))
     if isinstance(ir, dict):
         if ir == {"Var": var_name}:
             return True
@@ -852,7 +920,7 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
         # max(0, raw) = (raw + |raw|) // 2 — sound for any integer raw.
         def clamp_nonneg(raw_ir):
             return {"IntDiv": [
-                {"Add": [copy.deepcopy(raw_ir), {"Abs": [copy.deepcopy(raw_ir)]}]},
+                {"Add": [copy.deepcopy(raw_ir), {"Abs": copy.deepcopy(raw_ir)}]},
                 {"IntLit": 2}
             ]}
         raw_count = ({"Add": [{"Sub": [copy.deepcopy(end_ir),
@@ -919,7 +987,10 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
                     raise TranslationError(
                         f"'const {name} = ...' in for-loop depends on another "
                         f"loop-modified variable")
-                symtab[name] = rhs_ir
+                # B1: 'const name = expr' inside a loop — when the loop is skipped
+                # (count <= 0) the variable retains its pre-loop value.
+                pre_val = copy.deepcopy(pre_symtab.get(name, {"Var": name}))
+                symtab[name] = _CondExpr(copy.deepcopy(count_ir), rhs_ir, pre_val)
                 per_iter[name] = None
                 continue
             # Assign
@@ -940,7 +1011,10 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
                     raise TranslationError(
                         f"'{name} = ...' in for-loop depends on another "
                         f"loop-modified variable")
-                symtab[name] = rhs_ir
+                # B1: 'name = expr' inside a loop — when the loop is skipped
+                # (count <= 0) the variable retains its pre-loop value.
+                pre_val = copy.deepcopy(pre_symtab.get(name, {"Var": name}))
+                symtab[name] = _CondExpr(copy.deepcopy(count_ir), rhs_ir, pre_val)
                 per_iter[name] = None
             elif op == "+=":
                 if not _expr_mentions_var(rhs_ir, loop_var):
@@ -1014,14 +1088,43 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
 # ---------------------------------------------------------------------------
 
 def _ret_arity(ret) -> int:
-    return len(ret) if isinstance(ret, list) else 1
+    return 1 if isinstance(ret, _CondExpr) else (len(ret) if isinstance(ret, list) else 1)
+
+
+def _cond_expr_to_pred(rv_ir: dict, ce: _CondExpr) -> dict:
+    """Emit Implies-based postcondition for a _CondExpr.
+
+    Produces:
+      And(Implies(count > 0,  rv = rhs),
+          Implies(count <= 0, rv = pre))
+    """
+    count_pos  = {"Cmp": {"lhs": copy.deepcopy(ce.count_ir),
+                          "op": "Gt", "rhs": {"IntLit": 0}}}
+    count_zero = {"Cmp": {"lhs": copy.deepcopy(ce.count_ir),
+                          "op": "Le", "rhs": {"IntLit": 0}}}
+    eq_rhs = {"Cmp": {"lhs": copy.deepcopy(rv_ir), "op": "Eq",
+                      "rhs": copy.deepcopy(ce.rhs_ir)}}
+    eq_pre = {"Cmp": {"lhs": copy.deepcopy(rv_ir), "op": "Eq",
+                      "rhs": copy.deepcopy(ce.pre_ir)}}
+    return {"And": [
+        {"Implies": [count_pos,  eq_rhs]},
+        {"Implies": [count_zero, eq_pre]},
+    ]}
 
 
 def _ret_equations(ret, return_names: list) -> list:
     if isinstance(ret, list):
-        return [{"Cmp": {"lhs": {"PrimedVar": return_names[i]},
-                         "op": "Eq", "rhs": ret[i]}}
-                for i in range(len(ret))]
+        eqs = []
+        for i, r in enumerate(ret):
+            rv = {"PrimedVar": return_names[i]}
+            if isinstance(r, _CondExpr):
+                eqs.append(_cond_expr_to_pred(rv, r))
+            else:
+                eqs.append({"Cmp": {"lhs": rv, "op": "Eq", "rhs": r}})
+        return eqs
+    elif isinstance(ret, _CondExpr):
+        rv = {"PrimedVar": return_names[0]}
+        return [_cond_expr_to_pred(rv, ret)]
     return [{"Cmp": {"lhs": {"PrimedVar": return_names[0]},
                      "op": "Eq", "rhs": ret}}]
 

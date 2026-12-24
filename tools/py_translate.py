@@ -6,6 +6,7 @@ Supported subset
 - Params : int, bool, str (unannotated → int, _inferred=True)
 - Statements: assignment (=, +=, -=, *=, //=, %=), if/elif/else, return,
   bounded for-range loops and nested bounded for-range loops
+  (//= and %= are sound only with a positive integer-literal divisor — B2)
 - Loop heads: range(n), range(a, b), range(a, b, 1)
 - Loop bodies: simple/annotated assignment, '+=' accumulation, nested
   bounded for-range loops whose bounds do not reference an active loop var
@@ -13,10 +14,13 @@ Supported subset
     acc += c    → acc + m*c
     acc += v    → acc + (m*a + m*(m-1)//2)
     acc += k*v  → acc + k*(m*a + m*(m-1)//2)
-    var = expr  → expr   (expr must not reference the loop var or another
-                          loop-modified variable)
-- Expressions: +, -, *, //, %, unary minus, comparisons (==, !=, <, <=, >, >=),
-               bool ops (and, or, not), int/bool literals, variable names,
+    var = expr  → Implies(count>0, var'=expr) ∧ Implies(count≤0, var'=pre)
+                 (B1: zero iterations must preserve the pre-loop value; the
+                 variable may only be returned directly afterwards — any use
+                 inside a larger expression raises TranslationError)
+- Expressions: +, -, *, //, % (positive literal divisor only — B2), unary minus,
+               comparisons (==, !=, <, <=, >, >=), bool ops (and, or, not),
+               int/bool literals, variable names,
                pure builtins len(x), abs(x), min(a, b), max(a, b)
 
 Unsupported (raises TranslationError immediately):
@@ -42,6 +46,25 @@ from typing import Optional
 
 class TranslationError(Exception):
     pass
+
+
+class _CondExpr:
+    """Conditional expression produced by 'var = expr' in a for-loop body.
+
+    When the loop executes at least once (count > 0) the variable equals
+    ``rhs_ir``; when the loop is skipped entirely (count ≤ 0) the variable
+    retains its pre-loop value ``pre_ir``.
+
+    A ``_CondExpr`` stored in ``symtab`` cannot be used as an IR sub-expression
+    in a larger expression (the IR has no ITE node).  Any attempt to do so
+    raises ``TranslationError`` with guidance on how to restructure.
+    """
+    __slots__ = ("count_ir", "rhs_ir", "pre_ir")
+
+    def __init__(self, count_ir, rhs_ir, pre_ir):
+        self.count_ir = count_ir
+        self.rhs_ir   = rhs_ir
+        self.pre_ir   = pre_ir
 
 
 # Module-level set of Str-typed variable names (refreshed per translation call).
@@ -294,7 +317,19 @@ def _expr_to_ir(node, symtab: dict):
                 f"post-loop values of loop variables are not translated"
             )
         if name in symtab:
-            return copy.deepcopy(symtab[name])
+            val = symtab[name]
+            # B1: a _CondExpr cannot appear inside a larger arithmetic expression
+            # (the IR has no ITE node at the Expr level). The variable may only
+            # be used in a direct return statement — that path is handled by
+            # _ret_equations.
+            if isinstance(val, _CondExpr):
+                raise TranslationError(
+                    f"Variable '{name}' received a conditional assignment inside a "
+                    f"for-loop ('var = expr' where the loop may execute 0 times) — "
+                    f"cannot be used inside a larger expression. "
+                    f"Return '{name}' directly, or restructure to use '+=' accumulation."
+                )
+            return copy.deepcopy(val)
         return {"Var": name}
 
     if isinstance(node, ast.Constant):
@@ -310,9 +345,26 @@ def _expr_to_ir(node, symtab: dict):
         raise TranslationError(f"Unsupported constant type {type(v).__name__}: {v!r}")
 
     if isinstance(node, ast.BinOp):
+        op  = type(node.op).__name__
+        # B2: Python '//' (floor division) and '%' (floor modulo) match Z3
+        # euclidean div/mod ONLY when the divisor is a positive integer literal.
+        # For negative literals or variable expressions the semantics diverge
+        # (e.g. 7 // -3 == -3 in Python but (div 7 -3) == -2 in Z3). UNSUPPORTED.
+        if op in ("FloorDiv", "Mod"):
+            rhs_node = node.right
+            is_pos_lit = (isinstance(rhs_node, ast.Constant)
+                          and isinstance(rhs_node.value, int)
+                          and not isinstance(rhs_node.value, bool)
+                          and rhs_node.value > 0)
+            if not is_pos_lit:
+                sym = "//" if op == "FloorDiv" else "%"
+                raise TranslationError(
+                    f"Python '{sym}' — divisor must be a positive integer literal. "
+                    f"Floor-division semantics match Z3 euclidean div/mod only for "
+                    f"positive divisors (got {ast.dump(node.right)!r}). UNSUPPORTED (B2)."
+                )
         lhs = _expr_to_ir(node.left,  symtab)
         rhs = _expr_to_ir(node.right, symtab)
-        op  = type(node.op).__name__
         mapping = {
             "Add": "Add", "Sub": "Sub", "Mult": "Mul",
             "FloorDiv": "IntDiv", "Mod": "Mod",
@@ -457,7 +509,14 @@ def _stmts_to_paths(stmts: list, symtab: dict, path_cond: list) -> list:
             ret_val = stmt.value
             if ret_val is None:
                 raise TranslationError("'return' without a value is not supported")
-            if isinstance(ret_val, ast.Tuple):
+            # B1: a bare `return name` where the returned variable holds a
+            # _CondExpr must bypass _expr_to_ir (which rejects _CondExpr inside
+            # larger expressions) and be carried to _ret_equations, which emits
+            # the two guarded equalities preserving zero-iteration semantics.
+            if (isinstance(ret_val, ast.Name)
+                    and isinstance(local_sym.get(ret_val.id), _CondExpr)):
+                ret = local_sym[ret_val.id]
+            elif isinstance(ret_val, ast.Tuple):
                 ret = [_expr_to_ir(elt, local_sym) for elt in ret_val.elts]
             else:
                 ret = _expr_to_ir(ret_val, local_sym)
@@ -525,6 +584,10 @@ def _stmts_to_paths(stmts: list, symtab: dict, path_cond: list) -> list:
 
 def _expr_mentions_var(ir, var_name: str) -> bool:
     """Return True if the UTP Expr JSON references var_name as a Var."""
+    if isinstance(ir, _CondExpr):
+        return (_expr_mentions_var(ir.count_ir, var_name)
+                or _expr_mentions_var(ir.rhs_ir, var_name)
+                or _expr_mentions_var(ir.pre_ir, var_name))
     if isinstance(ir, dict):
         if ir == {"Var": var_name}:
             return True
@@ -557,7 +620,7 @@ def _parse_range_head(iter_node, symtab: dict):
     def clamp_nonneg(raw_ir):
         # max(0, raw) = (raw + |raw|) // 2 — sound for any integer raw.
         return {"IntDiv": [{"Add": [copy.deepcopy(raw_ir),
-                                    {"Abs": [copy.deepcopy(raw_ir)]}]},
+                                    {"Abs": copy.deepcopy(raw_ir)}]},
                            {"IntLit": 2}]}
     if len(args) == 1:
         end_ir   = _expr_to_ir(args[0], symtab)
@@ -840,7 +903,15 @@ def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
                         f"Cannot translate '{var_name} = ...' inside for-loop: "
                         f"RHS depends on another loop-modified variable"
                     )
-                symtab[var_name] = rhs_ir
+                # B1: 'var = expr' inside a loop — when the loop is skipped
+                # (count ≤ 0) the variable must keep its pre-loop value.
+                # Encode as a _CondExpr and emit Implies-based postconditions
+                # from _ret_equations.  Any attempt to use the variable inside
+                # a larger expression after the loop raises TranslationError.
+                pre_val = copy.deepcopy(pre_symtab.get(var_name, {"Var": var_name}))
+                symtab[var_name] = _CondExpr(
+                    copy.deepcopy(count_ir), rhs_ir, pre_val
+                )
                 per_iter[var_name] = None   # reset kills known delta
 
     finally:
@@ -868,6 +939,21 @@ def _apply_assign(stmt, symtab: dict) -> None:
             )
         name = stmt.target.id
         cur  = symtab.get(name, {"Var": name})
+        # B2: //= and %= are floor-division; they match Z3 euclidean div/mod
+        # only when the divisor is a positive integer literal.
+        op_name = type(stmt.op).__name__
+        if op_name in ("FloorDiv", "Mod"):
+            is_pos_lit = (isinstance(stmt.value, ast.Constant)
+                          and isinstance(stmt.value.value, int)
+                          and not isinstance(stmt.value.value, bool)
+                          and stmt.value.value > 0)
+            if not is_pos_lit:
+                sym = "//=" if op_name == "FloorDiv" else "%="
+                raise TranslationError(
+                    f"Python '{sym}' — divisor must be a positive integer literal. "
+                    f"Floor-division semantics match Z3 euclidean div/mod only for "
+                    f"positive divisors. UNSUPPORTED (B2)."
+                )
         rhs  = _expr_to_ir(stmt.value, symtab)
         op   = _augmented_to_binop(stmt.op)
         symtab[name] = {op: [copy.deepcopy(cur), rhs]}
@@ -885,16 +971,44 @@ def _apply_assign(stmt, symtab: dict) -> None:
 # ---------------------------------------------------------------------------
 
 def _ret_arity(ret) -> int:
-    return len(ret) if isinstance(ret, list) else 1
+    return 1 if isinstance(ret, _CondExpr) else (len(ret) if isinstance(ret, list) else 1)
+
+
+def _cond_expr_to_pred(rv_ir: dict, ce: _CondExpr) -> dict:
+    """Emit Implies-based postcondition for a _CondExpr.
+
+    Produces:
+      And(Implies(count > 0,  rv = rhs),
+          Implies(count <= 0, rv = pre))
+    """
+    count_pos  = {"Cmp": {"lhs": copy.deepcopy(ce.count_ir),
+                          "op": "Gt", "rhs": {"IntLit": 0}}}
+    count_zero = {"Cmp": {"lhs": copy.deepcopy(ce.count_ir),
+                          "op": "Le", "rhs": {"IntLit": 0}}}
+    eq_rhs = {"Cmp": {"lhs": copy.deepcopy(rv_ir), "op": "Eq",
+                      "rhs": copy.deepcopy(ce.rhs_ir)}}
+    eq_pre = {"Cmp": {"lhs": copy.deepcopy(rv_ir), "op": "Eq",
+                      "rhs": copy.deepcopy(ce.pre_ir)}}
+    return {"And": [
+        {"Implies": [count_pos,  eq_rhs]},
+        {"Implies": [count_zero, eq_pre]},
+    ]}
 
 
 def _ret_equations(ret, return_names: list) -> list:
     """Build equality predicates binding return variables to their expressions."""
     if isinstance(ret, list):
-        return [
-            {"Cmp": {"lhs": {"PrimedVar": return_names[i]}, "op": "Eq", "rhs": ret[i]}}
-            for i in range(len(ret))
-        ]
+        eqs = []
+        for i, r in enumerate(ret):
+            rv = {"PrimedVar": return_names[i]}
+            if isinstance(r, _CondExpr):
+                eqs.append(_cond_expr_to_pred(rv, r))
+            else:
+                eqs.append({"Cmp": {"lhs": rv, "op": "Eq", "rhs": r}})
+        return eqs
+    elif isinstance(ret, _CondExpr):
+        rv = {"PrimedVar": return_names[0]}
+        return [_cond_expr_to_pred(rv, ret)]
     else:
         return [
             {"Cmp": {"lhs": {"PrimedVar": return_names[0]}, "op": "Eq", "rhs": ret}}
