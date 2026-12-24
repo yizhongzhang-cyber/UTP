@@ -42,7 +42,7 @@ def transfer(from_balance: int, to_balance: int, amount: int):
     return new_from, new_to
 """
     impl = with_src_clean(src, "transfer")
-    check("T1 name",    impl["name"] == "transfer")
+    check("T1 name",    impl["name"] == "INTENTIONAL_BREAK_FOR_CI_RED_PROOF")
     check("T1 params",  len(impl["params"]) == 3)
     check("T1 returns", len(impl["returns"]) == 2)
     post = impl["post"]
