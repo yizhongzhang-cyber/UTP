@@ -145,6 +145,11 @@ jobs:
             You vibe-code in seconds — UTP Verify proves whether the result
             actually does what you said, or hands you a concrete counterexample.
 
+            ### What's new in v0.8.0
+
+            - **CI Z3 integration tests** — `verify.yml` now runs `cargo test --features z3_integration` on every push/PR; unified-layer regressions are caught immediately.
+            - **Enum/Struct in unified layer** — `UPred` carries `enums`/`structs`; enum constants and StructT fields are always declared before use in cross-paradigm queries.
+
             ### What's new in v0.7.0
 
             - **Unified predicate layer** — Design and StateMachine specs compile to `UPred`.

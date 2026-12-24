@@ -13,9 +13,14 @@
 
 # UTP Verify
 
-**Version 0.7.0**
+**Version 0.8.0**
 
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Point it at a vibe-coded project; it walks the source tree, understands what the project does, proves each function correct or hands you a Z3 counterexample, and writes a persistent ledger and a self-contained HTML report.
+
+### What's new in 0.8.0
+
+- **CI Z3 integration tests** — `verify.yml` now runs `cargo test --features z3_integration` on every push/PR, including the transfer correct/buggy regression pair. Unified-layer semantic regressions are caught by CI immediately.
+- **Enum/Struct support in unified layer** — `UPred` now carries `enums` and `structs` from the source IR. `predicate_implication_check` merges both sides and passes them to `check_impl_typed`, so enum constants (`<ty>_<variant>`) and StructT field symbols are always declared before use. Designs and StateMachines with enum or struct fields no longer risk false passes or Z3 errors in cross-paradigm queries.
 
 ### What's new in 0.7.0
 
@@ -59,7 +64,7 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 
 <p align="center">
   <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> ·
-  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.7.0</a> ·
+  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.8.0</a> ·
   <a href="docs/README.md">中文文档</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="docs/RELEASING.md">Releasing</a> ·
