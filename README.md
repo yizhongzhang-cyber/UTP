@@ -15,7 +15,19 @@
 
 **Version 0.10.0**
 
-Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Point it at a vibe-coded project; it walks the source tree, understands what the project does, proves each function correct or hands you a Z3 counterexample, and writes a persistent ledger and a self-contained HTML report.
+Formal verification experiments for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Point it at a vibe-coded project; it walks the source tree, builds an understanding of what the project does, checks the synthesised UTP specifications with Z3, and — for the supported source-language subset — refinement-checks translated code against those specifications.
+
+**What this version can and cannot claim.** Verification of *code* (as opposed to specifications) is available only for the Python and TypeScript/JS translator subset listed below; anything outside that subset is reported as unsupported, not as verified. Project-wide scans verify specifications and any translatable functions — a run without an implementation checks spec consistency only and is reported as such. Machine cross-paradigm refinement is advisory. Probabilistic thresholds other than 0/1 have no sound semantics yet (see roadmap P0-6). "Verified" always means "discharged by Z3 under the stated obligations", never a general correctness proof.
+
+### Language support levels (current, honest)
+
+| Level | Languages |
+|---|---|
+| Spec → code refinement via deterministic translation (subset: straight-line, guarded branches, bounded counting loops, pure arithmetic/builtin calls) | Python, TypeScript/JavaScript |
+| Spec paradigms checkable standalone (Design, StateMachine, Concurrent, Protocol, CSP, probabilistic) | JSON spec inputs |
+| Discovery / spec synthesis only — **no code verification** | Go, Rust, Java, Kotlin, C#, C, C++, Solidity, Verilog, SystemVerilog, VHDL |
+
+The unified predicate layer compiles Designs, StateMachines, ConcurrentSystems and Protocols into one predicate representation; Concurrent/Protocol compilation exists at library level only and is not exposed as a CLI command in this version.
 
 ### What's new in 0.10.0
 
@@ -41,12 +53,12 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 - **MCP `check_refinement_chain`** — 11th MCP tool; accepts a JSON array of spec files and reports per-link ✓/✗. Design-to-Design links use the same obligations as `refine`.
 - **spec_quality scorer** (`tools/spec_quality.py`) — scores postcondition coverage and precondition strength in [0, 1]; LOW_QUALITY (< 0.6) triggers automatic `--voted` re-run when `UTP_MODELS` is set.
 - **`range(a,b)` and nested loops** (`py_translate`) — closed-form sum `m*a + m*(m-1)//2`; nested loop inner delta multiplied by outer count; `len/abs/min/max` as IR primitives. 63/63 tests.
-- **Lean 4 H1/H2 certificates** — `lean/HealthinessCert.lean` proves H1 (`¬ok ⊢ ¬ok'`) and H2-Total (`ok ∧ pre ⊢ ok'`) propositionally; goals closed by `simp_all` or `omega`.
+- **Lean 4 termination/start-vacuity certificates** — `lean/HealthinessCert.lean` certifies the start-vacuity obligation (`¬ok ⊢ ¬ok'`) and the Total-termination claim (`ok ∧ pre ⊢ ok'`) propositionally; goals closed by `simp_all` or `omega`. **Note**: these are NOT proofs of UTP H1/H2 as defined in the theory. Proper H1 (`P = ok ⇒ P`) and H2 (`P[false/ok'] ⇒ P[true/ok']`) formalisation is deferred to roadmap task P1-3.
 - **Benchmark suite** — `bench/specs/` expanded to 50 JSON specs covering all paradigms; `batch --dir bench/specs` runs in CI.
 
 ### What's new in 0.6.0
 
-- **ok/ok' healthiness** — Design specs can declare `"ok_observable": true` and `"termination": "Total"`; the checker runs H2 abort-path detection (zero divisors under the precondition).
+- **ok/ok' start-vacuity and termination check** — Design specs can declare `"ok_observable": true` and `"termination": "Total"`; the checker runs abort-path detection (zero divisors under the precondition). The conditions encoded are start-vacuity (`¬ok ⊢ ¬ok'`) and total-termination (`ok ∧ pre ⊢ ok'`), historically called "H1/H2" in this codebase but **not** the UTP H1/H2 predicate equations — that naming has been corrected.
 - **Unified refinement query** — ok-observable spec+impl pairs collapse into one complete-implication Z3 query.
 - **Bounded for-range translation** (`py_translate`) — `range(n)` closed-form sums; pure builtins `len/abs/min/max`.
 

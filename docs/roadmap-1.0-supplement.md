@@ -459,14 +459,14 @@ C06、C07 在阶段 1 可用固定上限完全展开；上限覆盖规约允许�
 |---|---|---|---|---|
 | P0-1 | 完成 | 4f3a26d | `cargo test --features z3_integration` → 61/61 通过；`ok_observable_wrong_post_does_not_refine` 先失败再修复 | 修复 D1：统一查询改为反例析取 + `Pred::False`；`is_valid()` 改为合取 |
 | P0-2 | 完成 | 4ae5f9a | `python tools/test_soundness.py` → 14/14 通过 | 新增 `verdict.rs`；修复 D2（翻译失败→ UNSUPPORTED exit 3）、D3（无实现→ SPEC CONSISTENT exit 0） |
-| P0-3 | 完成 | 0316ae1 | `python tools/test_soundness.py` → E1a exit 3（门控）、E1b exit 3 通过 | `run.py` 按扩展名分发；`.ts/.js` 门控至 P0-5 修复 D9/D10 |
-| P0-4 | 未开始 | | | |
-| P0-5 | 完成 | 580ac6f + gate | `python tools/test_py_translate.py` → 75/75；`python tools/test_ts_translate.py` → 63+18/81（D5–D10/DX 全部通过）；`python tools/test_soundness.py` → 15/15（E1a exit 1，翻译成功） | 修复 D5–D10/DX（py + ts）；开放 `.ts/.js` 门控；E1a 预期从 exit 3 改为 exit 0/1 |
-| P0-6 | 未开始 | | | |
-| P0-7 | 未开始 | | | |
-| P0-8 | 完成 | 8e8653b | 文档与 Lean 文件中无 H1/H2 命名 | 撤下 H1/H2 标签；T1/T2 仅作健全性条件引用 |
-| P0-9 | 未开始 | | | |
-| P0-10 | 未开始 | | | |
+| P0-3 | 完成 | 0316ae1 | `python tools/test_soundness.py` → E1b exit 3（P0-3）；E1a 在 P0-5 后改预期为 exit 0/1 → 通过 | `run.py` 按扩展名分发；`.ts/.js` 直接接入 ts_translate |
+| P0-4 | 进行中 | | | D4/E2：project_scan 台账分级 + 规约路径显式传入 |
+| P0-5 | 完成 | 580ac6f | `python tools/test_py_translate.py` → 75/75；`python tools/test_ts_translate.py` → 63/63（base）+ 20 项 D5–D10 缺陷检查全过；`python tools/test_soundness.py` → 15/15 | 修复 D5–D10/DX（py + ts）；E1a 预期更新 |
+| P0-6 | 未开始 | | | D11：0<threshold<1 → UNSUPPORTED exit 3 |
+| P0-7 | 未开始 | | | E3 缓存键含版本；E4 未声明变量报错 |
+| P0-8 | 完成 | 8e8653b | 文档与 Lean 文件中无 H1/H2 命名 | 撤下 H1/H2 标签；T1/T2 仅作 start-vacuity/termination claim 引用；Rust 源内旧注释待 P1-3 |
+| P0-9 | 进行中 | b389c8f（Cargo.toml）| README 英文版能力声明 / 语言分级表已更新（本批次） | 剩 docs/roadmap-1.0.md、docs/index.html 过度声明清理 |
+| P0-10 | 未开始 | | | 负责人追加：状态机精化按状态名对应；先发货再付款应失败；仅调换 states 顺序应通过 |
 
 进入新阶段时，把该阶段任务加入此表。
 
