@@ -3150,8 +3150,14 @@ def main():
 
     args = parser.parse_args()
 
-    # translate is deterministic and must run without an LLM key
-    api_key = "" if args.mode == "translate" else load_api_key()
+    # translate is deterministic and must run without an LLM key.
+    # Fake-LLM mode (UTP_FAKE_LLM=1) never contacts the relay — every
+    # synthesise/infer entry point returns a canned spec before any network
+    # use — so it must also run without a key. CI runs the soundness suite in
+    # this mode with no key file or env var present; requiring one here made
+    # run.py abort (exit 1) instead of reporting UNSUPPORTED / SPEC CONSISTENT.
+    api_key = "" if (args.mode == "translate"
+                     or os.environ.get("UTP_FAKE_LLM") == "1") else load_api_key()
 
     if args.mode == "auto":
         print(f"Auto-detecting language for {args.file}...")

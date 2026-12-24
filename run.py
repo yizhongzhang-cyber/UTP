@@ -613,7 +613,9 @@ def main():
                 from spec_quality import score_spec, LOW_QUALITY_THRESHOLD
                 qr = score_spec(spec)
                 spec["_quality_score"] = qr.overall
-                if qr.low_quality and not getattr(args, "voted", False):
+                if (qr.low_quality
+                        and not getattr(args, "voted", False)
+                        and os.environ.get("UTP_FAKE_LLM") != "1"):
                     step(
                         f"Spec quality low ({qr.overall:.0%}) — escalating to multi-model voting"
                     )
