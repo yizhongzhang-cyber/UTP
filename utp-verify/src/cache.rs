@@ -1,12 +1,24 @@
 //! D2 — verification result cache.
 //!
 //! Records the verdict of a completed verification keyed by
-//!   sha256(spec content) [+ sha256(imp content)] + command + z3-version placeholder
+//!   sha256(spec content) [+ sha256(imp content)] + command + z3-version + tool-version + encoder-version
 //! into a JSON file `.utp-cache.json` stored next to the spec file.
 //! On a cache hit the command re-prints the verdict and exits with the same
 //! code without launching z3. Bypass with `--no-cache` or UTP_NO_CACHE=1.
+//!
+//! Security note (E6 / A6+A8):
+//!   • When UTP_LENIENT_VARS=1 is set the verifier skips undeclared-variable
+//!     checks. Those results must NEVER be reused in strict mode, so this module
+//!     refuses to write them to cache.
+//!   • ENCODER_VERSION must be bumped manually whenever the SMT encoding logic
+//!     changes in a way that could change a verdict without changing CARGO_PKG_VERSION.
 
 use std::path::{Path, PathBuf};
+
+/// B8: Increment whenever the SMT encoding or translation semantics change in a
+/// way that can alter verification results for previously cached specs, without
+/// necessarily bumping CARGO_PKG_VERSION.  This invalidates stale cache entries.
+const ENCODER_VERSION: &str = "2"; // B4: Abs scalar fix; B2/B3: div semantics
 
 // ---------------------------------------------------------------------------
 // SHA-256 (pure Rust, no external crate)
@@ -98,6 +110,12 @@ pub fn sha256_hex(data: &[u8]) -> String {
 // Cache store
 // ---------------------------------------------------------------------------
 
+/// B8: encoder revision, independent of CARGO_PKG_VERSION. Bump this manually
+/// whenever the SMT encoding, translator semantics, or predicate compilation
+/// changes in a way that could change a verdict — cached verdicts obtained
+/// before the bump are then automatically invalidated.
+const ENCODER_VERSION: &str = "2";
+
 /// Query the actual Z3 binary version at runtime.
 /// Falls back to "z3-unknown" on any error so the cache still works
 /// even if Z3 is unavailable (lookups will just always miss).
@@ -136,6 +154,13 @@ fn cache_key(spec_path: &str, imp_path: Option<&str>, command: &str) -> Option<S
     let z3 = std::env::var("UTP_Z3").unwrap_or_else(|_| "z3".to_string());
     let z3_ver = z3_version_string(&z3);
     let tool_ver = env!("CARGO_PKG_VERSION");
+    // B6: include whether lenient-vars mode is active, so a verdict obtained
+    // with UTP_LENIENT_VARS=1 is never served back in strict mode.
+    let lenient_flag = if std::env::var("UTP_LENIENT_VARS").as_deref() == Ok("1") {
+        "lenient"
+    } else {
+        "strict"
+    };
 
     let spec = std::fs::read_to_string(spec_path).ok()?;
     let mut key = sha256_hex(spec.as_bytes());
@@ -146,6 +171,11 @@ fn cache_key(spec_path: &str, imp_path: Option<&str>, command: &str) -> Option<S
     key.push_str(command);
     key.push_str(&z3_ver);
     key.push_str(tool_ver);
+    key.push_str(lenient_flag);
+    // B8: encoder revision, independent of CARGO_PKG_VERSION. Bump this when
+    // the SMT encoding or translation semantics change without a version bump,
+    // so stale cached verdicts are invalidated.
+    key.push_str(ENCODER_VERSION);
     Some(sha256_hex(key.as_bytes()))
 }
 
@@ -166,6 +196,11 @@ pub fn lookup(spec_path: &str, imp_path: Option<&str>, command: &str, no_cache: 
 /// Records a verdict. Best-effort: IO failures are silently ignored.
 pub fn record(spec_path: &str, imp_path: Option<&str>, command: &str, passed: bool, no_cache: bool) {
     if disabled(no_cache) {
+        return;
+    }
+    // B6: never write lenient-vars verdicts to cache — they skip undeclared-
+    // variable checks and must never be reused, even by later lenient runs.
+    if std::env::var("UTP_LENIENT_VARS").as_deref() == Ok("1") {
         return;
     }
     let Some(key) = cache_key(spec_path, imp_path, command) else {
