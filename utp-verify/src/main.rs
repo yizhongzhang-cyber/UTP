@@ -231,6 +231,20 @@ enum Commands {
         #[arg(long)]
         no_cache: bool,
     },
+    /// Execute a UTP-IL function (P1-2 interpreter) against concrete args.
+    /// Exit codes: 0 = returned; 1 = refuted (Check failed / int_rule
+    /// violation); 3 = unsupported; 2 = validation or runtime error.
+    IlRun {
+        /// Path to an IL JSON file (IlFunction schema, docs/utp-il.md)
+        #[arg(short, long)]
+        spec: String,
+        /// Comma-separated integer arguments, aligned with params by position
+        #[arg(short, long, default_value = "")]
+        args: String,
+        /// Output format: text (default) or json
+        #[arg(long, default_value = "text")]
+        output: String,
+    },
     /// Verify a cross-paradigm UTP refinement chain S1 ⊑ S2 ⊑ … ⊑ Sn
     /// via the unified predicate layer (v0.7.0).
     /// Each element is a path to a Design or StateMachine JSON spec file.
@@ -541,6 +555,74 @@ fn main() -> Result<()> {
             emit_report(&report, &output, &spec, &sarif_out);
             cache::record(&spec, Some(&imp), "csp-refine", report.passed, no_cache);
             if !report.passed { std::process::exit(1); }
+        }
+        Commands::IlRun { spec, args, output } => {
+            use il::interp::{run as il_run, Value, InterpOutcome};
+            let json = std::fs::read_to_string(&spec)
+                .map_err(|e| anyhow::anyhow!("Cannot read {}: {}", spec, e))?;
+            let func: il::IlFunction = serde_json::from_str(&json)
+                .map_err(|e| anyhow::anyhow!("IL JSON parse error: {}", e))?;
+            if let Err(errs) = il::validate(&func) {
+                for e in &errs { eprintln!("validation: {}", e); }
+                std::process::exit(2);
+            }
+            // Parse comma-separated integer arguments
+            let arg_vals: Vec<Value> = if args.trim().is_empty() {
+                vec![]
+            } else {
+                args.split(',').enumerate()
+                    .map(|(i, s)| s.trim().parse::<i64>()
+                        .map(|n| Value::Int(n as i128))
+                        .map_err(|_| anyhow::anyhow!("arg[{}] '{}' is not an integer", i, s.trim())))
+                    .collect::<anyhow::Result<Vec<_>>>()?
+            };
+            match il_run(&func, arg_vals) {
+                Err(e) => {
+                    eprintln!("runtime error: {}", e);
+                    std::process::exit(2);
+                }
+                Ok(outcome) => {
+                    match &outcome {
+                        InterpOutcome::Returned(vals) => {
+                            if output == "json" {
+                                let vs: Vec<serde_json::Value> = vals.iter().map(|v| match v {
+                                    Value::Int(n) => serde_json::json!(n),
+                                    Value::Bool(b) => serde_json::json!(b),
+                                    Value::Str(s) => serde_json::json!(s),
+                                    Value::Seq(_) => serde_json::json!("[seq]"),
+                                }).collect();
+                                println!("{}", serde_json::json!({"status":"returned","values":vs}));
+                            } else {
+                                let strs: Vec<String> = vals.iter().map(|v| match v {
+                                    Value::Int(n) => n.to_string(),
+                                    Value::Bool(b) => b.to_string(),
+                                    Value::Str(s) => format!("{:?}", s),
+                                    Value::Seq(v) => format!("[{}]", v.len()),
+                                }).collect();
+                                println!("returned: {}", strs.join(", "));
+                            }
+                        }
+                        InterpOutcome::Refuted { label, reason } => {
+                            if output == "json" {
+                                println!("{}", serde_json::json!({
+                                    "status":"refuted","label":label,"reason":reason
+                                }));
+                            } else {
+                                println!("refuted [{}]: {}", label, reason);
+                            }
+                            std::process::exit(1);
+                        }
+                        InterpOutcome::Unsupported(r) => {
+                            if output == "json" {
+                                println!("{}", serde_json::json!({"status":"unsupported","reason":r}));
+                            } else {
+                                println!("unsupported: {}", r);
+                            }
+                            std::process::exit(3);
+                        }
+                    }
+                }
+            }
         }
         Commands::UnifiedRefine { chain, output } => {
             use unified::compile::{design_to_upred, machine_to_upred};
