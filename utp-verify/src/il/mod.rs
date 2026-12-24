@@ -216,6 +216,20 @@ fn is_minus_one(e: &Expr) -> bool {
     }
 }
 
+/// Compare two non-negative decimal digit strings: true iff a > b.
+/// Leading zeros are ignored; caller guarantees digit-only strings.
+fn bigdec_gt(a: &str, b: &str) -> bool {
+    let a = a.trim_start_matches('0');
+    let b = b.trim_start_matches('0');
+    if a.len() != b.len() { return a.len() > b.len(); }
+    a > b
+}
+
+/// True when `digits` (digit-only, non-negative) represents a non-zero value.
+fn bigdec_nonzero(digits: &str) -> bool {
+    digits.chars().any(|c| c != '0')
+}
+
 /// INT_MIN literal for a given width, as an Expr.
 fn int_min_lit(width: u8) -> Expr {
     Expr::IntLit(-(1i64 << (width - 1)))
@@ -532,10 +546,18 @@ fn walk_seq(stmts: &[Stmt], ctx: &mut Ctx, path: &str, errors: &mut Vec<Validati
                 // body are scoped to the body and do not survive the loop.
                 let div_before_loop = ctx.div_guards.clone();
                 let intmin_before_loop = ctx.intmin_guards.clone();
+                // item 1 (rev4): variables assigned inside the loop body
+                // (including inside If branches) invalidate snapshot guards
+                // that mention them — those guards must not be restored.
+                let mut assigned_in_loop: Vec<String> = Vec::new();
+                collect_assigned_vars(&s.body, &mut assigned_in_loop);
                 walk_seq(&s.body, ctx, &format!("{}.body", here), errors);
                 ctx.open_loops.pop();
                 ctx.div_guards = div_before_loop;
                 ctx.intmin_guards = intmin_before_loop;
+                for v in &assigned_in_loop {
+                    invalidate_guards_for(v, ctx);
+                }
                 ctx.closed_loops.insert(s.var.clone());
             }
             Stmt::Check(c) => {
@@ -674,30 +696,30 @@ fn scan_expr(e: &Expr, ctx: &Ctx, path: &str, errors: &mut Vec<ValidationError>,
             }
         }
         BigLit(s) => {
-            // item 2 (rev3): BigLit content must parse as an integer.
-            match s.parse::<i128>() {
-                Err(_) => {
+            // item 2 (rev4): BigLit must be a valid decimal integer string:
+            // optional leading '-', followed by one or more ASCII digits,
+            // no leading '+', spaces, or other characters.
+            let digits = s.strip_prefix('-').unwrap_or(s.as_str());
+            let valid = !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit());
+            if !valid {
+                errors.push(ValidationError {
+                    path: path.into(),
+                    message: format!("BigLit {:?} is not a valid decimal integer string", s),
+                });
+            } else if matches!(ctx.int_rule, IntRule::SafeInt) {
+                // safe_int range check via big-integer string comparison:
+                // |value| > 9007199254740991 (= 2^53 - 1)
+                let abs_str = digits;
+                const LIMIT: &str = "9007199254740991";
+                if bigdec_gt(abs_str, LIMIT) {
                     errors.push(ValidationError {
                         path: path.into(),
                         message: format!(
-                            "BigLit \"{}\" is not a valid integer literal",
+                            "integer literal {} exceeds safe_int range \
+                             ±(2^53−1 = 9007199254740991)",
                             s
                         ),
                     });
-                }
-                Ok(v) => {
-                    if matches!(ctx.int_rule, IntRule::SafeInt)
-                        && v.unsigned_abs() > 9_007_199_254_740_991u128
-                    {
-                        errors.push(ValidationError {
-                            path: path.into(),
-                            message: format!(
-                                "integer literal {} exceeds safe_int range \
-                                 ±(2^53−1 = 9007199254740991)",
-                                s
-                            ),
-                        });
-                    }
                 }
             }
         }
@@ -877,6 +899,24 @@ fn expr_mentions_var(e: &Expr, var: &str) -> bool {
 /// After `Assign(lhs = ...)`, drop every div-guard and INT_MIN guard whose
 /// stored expression mentions `lhs` — the guard no longer holds because
 /// the value it referred to may have changed (audit rev3 item 1).
+/// Collect the set of variables assigned anywhere in `stmts`, including
+/// inside If branches (recursively).  Used to determine which pre-loop
+/// snapshot guards must be dropped after the loop.
+fn collect_assigned_vars(stmts: &[Stmt], out: &mut Vec<String>) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::Assign(a) => {
+                if !out.contains(&a.lhs) { out.push(a.lhs.clone()); }
+            }
+            Stmt::If(s) => {
+                collect_assigned_vars(&s.then_, out);
+                collect_assigned_vars(&s.else_, out);
+            }
+            _ => {}
+        }
+    }
+}
+
 fn invalidate_guards_for(lhs: &str, ctx: &mut Ctx) {
     ctx.div_guards.retain(|_k, expr| !expr_mentions_var(expr, lhs));
     ctx.intmin_guards.retain(|_k, expr| !expr_mentions_var(expr, lhs));
@@ -959,7 +999,12 @@ fn check_div_guards_in(e: &Expr, ctx: &Ctx, path: &str, errors: &mut Vec<Validat
             // A statically non-zero literal needs no runtime guard.
             let divisor_static_nonzero = match b.as_ref() {
                 Expr::IntLit(v) => *v != 0,
-                Expr::BigLit(s) => s.parse::<i64>().map(|v| v != 0).unwrap_or(false),
+                Expr::BigLit(s) => {
+                    let digits = s.strip_prefix('-').unwrap_or(s.as_str());
+                    !digits.is_empty()
+                        && digits.chars().all(|c| c.is_ascii_digit())
+                        && bigdec_nonzero(digits)
+                }
                 _ => false,
             };
             if !divisor_static_nonzero && !ctx.div_guards.contains_key(&dkey) {
@@ -2405,7 +2450,155 @@ mod tests {
             ret2("new_from", "new_to"),
         ];
         let errs = validate(&f).unwrap_err();
-        assert!(errs.iter().any(|e| e.message.contains("not a valid integer literal")));
+        assert!(errs.iter().any(|e| e.message.contains("not a valid decimal integer")));
+    }
+
+    // ── Loop invalidates pre-loop guards (audit rev4 item 1) ──────────
+
+    fn guarded_div_py() -> IlFunction {
+        // Python: Check(s != 0) before the loop, then loop, then Div by s
+        let mut f = transfer_py();
+        f.locals.push(iv("s"));
+        f
+    }
+
+    #[test]
+    fn t04_reject_guard_lost_when_loop_body_assigns_divisor() {
+        // Check(s != 0) → loop assigns s → guard dropped → Div(x, s) rejected
+        let mut f = guarded_div_py();
+        f.body = vec![
+            Stmt::Check(CheckStmt {
+                pred: Pred::Cmp {
+                    lhs: Expr::Var("s".into()),
+                    op: CmpOp::Ne,
+                    rhs: Expr::IntLit(0),
+                },
+                label: "div_guard".into(),
+            }),
+            loop0("i", vec![
+                assign("s", Expr::Var("amount".into())),
+            ]),
+            assign("new_from", Expr::Div(
+                Box::new(Expr::Var("from_balance".into())),
+                Box::new(Expr::Var("s".into())),
+            )),
+            ret2("new_from", "new_to"),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("divisor is not guarded")));
+    }
+
+    #[test]
+    fn t04_reject_guard_lost_when_loop_if_branch_assigns_divisor() {
+        // Guard before loop; If branch inside loop assigns s → guard dropped
+        let mut f = guarded_div_py();
+        f.body = vec![
+            Stmt::Check(CheckStmt {
+                pred: Pred::Cmp {
+                    lhs: Expr::Var("s".into()),
+                    op: CmpOp::Ne,
+                    rhs: Expr::IntLit(0),
+                },
+                label: "div_guard".into(),
+            }),
+            loop0("i", vec![
+                if_amount_gt(
+                    vec![assign("s", Expr::IntLit(1))],
+                    vec![],
+                ),
+            ]),
+            assign("new_from", Expr::Div(
+                Box::new(Expr::Var("from_balance".into())),
+                Box::new(Expr::Var("s".into())),
+            )),
+            ret2("new_from", "new_to"),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("divisor is not guarded")));
+    }
+
+    #[test]
+    fn t04_accept_recheck_after_loop_that_assigns_divisor() {
+        // Guard before loop; loop assigns s; re-Check after loop → accepted
+        let mut f = guarded_div_py();
+        f.body = vec![
+            Stmt::Check(CheckStmt {
+                pred: Pred::Cmp {
+                    lhs: Expr::Var("s".into()),
+                    op: CmpOp::Ne,
+                    rhs: Expr::IntLit(0),
+                },
+                label: "first_guard".into(),
+            }),
+            loop0("i", vec![
+                assign("s", Expr::Var("amount".into())),
+            ]),
+            // re-establish guard after loop
+            Stmt::Check(CheckStmt {
+                pred: Pred::Cmp {
+                    lhs: Expr::Var("s".into()),
+                    op: CmpOp::Ne,
+                    rhs: Expr::IntLit(0),
+                },
+                label: "second_guard".into(),
+            }),
+            assign("new_from", Expr::Div(
+                Box::new(Expr::Var("from_balance".into())),
+                Box::new(Expr::Var("s".into())),
+            )),
+            ret2("new_from", "new_to"),
+        ];
+        assert!(validate(&f).is_ok());
+    }
+
+    #[test]
+    fn t03_reject_c_intmin_guard_lost_when_loop_assigns_dividend() {
+        // C: INT_MIN guard before loop; loop reassigns dividend → guard dropped
+        let mut f = transfer_c();
+        f.locals.push(wv("d", 32));
+        f.body = vec![
+            check_intmin_ne("d", 32),
+            loop0("i", vec![
+                assign("d", Expr::Var("from_balance".into())),
+            ]),
+            assign("new_from", Expr::Div(
+                Box::new(Expr::Var("d".into())),
+                Box::new(Expr::IntLit(-1)),
+            )),
+            Stmt::Return(ReturnStmt {
+                values: vec![Expr::Var("new_from".into())],
+            }),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("INT_MIN")));
+    }
+
+    // ── BigLit decimal validation and safe_int range (audit rev4 item 2) ─
+
+    // 40-digit integer — valid under Python bigint
+    const BIG40: &str = "12345678901234567890123456789012345678901";
+
+    #[test]
+    fn t12_accept_biglit_40digit_python() {
+        let mut f = transfer_py();
+        f.body = vec![
+            assign("new_from", Expr::BigLit(BIG40.into())),
+            ret2("new_from", "new_to"),
+        ];
+        assert!(validate(&f).is_ok());
+    }
+
+    #[test]
+    fn t10_reject_biglit_40digit_safe_int() {
+        // Same 40-digit value under TypeScript safe_int must be rejected
+        let mut f = transfer_ts();
+        f.body = vec![
+            assign("newFrom", Expr::BigLit(BIG40.into())),
+            assign("newTo", Expr::Var("toBalance".into())),
+            ret2("newFrom", "newTo"),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("exceeds safe_int range")));
     }
 
     // ── JSON round-trips still hold ───────────────────────────────────
