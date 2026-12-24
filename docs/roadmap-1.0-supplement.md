@@ -467,6 +467,11 @@ C06、C07 在阶段 1 可用固定上限完全展开；上限覆盖规约允许�
 | P0-8 | 完成 | 8e8653b + ac9ba20 | 代码、Lean 文件、README 措辞全部更新；无 H1/H2 超声明 | 完整 H1/H2 形式化推迟至 P1-3；Rust 源内旧注释待 P1-3 |
 | P0-9 | 完成 | b389c8f + ac9ba20 + d8eba3f | README/docs/roadmap-1.0.md/index.html 均已修正；无"第一个完整机械化实现"声明 | Cargo.toml 描述 + README 能力声明 + 语言分级表 + Lean 条目 + docs 过度声明 |
 | P0-10 | 完成 | 14ae8c2 | `cargo test --features z3_integration` → 63/63（含 `ok_observable_correct_impl_refines` 恢复），`p10_ship_before_pay_does_not_refine_spec`（不通过）、`p10_reordered_states_list_still_refines`（通过） | Machine⊑Machine 先按 spec 状态名序列重编码双方再比较；转移引用未知状态名直接报错 |
+| B1–B2 | 完成 | be499f1 | py/ts：嵌套 for 抛 UNSUPPORTED；循环体修改循环变量抛 UNSUPPORTED；TS 循环体修改 bound 变量抛 UNSUPPORTED；TS let/const 重声明外层变量（if块+循环体）抛 UNSUPPORTED；TS 整数字面量 \|n\| > 2^53 抛 UNSUPPORTED；`if a:`（整数真值）抛 UNSUPPORTED；T26 断言改为期望 TranslationError；`python tools/test_py_translate.py` → 74/74；`python tools/test_ts_translate.py` → 63/63 | py\_translate + ts\_translate 拒绝所有不确定翻译 |
+| B3 | 完成 | be499f1 | `_CondExpr` 泄漏全部转为显式 TranslationError：assign\_then\_add、two\_loops\_assign、assign\_loop\_then\_add\_loop（py+ts）均抛；`python tools/test_e2e_translate.py` → 23/23 | 在累加器和前值处均设保护 |
+| B4 | 完成 | 753e45f | `tools/test_differential.py` 加入仓库；本地运行：py 21 match + 9 rejected(ok)，ts 15 match + 17 rejected(ok)，WRONG/CRASH/VACUOUS/OTHER = 0；`python tools/test_differential.py .` exit 0 | Node ≥ 22.18，需 UTP\_Z3 和 release 二进制 |
+| B5 | 完成 | 4fc9b1b | verify.yml：每个 Python 测试后加 `$LASTEXITCODE` 保护；setup-node@v4 node-version 22.18；test\_project\_scan + test\_differential 加入 CI；删除重复 test\_p07.py 步骤；5 个测试脚本 `_default_z3()`+`_utp_binary()` 跨平台路径 | Linux CI 可用 |
+| B6–B7 | 完成 | （本次）| bench/run\_all.ps1 去重（原3份→1份）；概率规格改用 `Run-Spec-Unsupported`（断言 exit 3）；bench/README.md 成绩改为 "47 通过、3 不支持"；版本号 0.10.0 | 不写 50/50 |
 
 进入新阶段时，把该阶段任务加入此表。
 

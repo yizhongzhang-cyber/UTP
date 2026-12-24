@@ -29,7 +29,9 @@ bench/
 .\bench\run_all.ps1
 ```
 
-Expected output: `50 passed  0 failed  0 skipped`
+Expected output: `47 通过  0 失败  3 不支持  0 跳过  (50 total)`
+
+The three probabilistic specs (`prob_nonneg`, `prob_bounded`, `prob_monotone`) are UNSUPPORTED (exit 3) — probabilistic reasoning is not yet implemented.
 
 Alternatively, use the built-in batch command:
 
