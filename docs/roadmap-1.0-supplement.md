@@ -475,7 +475,7 @@ C06、C07 在阶段 1 可用固定上限完全展开；上限覆盖规约允许�
 | B1-TS-int | 完成 | （本次）| ts\_translate.py：`number` 类型变量用作 if 条件 / `!a` / `a &&` / 三目测试时抛 TranslationError；`boolean` 类型参数不受影响；`tools/test_differential_2.py` → ts if\_int/not\_int/and\_int/tern\_int 均 rejected(ok) | TS 整数真值与 py `if a:` 对齐 |
 | B2-loop-self | 完成 | （本次）| py/ts：`s += s` 在 for 循环体内抛 TranslationError（DX2 自引用累积）；`loop_double` → rejected(ok) | 防止未声明变量 E4 |
 | B4b | 完成 | （本次）| `tools/test_differential_2.py` 加入仓库并入 CI；py 8 match + 11 rejected(ok)，ts 7 match + 15 rejected(ok)，WRONG/OTHER = 0 | 覆盖整数条件、自引用累积等新用例 |
-| P1-1 | 完成 | （本次）| `cargo test` → 113/113；`cargo test --features z3_integration` → 134/134（含 71 个 IL 测试） | `docs/utp-il.md` + `utp-verify/src/il/mod.rs`；类型/编解码/路径敏感校验器全部落地 |
+| P1-1 | 完成 | （本次）| `cargo test` → 119/119；`cargo test --features z3_integration` → 140/140（含 77 个 IL 测试） | `docs/utp-il.md` + `utp-verify/src/il/mod.rs`；类型/编解码/路径敏感守卫（含赋值作废）/BigLit 校验全部落地 |
 | P1-2 | 未开始 | — | — | 依赖 P1-1 |
 | P1-3 | 未开始 | — | — | 可并行；语义文档完成后停下送审 |
 | P1-4 | 未开始 | — | — | 依赖 P1-2 |

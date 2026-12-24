@@ -232,11 +232,13 @@ struct Ctx<'a> {
     /// Loop variables currently in scope (their assignment inside the loop
     /// body is an error, but reference is allowed).
     open_loops: Vec<String>,
-    /// JSON keys of divisor expressions already guarded by a prior Check.
-    div_guards: std::collections::HashSet<String>,
-    /// JSON keys of dividend expressions already guarded against INT_MIN
-    /// (C only, division by -1).
-    intmin_guards: std::collections::HashSet<String>,
+    /// Guarded divisor expressions (div != 0): JSON key → the divisor Expr
+    /// itself, so a later Assign to any variable mentioned inside the Expr can
+    /// invalidate the guard (audit rev3 item 1).
+    div_guards: std::collections::HashMap<String, Expr>,
+    /// Dividend expressions guarded against INT_MIN (C only, / -1):
+    /// JSON key → the dividend Expr, invalidated the same way.
+    intmin_guards: std::collections::HashMap<String, Expr>,
     lang_is_ts: bool,
     int_rule: &'a IntRule,
     n_returns: usize,
@@ -466,6 +468,9 @@ fn walk_seq(stmts: &[Stmt], ctx: &mut Ctx, path: &str, errors: &mut Vec<Validati
                 scan_expr(&a.rhs, ctx, &format!("{}.rhs", here), errors, &mut refs);
                 check_refs(&refs, ctx, &format!("{}.rhs", here), errors);
                 check_div_guards(&a.rhs, ctx, &format!("{}.rhs", here), errors);
+                // item 1 (rev3): invalidate any guard whose guarded expression
+                // mentions the variable being overwritten.
+                invalidate_guards_for(&a.lhs, ctx);
             }
             Stmt::If(s) => {
                 let mut refs = Vec::new();
@@ -488,8 +493,8 @@ fn walk_seq(stmts: &[Stmt], ctx: &mut Ctx, path: &str, errors: &mut Vec<Validati
                 walk_seq(&s.else_, ctx, &format!("{}.else", here), errors);
 
                 // item 1: after If only retain guards that hold on BOTH paths
-                ctx.div_guards.retain(|k| div_after_then.contains(k));
-                ctx.intmin_guards.retain(|k| intmin_after_then.contains(k));
+                ctx.div_guards.retain(|k, _v| div_after_then.contains_key(k));
+                ctx.intmin_guards.retain(|k, _v| intmin_after_then.contains_key(k));
             }
             Stmt::Loop(s) => {
                 if ctx.declared.contains(s.var.as_str()) {
@@ -669,13 +674,26 @@ fn scan_expr(e: &Expr, ctx: &Ctx, path: &str, errors: &mut Vec<ValidationError>,
             }
         }
         BigLit(s) => {
-            if matches!(ctx.int_rule, IntRule::SafeInt) {
-                if let Ok(v) = s.parse::<i128>() {
-                    if v.unsigned_abs() > 9_007_199_254_740_991u128 {
+            // item 2 (rev3): BigLit content must parse as an integer.
+            match s.parse::<i128>() {
+                Err(_) => {
+                    errors.push(ValidationError {
+                        path: path.into(),
+                        message: format!(
+                            "BigLit \"{}\" is not a valid integer literal",
+                            s
+                        ),
+                    });
+                }
+                Ok(v) => {
+                    if matches!(ctx.int_rule, IntRule::SafeInt)
+                        && v.unsigned_abs() > 9_007_199_254_740_991u128
+                    {
                         errors.push(ValidationError {
                             path: path.into(),
                             message: format!(
-                                "integer literal {} exceeds safe_int range ±(2^53−1 = 9007199254740991)",
+                                "integer literal {} exceeds safe_int range \
+                                 ±(2^53−1 = 9007199254740991)",
                                 s
                             ),
                         });
@@ -807,8 +825,63 @@ fn scan_pred(p: &Pred, ctx: &Ctx, path: &str, errors: &mut Vec<ValidationError>,
     }
 }
 
-/// Extract div-by-zero / INT_MIN guards from a Check predicate.
-///
+/// Returns true if `e` contains a reference to variable `var` anywhere.
+fn expr_mentions_var(e: &Expr, var: &str) -> bool {
+    match e {
+        Expr::Var(name) => name == var,
+        Expr::PrimedVar(name) => name == var,
+        Expr::IntLit(_) | Expr::BigLit(_) | Expr::BoolLit(_) | Expr::StrLit(_)
+        | Expr::CharLit(_) | Expr::MachineRef(_) | Expr::EnumVal { .. }
+        | Expr::StateRef { .. } | Expr::IntDiv(_, _) | Expr::FloatLit(_) => false,
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b)
+        | Expr::Mod(a, b) | Expr::StrIndexOf(a, b) | Expr::SeqConcat(a, b)
+        | Expr::StrConcat(a, b) | Expr::BitAnd(a, b) | Expr::BitOr(a, b)
+        | Expr::BitXor(a, b) | Expr::Shl(a, b) | Expr::Shr(a, b)
+        | Expr::SeqNth(a, b) => expr_mentions_var(a, var) || expr_mentions_var(b, var),
+        Expr::Neg(a) | Expr::Abs(a) | Expr::Floor(a) | Expr::Ceil(a)
+        | Expr::StrLen(a) | Expr::SeqLen(a) | Expr::OkVal(a) | Expr::ErrVal(a) => {
+            expr_mentions_var(a, var)
+        }
+        Expr::TupleLit { elems } => elems.iter().any(|c| expr_mentions_var(c, var)),
+        Expr::TupleGet { tup, .. } => expr_mentions_var(tup, var),
+        Expr::FieldGet { rec, .. } => expr_mentions_var(rec, var),
+        Expr::MapGet { map, key, .. } => {
+            expr_mentions_var(map, var) || expr_mentions_var(key, var)
+        }
+        Expr::MapSet { map, key, val } => {
+            expr_mentions_var(map, var) || expr_mentions_var(key, var)
+                || expr_mentions_var(val, var)
+        }
+        Expr::SetAdd { set, elem } => {
+            expr_mentions_var(set, var) || expr_mentions_var(elem, var)
+        }
+        Expr::MapDelete { map, key, sentinel } => {
+            expr_mentions_var(map, var) || expr_mentions_var(key, var)
+                || expr_mentions_var(sentinel, var)
+        }
+        Expr::SetRemove { set, elem } => {
+            expr_mentions_var(set, var) || expr_mentions_var(elem, var)
+        }
+        Expr::StrSubstr(s, start, len) => {
+            expr_mentions_var(s, var) || expr_mentions_var(start, var)
+                || expr_mentions_var(len, var)
+        }
+        Expr::StrReplace(s, from, to) => {
+            expr_mentions_var(s, var) || expr_mentions_var(from, var)
+                || expr_mentions_var(to, var)
+        }
+        Expr::StrAt { s, .. } => expr_mentions_var(s, var),
+    }
+}
+
+/// After `Assign(lhs = ...)`, drop every div-guard and INT_MIN guard whose
+/// stored expression mentions `lhs` — the guard no longer holds because
+/// the value it referred to may have changed (audit rev3 item 1).
+fn invalidate_guards_for(lhs: &str, ctx: &mut Ctx) {
+    ctx.div_guards.retain(|_k, expr| !expr_mentions_var(expr, lhs));
+    ctx.intmin_guards.retain(|_k, expr| !expr_mentions_var(expr, lhs));
+}
+
 /// Extract div-by-zero / INT_MIN guards from a Check predicate.
 ///
 /// Only the Check's top-level condition, or conjuncts of an And-chain, count
@@ -824,19 +897,19 @@ fn harvest_guards(p: &Pred, ctx: &mut Ctx) {
         Cmp { lhs, op: crate::ir::CmpOp::Ne, rhs } => {
             // div-by-zero guard: one side is 0
             if matches!(*rhs, Expr::IntLit(0)) {
-                ctx.div_guards.insert(expr_key(lhs));
+                ctx.div_guards.insert(expr_key(lhs), lhs.clone());
             }
             if matches!(*lhs, Expr::IntLit(0)) {
-                ctx.div_guards.insert(expr_key(rhs));
+                ctx.div_guards.insert(expr_key(rhs), rhs.clone());
             }
             // INT_MIN guard: one side is the INT_MIN literal — record the
             // other side (the dividend expression that must not equal INT_MIN).
             if let IntRule::CheckedC { width } = ctx.int_rule {
                 if expr_matches_int_min(rhs, *width) {
-                    ctx.intmin_guards.insert(expr_key(lhs));
+                    ctx.intmin_guards.insert(expr_key(lhs), lhs.clone());
                 }
                 if expr_matches_int_min(lhs, *width) {
-                    ctx.intmin_guards.insert(expr_key(rhs));
+                    ctx.intmin_guards.insert(expr_key(rhs), rhs.clone());
                 }
             }
         }
@@ -889,7 +962,7 @@ fn check_div_guards_in(e: &Expr, ctx: &Ctx, path: &str, errors: &mut Vec<Validat
                 Expr::BigLit(s) => s.parse::<i64>().map(|v| v != 0).unwrap_or(false),
                 _ => false,
             };
-            if !divisor_static_nonzero && !ctx.div_guards.contains(&dkey) {
+            if !divisor_static_nonzero && !ctx.div_guards.contains_key(&dkey) {
                 errors.push(ValidationError {
                     path: path.into(),
                     message: "division/modulo divisor is not guarded by a prior \
@@ -900,7 +973,7 @@ fn check_div_guards_in(e: &Expr, ctx: &Ctx, path: &str, errors: &mut Vec<Validat
             if let IntRule::CheckedC { width } = ctx.int_rule {
                 if is_minus_one(b) {
                     let akey = expr_key(a);
-                    if !ctx.intmin_guards.contains(&akey) {
+                    if !ctx.intmin_guards.contains_key(&akey) {
                         errors.push(ValidationError {
                             path: path.into(),
                             message: "division by -1 under checked_c requires a prior \
@@ -2177,6 +2250,162 @@ mod tests {
             ret2("newFrom", "newTo"),
         ];
         assert!(validate(&f).is_ok());
+    }
+
+    // ── Guard invalidation on assignment (audit rev3 item 1) ──────────
+
+    #[test]
+    fn t04_reject_guard_invalidated_by_assign_to_zero() {
+        // Check(amount != 0) then amount = 0 then Div by amount → guard gone
+        let mut f = transfer_py();
+        f.body = vec![
+            check_div_ne("amount"),
+            assign("amount", Expr::IntLit(0)),  // param read-only but test needs
+            // actually amount is a param so we use a local to show the pattern
+        ];
+        // amount is a param so we can't assign it; use a local divisor instead
+        let mut f = transfer_py();
+        f.locals.push(iv("divisor"));
+        f.body = vec![
+            Stmt::Check(CheckStmt {
+                pred: Pred::Cmp {
+                    lhs: Expr::Var("divisor".into()),
+                    op: CmpOp::Ne,
+                    rhs: Expr::IntLit(0),
+                },
+                label: "div_guard".into(),
+            }),
+            assign("divisor", Expr::IntLit(0)),
+            assign("new_from", Expr::Div(
+                Box::new(Expr::Var("from_balance".into())),
+                Box::new(Expr::Var("divisor".into())),
+            )),
+            ret2("new_from", "new_to"),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("divisor is not guarded")));
+    }
+
+    #[test]
+    fn t04_reject_guard_invalidated_by_assign_to_another_var() {
+        // Check(x != 0) then x = y then Div by x → guard gone
+        let mut f = transfer_py();
+        f.locals.push(iv("x"));
+        f.body = vec![
+            Stmt::Check(CheckStmt {
+                pred: Pred::Cmp {
+                    lhs: Expr::Var("x".into()),
+                    op: CmpOp::Ne,
+                    rhs: Expr::IntLit(0),
+                },
+                label: "div_guard".into(),
+            }),
+            assign("x", Expr::Var("from_balance".into())),
+            assign("new_from", Expr::Div(
+                Box::new(Expr::Var("from_balance".into())),
+                Box::new(Expr::Var("x".into())),
+            )),
+            ret2("new_from", "new_to"),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("divisor is not guarded")));
+    }
+
+    #[test]
+    fn t04_reject_guard_expr_mentions_assigned_var() {
+        // Guard expr is (x + y) != 0; we assign x; guard must be dropped
+        let mut f = transfer_py();
+        f.locals.push(iv("x"));
+        f.locals.push(iv("denom"));
+        let denom_expr = Expr::Add(
+            Box::new(Expr::Var("x".into())),
+            Box::new(Expr::Var("amount".into())),
+        );
+        f.body = vec![
+            Stmt::Check(CheckStmt {
+                pred: Pred::Cmp {
+                    lhs: denom_expr.clone(),
+                    op: CmpOp::Ne,
+                    rhs: Expr::IntLit(0),
+                },
+                label: "div_guard".into(),
+            }),
+            assign("x", Expr::IntLit(1)),
+            assign("denom", denom_expr.clone()),
+            assign("new_from", Expr::Div(
+                Box::new(Expr::Var("from_balance".into())),
+                Box::new(denom_expr),
+            )),
+            ret2("new_from", "new_to"),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("divisor is not guarded")));
+    }
+
+    #[test]
+    fn t03_reject_c_intmin_guard_invalidated_by_assign() {
+        // C: Check(d != INT_MIN) then d = other_val then d / -1 → guard gone
+        let mut f = transfer_c();
+        f.locals.push(wv("d", 32));
+        f.body = vec![
+            check_intmin_ne("d", 32),
+            assign("d", Expr::Var("from_balance".into())),
+            assign("new_from", Expr::Div(
+                Box::new(Expr::Var("d".into())),
+                Box::new(Expr::IntLit(-1)),
+            )),
+            Stmt::Return(ReturnStmt {
+                values: vec![Expr::Var("new_from".into())],
+            }),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("INT_MIN")));
+    }
+
+    #[test]
+    fn t04_accept_recheck_after_reassign() {
+        // Reassign divisor, then re-Check it, then divide — guard valid again
+        let mut f = transfer_py();
+        f.locals.push(iv("x"));
+        f.body = vec![
+            Stmt::Check(CheckStmt {
+                pred: Pred::Cmp {
+                    lhs: Expr::Var("x".into()),
+                    op: CmpOp::Ne,
+                    rhs: Expr::IntLit(0),
+                },
+                label: "first_guard".into(),
+            }),
+            assign("x", Expr::Var("amount".into())),
+            // guard is now gone — re-establish it
+            Stmt::Check(CheckStmt {
+                pred: Pred::Cmp {
+                    lhs: Expr::Var("x".into()),
+                    op: CmpOp::Ne,
+                    rhs: Expr::IntLit(0),
+                },
+                label: "second_guard".into(),
+            }),
+            assign("new_from", Expr::Div(
+                Box::new(Expr::Var("from_balance".into())),
+                Box::new(Expr::Var("x".into())),
+            )),
+            ret2("new_from", "new_to"),
+        ];
+        assert!(validate(&f).is_ok());
+    }
+
+    // ── BigLit must parse as integer (audit rev3 item 2) ──────────────
+
+    #[test]
+    fn t12_reject_biglit_non_integer_string() {
+        let mut f = transfer_py();
+        f.body = vec![
+            assign("new_from", Expr::BigLit("not_a_number".into())),
+            ret2("new_from", "new_to"),
+        ];
+        let errs = validate(&f).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains("not a valid integer literal")));
     }
 
     // ── JSON round-trips still hold ───────────────────────────────────
