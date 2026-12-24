@@ -25,7 +25,18 @@ HERE  = Path(__file__).resolve().parent
 ROOT  = HERE.parent
 RUN_PY = ROOT / "run.py"
 SCAN_PY = HERE / "project_scan.py"
-Z3_PATH = ROOT / "tools" / "z3-5.5.0-x64-win" / "bin" / "z3.exe"
+
+
+def _default_z3() -> Path:
+    env = os.environ.get("UTP_Z3")
+    if env:
+        return Path(env)
+    if sys.platform == "win32":
+        return ROOT / "tools" / "z3-5.5.0-x64-win" / "bin" / "z3.exe"
+    return ROOT / "tools" / "z3-5.5.0-x64-glibc-2.43" / "bin" / "z3"
+
+
+Z3_PATH = _default_z3()
 
 PASS = "PASS"
 FAIL = "FAIL"
@@ -40,7 +51,8 @@ def check(name: str, cond: bool, msg: str = ""):
 
 def run_cmd(argv, env_extra=None, cwd=None):
     env = os.environ.copy()
-    env["UTP_Z3"] = str(Z3_PATH)
+    if "UTP_Z3" not in env:
+        env["UTP_Z3"] = str(Z3_PATH)
     env["UTP_FAKE_LLM"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"

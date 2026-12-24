@@ -65,7 +65,8 @@ def check(name: str, cond: bool, msg: str = ""):
 
 def run_verify(argv):
     env = os.environ.copy()
-    env["UTP_Z3"] = str(Z3_PATH)
+    if "UTP_Z3" not in env:
+        env["UTP_Z3"] = str(Z3_PATH)
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
     r = subprocess.run([str(VERIFY)] + argv, capture_output=True, text=True,

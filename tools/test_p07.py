@@ -20,10 +20,26 @@ from pathlib import Path
 
 HERE    = Path(__file__).resolve().parent
 ROOT    = HERE.parent
-Z3_PATH = ROOT / "tools" / "z3-5.5.0-x64-win" / "bin" / "z3.exe"
-BIN_REL = ROOT / "utp-verify" / "target" / "release" / "utp-verify.exe"
-BIN_DBG = ROOT / "utp-verify" / "target" / "debug"   / "utp-verify.exe"
-VERIFY  = BIN_REL if BIN_REL.exists() else BIN_DBG
+
+
+def _default_z3() -> Path:
+    env = os.environ.get("UTP_Z3")
+    if env:
+        return Path(env)
+    if sys.platform == "win32":
+        return ROOT / "tools" / "z3-5.5.0-x64-win" / "bin" / "z3.exe"
+    return ROOT / "tools" / "z3-5.5.0-x64-glibc-2.43" / "bin" / "z3"
+
+
+def _utp_binary() -> Path:
+    suffix = ".exe" if sys.platform == "win32" else ""
+    rel = ROOT / "utp-verify" / "target" / "release" / f"utp-verify{suffix}"
+    dbg = ROOT / "utp-verify" / "target" / "debug"   / f"utp-verify{suffix}"
+    return rel if rel.exists() else dbg
+
+
+Z3_PATH = _default_z3()
+VERIFY  = _utp_binary()
 
 PASS = "PASS"
 FAIL = "FAIL"
@@ -38,7 +54,8 @@ def check(name: str, cond: bool, msg: str = ""):
 
 def run_cmd(argv, env_extra=None):
     env = os.environ.copy()
-    env["UTP_Z3"] = str(Z3_PATH)
+    if "UTP_Z3" not in env:
+        env["UTP_Z3"] = str(Z3_PATH)
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
     if env_extra:
