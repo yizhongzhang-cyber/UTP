@@ -48,6 +48,7 @@ jobs:
           Copy-Item -Recurse "examples"             "$dir/examples"
           New-Item -ItemType Directory -Force "$dir/tools" | Out-Null
           Copy-Item "tools\py_translate.py"         "$dir/tools/"
+          Copy-Item "tools\ts_translate.py"         "$dir/tools/"
           Copy-Item "tools\spec_diff.py"            "$dir/tools/"
           Copy-Item "tools\spec_quality.py"         "$dir/tools/"
           Copy-Item "tools\project_scan.py"         "$dir/tools/"
@@ -76,6 +77,7 @@ jobs:
           Copy-Item -Recurse "examples"             "$dir/examples"
           New-Item -ItemType Directory -Force "$dir/tools" | Out-Null
           Copy-Item "tools/py_translate.py"         "$dir/tools/"
+          Copy-Item "tools/ts_translate.py"         "$dir/tools/"
           Copy-Item "tools/spec_diff.py"            "$dir/tools/"
           Copy-Item "tools/spec_quality.py"         "$dir/tools/"
           Copy-Item "tools/project_scan.py"         "$dir/tools/"
@@ -144,6 +146,13 @@ jobs:
 
             You vibe-code in seconds — UTP Verify proves whether the result
             actually does what you said, or hands you a concrete counterexample.
+
+            ### What's new in v0.9.0
+
+            - **TypeScript/JS source translation** (`tools/ts_translate.py`) — deterministic TypeScript function body → UTP Design JSON without an LLM.
+              Supports const/let declarations, compound assignments, if/else chains, bounded for-loops with closed-form accumulation,
+              ternary in return position, and Math.floor/abs/min/max. 63/63 tests; wired into CI smoke and release packaging.
+            - **`synth.py translate` auto-dispatch** — `.ts`/`.js` files route to `ts_translate` automatically; `.py` continues to use `py_translate`.
 
             ### What's new in v0.8.0
 

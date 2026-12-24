@@ -3324,16 +3324,21 @@ def main():
         print(f"Spec written to {args.out}")
 
     elif args.mode == "translate":
-        # Deterministic Python body → UTP Design JSON (no LLM)
+        # Deterministic source body → UTP Design JSON (no LLM)
+        # Dispatches by file extension: .py → py_translate, .ts/.js → ts_translate
         import sys as _sys
         _sys.path.insert(0, str(Path(__file__).parent / "tools"))
-        try:
-            from py_translate import translate_python_function, strip_meta, TranslationError
-        except ImportError as e:
-            raise SystemExit(f"py_translate not found: {e}  (expected at tools/py_translate.py)")
+        file_ext = Path(args.file).suffix.lower()
         spec = json.load(open(args.spec_file)) if args.spec_file else None
         try:
-            impl = translate_python_function(args.file, args.func, spec)
+            if file_ext in (".ts", ".js"):
+                from ts_translate import translate_ts_function as _translate, \
+                    strip_meta, TranslationError
+                impl = _translate(args.file, args.func, spec)
+            else:
+                from py_translate import translate_python_function as _translate, \
+                    strip_meta, TranslationError
+                impl = _translate(args.file, args.func, spec)
             out_dict = strip_meta(impl)
             with open(args.out, "w", encoding="utf-8") as fh:
                 json.dump(out_dict, fh, indent=2)

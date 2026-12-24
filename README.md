@@ -13,9 +13,15 @@
 
 # UTP Verify
 
-**Version 0.8.0**
+**Version 0.9.0**
 
 Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unifying Theories of Programming. Point it at a vibe-coded project; it walks the source tree, understands what the project does, proves each function correct or hands you a Z3 counterexample, and writes a persistent ledger and a self-contained HTML report.
+
+### What's new in 0.9.0
+
+- **TypeScript/JS source translation** (`tools/ts_translate.py`) — deterministic TypeScript function body → UTP Design JSON without an LLM. Supports `const`/`let` declarations, `+=`/`-=`/`*=`/`/=` assignments, `if/else`, bounded `for` loops with closed-form accumulation (same patterns as `py_translate`), ternary in `return` position, and `Math.floor/abs/min/max`. 63/63 tests.
+- **`synth.py translate` auto-dispatch** — `python synth.py translate --file banking.ts --func transfer` now routes `.ts`/`.js` files to `ts_translate` automatically; `.py` files continue to use `py_translate`.
+- **Updated examples** — `examples/banking.ts` extended with `transferBuggy`, `clampedDiscount`, `classify`, `sumRange`, `dotProduct`, `absVal`.
 
 ### What's new in 0.8.0
 
@@ -31,7 +37,6 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 - **`range(a,b)` and nested loops** (`py_translate`) — closed-form sum `m*a + m*(m-1)//2`; nested loop inner delta multiplied by outer count; `len/abs/min/max` as IR primitives. 63/63 tests.
 - **Lean 4 H1/H2 certificates** — `lean/HealthinessCert.lean` proves H1 (`¬ok ⊢ ¬ok'`) and H2-Total (`ok ∧ pre ⊢ ok'`) propositionally; goals closed by `simp_all` or `omega`.
 - **Benchmark suite** — `bench/specs/` expanded to 50 JSON specs covering all paradigms; `batch --dir bench/specs` runs in CI.
-- **Z3 integration tests** — 7 (now 10) end-to-end tests gated behind `--features z3_integration`, including the transfer correct/buggy regression pair that caught the unified-layer false-pass bug.
 
 ### What's new in 0.6.0
 
@@ -64,7 +69,7 @@ Formal verification for AI-generated code, grounded in He Jifeng & Hoare's Unify
 
 <p align="center">
   <a href="https://yizhongzhang-cyber.github.io/UTP/">Website</a> ·
-  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.8.0</a> ·
+  <a href="https://github.com/yizhongzhang-cyber/UTP/releases/latest">Download v0.9.0</a> ·
   <a href="docs/README.md">中文文档</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="docs/RELEASING.md">Releasing</a> ·
@@ -107,8 +112,8 @@ Case 2: Buggy transfer (AI forgot balance check)
 
 Downloads:
 
-- Windows: [utp-verify-v0.8.0-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.8.0/utp-verify-v0.8.0-windows-x64.zip)
-- Linux: [utp-verify-v0.8.0-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.8.0/utp-verify-v0.8.0-linux-x64.tar.gz)
+- Windows: [utp-verify-v0.9.0-windows-x64.zip](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.9.0/utp-verify-v0.9.0-windows-x64.zip)
+- Linux: [utp-verify-v0.9.0-linux-x64.tar.gz](https://github.com/yizhongzhang-cyber/UTP/releases/download/v0.9.0/utp-verify-v0.9.0-linux-x64.tar.gz)
 
 ## Contents
 
