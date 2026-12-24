@@ -49,10 +49,20 @@ if os.name == "nt":
 
 HERE = Path(__file__).parent
 SYNTH    = HERE / "synth.py"
-_RELEASE = HERE / "utp-verify" / "target" / "release" / "utp-verify.exe"
-_DEBUG   = HERE / "utp-verify" / "target" / "debug"   / "utp-verify.exe"
+_EXE_SUFFIX = ".exe" if sys.platform == "win32" else ""
+_RELEASE = HERE / "utp-verify" / "target" / "release" / f"utp-verify{_EXE_SUFFIX}"
+_DEBUG   = HERE / "utp-verify" / "target" / "debug"   / f"utp-verify{_EXE_SUFFIX}"
 VERIFY   = _RELEASE if _RELEASE.exists() else _DEBUG
-Z3_PATH  = HERE / "tools" / "z3-5.5.0-x64-win" / "bin" / "z3.exe"
+
+def _default_z3() -> Path:
+    env = os.environ.get("UTP_Z3")
+    if env:
+        return Path(env)
+    if sys.platform == "win32":
+        return HERE / "tools" / "z3-5.5.0-x64-win" / "bin" / "z3.exe"
+    return HERE / "tools" / "z3-5.5.0-x64-glibc-2.43" / "bin" / "z3"
+
+Z3_PATH  = _default_z3()
 
 PASS = "\033[32m✓\033[0m"
 FAIL = "\033[31m✗\033[0m"
