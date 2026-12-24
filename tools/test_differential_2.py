@@ -61,6 +61,10 @@ TS = {
 "floor_plain": "return Math.floor(a) + Math.floor(-b / 2);",
 "neg_zero_cmp": "if (-a === 0) { return 1; } return 0;",
 "mul_mixed": "return -a * b - -b;",
+"num_eq_true": "if (b === true) { return 1; } return 0;",
+"true_eq_num": "if (true === b) { return 1; } return 0;",
+"num_ne_false": "if (b !== false) { return 1; } return 0;",
+"num_eq_num": "if (b === 2) { return 1; } return 0;",
 }
 wr("t.py", "\n".join(f"def {n}(a: int, b: int) -> int:\n" + "\n".join("    " + l for l in s.split("\n")) for n, s in PY.items()))
 wr("t.ts", "\n".join(f"function {n}(a: number, b: number): number {{ {s} }}" for n, s in TS.items()))
