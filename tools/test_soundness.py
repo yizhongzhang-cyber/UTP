@@ -138,6 +138,10 @@ def run_all():
     check("D2 exits 3", code == 3, f"exit={code}")
     check("D2 never VERIFIED", "VERIFIED" not in out)
     check("D2 says UNSUPPORTED", "UNSUPPORTED" in out)
+    if code != 3:
+        print("---- D2 pipeline output begin ----")
+        print(out)
+        print("---- D2 pipeline output end ------")
     os.unlink(pyf)
 
     # ── D3: spec-only run must not claim VERIFIED over code ─────────────────
@@ -151,6 +155,10 @@ def run_all():
     check("D3 exits 0", code == 0, f"exit={code}")
     check("D3 never VERIFIED", "VERIFIED" not in out)
     check("D3 says SPEC CONSISTENT", "SPEC CONSISTENT" in out)
+    if code != 0:
+        print("---- D3 pipeline output begin ----")
+        print(out)
+        print("---- D3 pipeline output end ------")
     os.unlink(pyf)
 
     # ── D11: threshold in (0,1) must be UNSUPPORTED (P0-6 landed) ───────────
