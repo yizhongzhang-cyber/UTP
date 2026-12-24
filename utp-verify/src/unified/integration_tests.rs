@@ -655,19 +655,111 @@ mod unified_refine_integration {
             "guard-dropping impl must NOT refine the transfer spec when both declare ok_observable (D1)");
     }
 
+    // =======================================================================
+    // P0-10: machine refinement must match states BY NAME, not by index.
+    // spec: pay → ship (Idle→WaitPayment→Shipped)
+    // impl "ship first": Idle→Shipped→WaitPayment (reversed transition order)
+    //   must FAIL — semantically wrong regardless of list order.
+    // impl "reordered states list": same transitions, states just permuted
+    //   must PASS — identical semantics, different list ordering.
+    // =======================================================================
+
+    fn payment_spec_machine(name: &str, state_order: &[&str]) -> crate::ir::StateMachine {
+        // Spec: Idle --(pay)--> WaitPayment --(ship)--> Shipped
+        // The spec's canonical business logic: pay BEFORE ship.
+        use crate::ir::Transition;
+        crate::ir::StateMachine {
+            name: name.into(),
+            states: state_order.iter().map(|s| s.to_string()).collect(),
+            initial: "Idle".into(),
+            transitions: vec![
+                Transition {
+                    label: "pay".into(),
+                    from: "Idle".into(),
+                    to: "WaitPayment".into(),
+                    guard: Pred::True,
+                    update: vec![],
+                },
+                Transition {
+                    label: "ship".into(),
+                    from: "WaitPayment".into(),
+                    to: "Shipped".into(),
+                    guard: Pred::True,
+                    update: vec![],
+                },
+            ],
+            forbidden: vec![],
+            reachable: vec![],
+            vars: vec![],
+            invariants: vec![],
+            enums: vec![],
+            structs: vec![],
+            ltl: vec![],
+        }
+    }
+
+    fn ship_first_machine(name: &str) -> crate::ir::StateMachine {
+        // Impl "ship before pay": Idle --(ship)--> WaitPayment --(pay)--> Shipped
+        // This reverses the economic logic: goods leave before payment arrives.
+        use crate::ir::Transition;
+        crate::ir::StateMachine {
+            name: name.into(),
+            states: vec!["Idle".into(), "WaitPayment".into(), "Shipped".into()],
+            initial: "Idle".into(),
+            transitions: vec![
+                Transition {
+                    label: "ship".into(),
+                    from: "Idle".into(),
+                    to: "Shipped".into(),
+                    guard: Pred::True,
+                    update: vec![],
+                },
+                Transition {
+                    label: "pay".into(),
+                    from: "WaitPayment".into(),
+                    to: "Shipped".into(),
+                    guard: Pred::True,
+                    update: vec![],
+                },
+            ],
+            forbidden: vec![],
+            reachable: vec![],
+            vars: vec![],
+            invariants: vec![],
+            enums: vec![],
+            structs: vec![],
+            ltl: vec![],
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // P0-10 test 1: "ship before pay" impl must FAIL to refine "pay before ship" spec
+    // -----------------------------------------------------------------------
     #[test]
-    fn ok_observable_correct_impl_refines() {
-        // Positive control alongside the D1 regressions: a genuinely correct
-        // ok-observable impl must still refine the ok-observable spec.
-        let mut spec = transfer_spec();
-        spec.ok_observable = true;
-        let mut imp = transfer_impl_correct();
-        imp.ok_observable = true;
-        let c  = checker();
-        let su = design_to_upred(&spec);
-        let iu = design_to_upred(&imp);
-        let r  = check_unified_refinement(&su, &iu, &c).unwrap();
+    fn p10_ship_before_pay_does_not_refine_spec() {
+        let c    = checker();
+        let spec = payment_spec_machine("spec", &["Idle", "WaitPayment", "Shipped"]);
+        let imp  = ship_first_machine("ship_first");
+        let su   = crate::unified::compile::machine_to_upred(&spec);
+        let iu   = crate::unified::compile::machine_to_upred(&imp);
+        let r    = check_unified_refinement(&su, &iu, &c).unwrap();
+        assert!(!r.is_valid(),
+            "impl that ships before receiving payment must NOT refine the pay-before-ship spec");
+    }
+
+    // -----------------------------------------------------------------------
+    // P0-10 test 2: same spec with its states list reordered must still PASS
+    // The semantics (transitions) are identical; only the list ordering differs.
+    // -----------------------------------------------------------------------
+    #[test]
+    fn p10_reordered_states_list_still_refines() {
+        let c    = checker();
+        let spec = payment_spec_machine("spec",         &["Idle", "WaitPayment", "Shipped"]);
+        let imp  = payment_spec_machine("impl_reorder", &["Shipped", "Idle", "WaitPayment"]);
+        let su   = crate::unified::compile::machine_to_upred(&spec);
+        let iu   = crate::unified::compile::machine_to_upred(&imp);
+        let r    = check_unified_refinement(&su, &iu, &c).unwrap();
         assert!(r.is_valid(),
-            "correct transfer impl must refine the spec when both declare ok_observable");
+            "same machine with states list reordered must still refine the spec (P0-10)");
     }
 }

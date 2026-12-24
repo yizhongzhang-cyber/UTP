@@ -96,22 +96,46 @@ pub fn design_to_upred(d: &Design) -> UPred {
 /// Healthiness conjuncts: the machine's per-state invariants, expressed as
 /// guards over the observation space — refinement checks that the impl's
 /// transition predicate implies the spec's invariant predicate.
+///
+/// P0-10: state names must map to SMT integers through ONE canonical order
+/// shared by both sides of a refinement. `machine_to_upred` uses the
+/// machine's own `states` list; `machine_to_upred_with_order` lets the
+/// refinement checker hand in the spec's ordering so that `state = k` means
+/// the same NAMED state in both predicates. Comparing raw per-machine
+/// indices let a permuted states list break identical machines and let a
+/// reversed transition under a permuted list alias the spec's encoding.
 pub fn machine_to_upred(m: &StateMachine) -> UPred {
+    machine_to_upred_with_order(m, &[])
+}
+
+/// Compile a machine with an explicit canonical state ordering (P0-10).
+/// Names absent from `state_order` fall back to the machine's own list, so
+/// a malformed spec never silently collapses two distinct states onto one
+/// index.
+pub fn machine_to_upred_with_order(m: &StateMachine, state_order: &[String]) -> UPred {
     let mut vars: Vec<ObsVar> = vec![ObsVar { name: "__state".into(), ty: Ty::Int }];
     for v in &m.vars {
         vars.push(ObsVar { name: v.name.clone(), ty: v.ty.clone() });
     }
     let obs = ObsSpace::new(vars, false);
 
+    // Effective name → index map: caller-supplied canonical order first,
+    // then any machine-local names it does not cover.
+    let mut effective: Vec<String> = state_order.to_vec();
+    for s in &m.states {
+        if !effective.iter().any(|x| x == s) {
+            effective.push(s.clone());
+        }
+    }
+    let idx_of = |name: &str| -> Option<usize> {
+        effective.iter().position(|s| s == name)
+    };
+
     // Step predicate: disjunction of per-transition guarded steps.
     let mut branches: Vec<Pred> = Vec::new();
     for t in &m.transitions {
-        let from_idx = m
-            .state_index(&t.from)
-            .unwrap_or(0) as i64;
-        let to_idx = m
-            .state_index(&t.to)
-            .unwrap_or(0) as i64;
+        let from_idx = idx_of(&t.from).unwrap_or(0) as i64;
+        let to_idx   = idx_of(&t.to).unwrap_or(0) as i64;
 
         // One step: state = from ∧ guard ∧ state' = to ∧ updates.
         let state_is_from = Pred::Cmp {

@@ -167,8 +167,53 @@ fn machine_refinement_check(
     im:      &crate::ir::StateMachine,
     checker: &SmtChecker,
 ) -> Result<RefinementResult> {
-    // ── 1. Step-relation predicate implication ──────────────────────────────
-    let mut result = predicate_implication_check(spec, imp, checker)?;
+    // ── 0. P0-10: state correspondence must be by NAME ──────────────────────
+    // Recompile BOTH sides against the spec's canonical state ordering so
+    // the integer encoding of `__state` means the same named state in each
+    // predicate. Comparing each machine's own positional indices let a
+    // permuted states list defeat identical machines and let a reversed
+    // transition alias the spec's encoding (ship-before-pay passing as
+    // pay-before-ship).
+    //
+    // Also reject impl transitions that name states absent from the impl's
+    // own `states` list — under index matching such typos silently encoded
+    // as index 0 and could pass refinement.
+    for t in &im.transitions {
+        if im.state_index(&t.from).is_none() {
+            return Err(anyhow::anyhow!(
+                "impl machine '{}' transition '{}' references unknown source state '{}'",
+                im.name, t.label, t.from
+            ));
+        }
+        if im.state_index(&t.to).is_none() {
+            return Err(anyhow::anyhow!(
+                "impl machine '{}' transition '{}' references unknown target state '{}'",
+                im.name, t.label, t.to
+            ));
+        }
+    }
+    for t in &sm.transitions {
+        if sm.state_index(&t.from).is_none() {
+            return Err(anyhow::anyhow!(
+                "spec machine '{}' transition '{}' references unknown source state '{}'",
+                sm.name, t.label, t.from
+            ));
+        }
+        if sm.state_index(&t.to).is_none() {
+            return Err(anyhow::anyhow!(
+                "spec machine '{}' transition '{}' references unknown target state '{}'",
+                sm.name, t.label, t.to
+            ));
+        }
+    }
+
+    use crate::unified::compile::machine_to_upred_with_order;
+    let canonical = sm.states.clone();
+    let spec_u = machine_to_upred_with_order(sm, &canonical);
+    let imp_u  = machine_to_upred_with_order(im, &canonical);
+
+    // ── 1. Step-relation predicate implication (name-aligned encodings) ────
+    let mut result = predicate_implication_check(&spec_u, &imp_u, checker)?;
 
     // ── 2. Initial-state name equality ──────────────────────────────────────
     if sm.initial != im.initial {
@@ -203,6 +248,7 @@ fn machine_refinement_check(
         return Ok(result);
     }
 
+    let _ = (spec, imp);
     Ok(result)
 }
 
