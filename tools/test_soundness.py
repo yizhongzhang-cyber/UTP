@@ -159,12 +159,12 @@ def run_all():
               f"exit={code} — flip expectation to exit 3 in P0-6")
     os.unlink(prob)
 
-    # ── P0-3: --from-source dispatch by extension ───────────────────────────
-    # E1a: .ts dispatch is gated to UNSUPPORTED until the TS translator's
-    # stage-0 soundness defects (D9/D10, see tools/test_ts_translate.py) are
-    # fixed by P0-5. Routing an unsound translation into run.py could produce
-    # a false PROVED, so the gate itself is the correct stage-0 behaviour.
-    print("E1a: .ts from-source → UNSUPPORTED exit 3 (gated until P0-5)")
+    # ── P0-5: --from-source dispatch for .ts (gate opened) ─────────────────
+    # E1a: .ts dispatch is now live (P0-5 fixed D5-D10 in ts_translate.py).
+    # Expect exit 0 (PROVED) or 1 (REFUTED) — never 3 (UNSUPPORTED).
+    # The pipeline must say "Translating .ts" and must never say "VERIFIED"
+    # (the old pre-P0-2 vocabulary) or "UNSUPPORTED".
+    print("E1a: .ts from-source → translation runs (P0-5 gate opened)")
     tsf = tmp_file(
         "export function transfer(from_balance: number, to_balance: number,"
         " amount: number): [number, number] {\n"
@@ -177,8 +177,9 @@ def run_all():
          "--req", "transfer moves amount", "--from-source",
          "--no-lean", "--no-explain"],
         env_extra={"UTP_FAKE_LLM": "1"})
-    check("E1a ts gated exit 3", code == 3, f"exit={code}")
-    check("E1a ts says UNSUPPORTED", "UNSUPPORTED" in out)
+    check("E1a ts exit 0 or 1", code in (0, 1), f"exit={code}")
+    check("E1a ts says Translating .ts", "Translating .ts" in out, out[:120])
+    check("E1a ts never UNSUPPORTED", "UNSUPPORTED" not in out)
     check("E1a ts never VERIFIED", "VERIFIED" not in out)
     os.unlink(tsf)
 

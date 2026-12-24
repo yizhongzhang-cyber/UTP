@@ -513,41 +513,39 @@ def main():
             abort(f"intent inference failed: {e}")
 
     # ── Deterministic source → impl Design (--from-source) ─────────────────
-    # P0-3 dispatch: .py is wired; .ts/.js is recognised but GATED until the
-    # TS translator's stage-0 soundness defects (D9 float literals, D10 `/`
-    # as integer division — see tools/test_ts_translate.py) are fixed by
-    # roadmap task P0-5. Anything else is unsupported outright. Every
-    # unsupported path exits 3 (UNSUPPORTED), never a silent VERIFIED.
+    # P0-5 dispatch: .py wired (py_translate) + .ts/.js wired (ts_translate,
+    # soundness defects D5-D10 fixed by P0-5). Anything else unsupported.
+    # Every unsupported path exits 3 (UNSUPPORTED), never a silent VERIFIED.
     impl_path = args.impl or ""
     impl_is_temp = False
     _translation_error: str = ""   # non-empty signals D2: failed translation
     if args.from_source:
         sys.path.insert(0, str(HERE / "tools"))
         _ext = Path(args.file).suffix.lower()
-        if _ext in (".ts", ".js"):
-            print(
-                f"\n{FAIL} UNSUPPORTED: {_ext} source translation exists "
-                f"(tools/ts_translate.py) but is gated until its soundness "
-                f"defects D9/D10 are fixed by roadmap task P0-5 — routing an "
-                f"unsound translation here could produce a false PROVED.",
-                flush=True,
-            )
-            sys.exit(3)
-        if _ext != ".py":
+        if _ext == ".py":
+            try:
+                from py_translate import translate_python_function as _translate_fn, \
+                    strip_meta, TranslationError
+            except ImportError as e:
+                print(f"\n{FAIL} UNSUPPORTED: py_translate unavailable: {e}", flush=True)
+                sys.exit(3)
+            step("Translating .py body → impl Design (deterministic, no LLM)")
+        elif _ext in (".ts", ".js"):
+            try:
+                from ts_translate import translate_ts_function as _translate_fn, \
+                    strip_meta, TranslationError
+            except ImportError as e:
+                print(f"\n{FAIL} UNSUPPORTED: ts_translate unavailable: {e}", flush=True)
+                sys.exit(3)
+            step(f"Translating {_ext} body → impl Design (deterministic, no LLM)")
+        else:
             lang_name = _ext.lstrip(".") or "unknown"
             print(
                 f"\n{FAIL} UNSUPPORTED: source translation is not supported for "
-                f"{lang_name!r} files yet. Supported: .py",
+                f"{lang_name!r} files yet. Supported: .py .ts .js",
                 flush=True,
             )
             sys.exit(3)
-        try:
-            from py_translate import translate_python_function as _translate_fn, \
-                strip_meta, TranslationError
-        except ImportError as e:
-            print(f"\n{FAIL} UNSUPPORTED: py_translate unavailable: {e}", flush=True)
-            sys.exit(3)
-        step("Translating .py body → impl Design (deterministic, no LLM)")
 
     print(f"\n{'='*55}")
     print(f"  UTP Verifier — {args.func}  ({Path(args.file).name})")
@@ -662,7 +660,7 @@ def main():
         # --from-source: translate body to impl, then refine-check (P0-2/P0-3)
         if args.from_source:
             _ext = Path(args.file).suffix.lower()
-            step(f"Translating {_ext} body → impl Design (_translate_fn)")
+            step(f"Translating {_ext} body → impl Design (deterministic, no LLM)")
             try:
                 spec_data = json.loads(spec_path.read_text(encoding="utf-8")) if spec else None
                 impl_design = _translate_fn(args.file, args.func, spec_data)
