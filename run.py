@@ -513,12 +513,26 @@ def main():
             abort(f"intent inference failed: {e}")
 
     # ── Deterministic source → impl Design (--from-source) ─────────────────
+    # P0-3 dispatch: .py is wired; .ts/.js is recognised but GATED until the
+    # TS translator's stage-0 soundness defects (D9 float literals, D10 `/`
+    # as integer division — see tools/test_ts_translate.py) are fixed by
+    # roadmap task P0-5. Anything else is unsupported outright. Every
+    # unsupported path exits 3 (UNSUPPORTED), never a silent VERIFIED.
     impl_path = args.impl or ""
     impl_is_temp = False
     _translation_error: str = ""   # non-empty signals D2: failed translation
     if args.from_source:
         sys.path.insert(0, str(HERE / "tools"))
         _ext = Path(args.file).suffix.lower()
+        if _ext in (".ts", ".js"):
+            print(
+                f"\n{FAIL} UNSUPPORTED: {_ext} source translation exists "
+                f"(tools/ts_translate.py) but is gated until its soundness "
+                f"defects D9/D10 are fixed by roadmap task P0-5 — routing an "
+                f"unsound translation here could produce a false PROVED.",
+                flush=True,
+            )
+            sys.exit(3)
         if _ext != ".py":
             lang_name = _ext.lstrip(".") or "unknown"
             print(
