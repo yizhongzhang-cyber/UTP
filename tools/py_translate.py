@@ -509,8 +509,14 @@ def _stmts_to_paths(stmts: list, symtab: dict, path_cond: list) -> list:
                 f"Unsupported statement {type(stmt).__name__} — cannot translate"
             )
 
-    # Fell off the end without a return
-    return paths
+    # Any path that reaches this point falls off the end of the statement
+    # list without a `return` (D8).  A translated function must return on
+    # every path — a missing else branch or trailing fall-through would be
+    # silently dropped otherwise, producing an unsound postcondition.
+    raise TranslationError(
+        "Function may fall through without returning a value on every path — "
+        "missing return or missing else branch (D8)"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -548,14 +554,20 @@ def _parse_range_head(iter_node, symtab: dict):
             f"got {ast.dump(iter_node)[:60]}"
         )
     args = iter_node.args
+    def clamp_nonneg(raw_ir):
+        # max(0, raw) = (raw + |raw|) // 2 — sound for any integer raw.
+        return {"IntDiv": [{"Add": [copy.deepcopy(raw_ir),
+                                    {"Abs": [copy.deepcopy(raw_ir)]}]},
+                           {"IntLit": 2}]}
     if len(args) == 1:
         end_ir   = _expr_to_ir(args[0], symtab)
         start_ir = {"IntLit": 0}
-        count_ir = end_ir           # count = n (alias, not shared mutable)
+        count_ir = clamp_nonneg(end_ir)          # count = max(0, n)
     elif len(args) == 2:
         start_ir = _expr_to_ir(args[0], symtab)
         end_ir   = _expr_to_ir(args[1], symtab)
-        count_ir = {"Sub": [copy.deepcopy(end_ir), copy.deepcopy(start_ir)]}
+        raw      = {"Sub": [copy.deepcopy(end_ir), copy.deepcopy(start_ir)]}
+        count_ir = clamp_nonneg(raw)             # count = max(0, b-a)
     elif len(args) == 3:
         step = args[2]
         if not (isinstance(step, ast.Constant) and step.value == 1):
@@ -564,7 +576,8 @@ def _parse_range_head(iter_node, symtab: dict):
             )
         start_ir = _expr_to_ir(args[0], symtab)
         end_ir   = _expr_to_ir(args[1], symtab)
-        count_ir = {"Sub": [copy.deepcopy(end_ir), copy.deepcopy(start_ir)]}
+        raw      = {"Sub": [copy.deepcopy(end_ir), copy.deepcopy(start_ir)]}
+        count_ir = clamp_nonneg(raw)
     else:
         raise TranslationError(
             f"range() with {len(args)} arguments is not supported"
@@ -641,8 +654,37 @@ def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
                 return tri
             return {"Add": [m_a, tri]}
 
+        # Triangular sums for D6:
+        #   tri_minus(m) = m*(m-1)//2  (sum k for k=0..m-1, v not yet updated)
+        #   tri_plus(m)  = m*(m+1)//2  (sum k+1 for k=0..m-1, v already updated)
+        def tri_minus(m_ir):
+            return {"IntDiv": [
+                {"Mul": [copy.deepcopy(m_ir),
+                         {"Sub": [copy.deepcopy(m_ir), {"IntLit": 1}]}]},
+                {"IntLit": 2}
+            ]}
+        def tri_plus(m_ir):
+            return {"IntDiv": [
+                {"Mul": [copy.deepcopy(m_ir),
+                         {"Add": [copy.deepcopy(m_ir), {"IntLit": 1}]}]},
+                {"IntLit": 2}
+            ]}
+
         # ── Snapshot of symtab before this loop ────────────────────────────
         pre_symtab = copy.deepcopy(symtab)
+        # per_iter[v] = constant per-iteration increment of v when it was
+        # updated by Pattern 1 earlier in the body walk; None when non-const.
+        per_iter = {}  # type: dict[str, object]
+        # updated_in_body: vars already updated earlier in this iteration
+        # (determines whether we use tri_plus or tri_minus for D6 summation).
+        updated_in_body = set()
+        # seen_updates: all vars touched in the body so far (for DX detection).
+        seen_updates = set()
+        per_iter_position = {}  # unused; kept for future ordering checks
+        # eval_sym: pre-loop values, loop-modified vars left symbolic so
+        # cross-variable accumulations (D6) stay detectable.
+        eval_sym = {k: v for k, v in pre_symtab.items()
+                    if k not in loop_modified}
 
         for body_stmt in stmt.body:
             if isinstance(body_stmt, ast.For):
@@ -691,23 +733,64 @@ def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
                         f"Only '+=' is supported inside a for-range loop body "
                         f"(got {type(body_stmt.op).__name__})"
                     )
-                rhs_ir = _expr_to_ir(body_stmt.value, pre_symtab)
-                cur = copy.deepcopy(pre_symtab.get(acc_name, {"Var": acc_name}))
+                rhs_ir = _expr_to_ir(body_stmt.value, eval_sym)
+                # Accumulator base: the running iteration-local value (D5).
+                cur = copy.deepcopy(symtab.get(acc_name,
+                      pre_symtab.get(acc_name, {"Var": acc_name})))
 
                 if not _expr_mentions_var(rhs_ir, loop_var):
-                    # Pattern 1: acc += expr (independent of i) → acc + m*expr
-                    symtab[acc_name] = {"Add": [cur, {"Mul": [copy.deepcopy(count_ir), rhs_ir]}]}
+                    rhs_ref_modified = [mv for mv in loop_modified
+                                        if mv != acc_name
+                                        and _expr_mentions_var(rhs_ir, mv)]
+                    if not rhs_ref_modified:
+                        # Pattern 1: acc += c (c free of i and other modified vars)
+                        symtab[acc_name] = {"Add": [cur, {"Mul": [copy.deepcopy(count_ir),
+                                                                   copy.deepcopy(rhs_ir)]}]}
+                        prev = per_iter.get(acc_name)
+                        per_iter[acc_name] = (copy.deepcopy(rhs_ir) if prev is None
+                                              else {"Add": [copy.deepcopy(prev),
+                                                            copy.deepcopy(rhs_ir)]})
+                    elif (len(rhs_ref_modified) == 1
+                          and rhs_ir == {"Var": rhs_ref_modified[0]}):
+                        # D6: acc += v where v has known constant per-iter delta δv.
+                        ref_var = rhs_ref_modified[0]
+                        delta_v = per_iter.get(ref_var)
+                        if delta_v is None:
+                            raise TranslationError(
+                                f"'{acc_name} += {ref_var}' in for-loop: "
+                                f"per-iteration growth of '{ref_var}' is unknown — "
+                                "cannot produce a closed form")
+                        v0_ir = copy.deepcopy(pre_symtab.get(ref_var, {"Var": ref_var}))
+                        # tri: Σ k  depending on whether v was updated earlier in body
+                        tri = (tri_plus(count_ir) if ref_var in updated_in_body
+                               else tri_minus(count_ir))
+                        sigma = {"Add": [
+                            {"Mul": [copy.deepcopy(count_ir), copy.deepcopy(v0_ir)]},
+                            {"Mul": [copy.deepcopy(delta_v),  copy.deepcopy(tri)]},
+                        ]}
+                        symtab[acc_name] = {"Add": [cur, sigma]}
+                        per_iter[acc_name] = None
+                        updated_in_body.add(acc_name)
+                    else:
+                        raise TranslationError(
+                            f"'{acc_name} += ...' inside for-loop references "
+                            f"loop-modified variable(s) {rhs_ref_modified} in an "
+                            f"unsupported way — cannot produce a closed form")
 
                 elif rhs_ir == {"Var": loop_var}:
                     # Pattern 2: acc += i → acc + (m*a + m*(m-1)//2)
                     symtab[acc_name] = {"Add": [cur, sum_of_loop_var(count_ir, start_ir)]}
+                    per_iter[acc_name] = None
+                    updated_in_body.add(acc_name)
 
                 elif (isinstance(rhs_ir, dict) and "Mul" in rhs_ir
                       and isinstance(rhs_ir["Mul"], list) and len(rhs_ir["Mul"]) == 2):
                     a_ir, b_ir = rhs_ir["Mul"]
-                    if a_ir == {"Var": loop_var} and not _expr_mentions_var(b_ir, loop_var):
+                    if (a_ir == {"Var": loop_var}
+                            and not _expr_mentions_var(b_ir, loop_var)):
                         k_ir = b_ir
-                    elif b_ir == {"Var": loop_var} and not _expr_mentions_var(a_ir, loop_var):
+                    elif (b_ir == {"Var": loop_var}
+                          and not _expr_mentions_var(a_ir, loop_var)):
                         k_ir = a_ir
                     else:
                         raise TranslationError(
@@ -718,28 +801,38 @@ def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
                         "Add": [cur, {"Mul": [copy.deepcopy(k_ir),
                                               sum_of_loop_var(count_ir, start_ir)]}]
                     }
+                    per_iter[acc_name] = None
+                    updated_in_body.add(acc_name)
                 else:
                     raise TranslationError(
                         f"Loop body '{ast.dump(body_stmt)[:80]}' references loop "
                         f"variable '{loop_var}' in an unsupported way"
                     )
+                seen_updates.add(acc_name)
+                updated_in_body.add(acc_name)
 
             elif isinstance(body_stmt, (ast.Assign, ast.AnnAssign)):
                 # Pattern 4: var = expr (loop-var-free, loop-modified-var-free)
                 if isinstance(body_stmt, ast.Assign):
-                    target  = body_stmt.targets[0]
+                    target   = body_stmt.targets[0]
                     val_node = body_stmt.value
                 else:
-                    target  = body_stmt.target
+                    target   = body_stmt.target
                     val_node = body_stmt.value
                 if not isinstance(target, ast.Name):
                     raise TranslationError("Assignment to non-name inside for-loop not supported")
                 var_name = target.id
-                rhs_ir = _expr_to_ir(val_node, pre_symtab)
+                rhs_ir   = _expr_to_ir(val_node, eval_sym)
                 if _expr_mentions_var(rhs_ir, loop_var):
                     raise TranslationError(
                         f"Cannot translate '{var_name} = ...' inside for-loop: "
                         f"RHS references loop variable '{loop_var}'"
+                    )
+                # DX: self-referential assignment (s = s + 1 inside loop)
+                if _expr_mentions_var(rhs_ir, var_name):
+                    raise TranslationError(
+                        f"'{var_name} = {var_name} ...' inside for-loop is "
+                        f"self-referential — use '{var_name} += ...' instead (DX)"
                     )
                 if any(_expr_mentions_var(rhs_ir, mv)
                        for mv in loop_modified if mv != var_name):
@@ -748,6 +841,7 @@ def _apply_for_range(stmt: ast.For, symtab: dict) -> None:
                         f"RHS depends on another loop-modified variable"
                     )
                 symtab[var_name] = rhs_ir
+                per_iter[var_name] = None   # reset kills known delta
 
     finally:
         # Pop from active-loops stack and mark the loop variable as closed.

@@ -335,6 +335,103 @@ function f(n: number): number {
         sys.exit(1)
 
 
+def run_new_defect_tests():
+    """D5-D10 regression tests — added before fixes, expected to FAIL initially."""
+
+    def with_src(src: str, func: str, spec=None):
+        with tempfile.NamedTemporaryFile("w", suffix=".ts", delete=False,
+                                         encoding="utf-8") as f:
+            f.write(src); name = f.name
+        try:
+            return translate_ts_function(name, func, spec)
+        finally:
+            os.unlink(name)
+
+    def clean(src, func, spec=None):
+        return strip_meta(with_src(src, func, spec))
+
+    # ── D5-TS: two increments per iteration ─────────────────────────────
+    print("\nD5-TS: loop body increments twice — both must count")
+    srcD5 = "function twice(n: number): number { let s = 0; for (let i = 0; i < n; i++) { s += 1; s += 1; } return s; }"
+    srcD5o = "function once(n: number): number { let s = 0; for (let i = 0; i < n; i++) { s += 1; } return s; }"
+    p2 = json.dumps(clean(srcD5, "twice")["post"])
+    p1 = json.dumps(clean(srcD5o, "once")["post"])
+    check("D5-TS posts differ", p2 != p1)
+    check("D5-TS extra Mul",    p2.count('"Mul"') == p1.count('"Mul"') + 1,
+          f"once={p1.count(chr(34)+'Mul'+chr(34))} twice={p2.count(chr(34)+'Mul'+chr(34))}")
+
+    # ── D6-TS: cross-variable accumulation ──────────────────────────────
+    print("D6-TS: s += 1; t += s — t must see s's per-iteration growth")
+    srcD6 = "function two(n: number): number { let s = 0; let t = 0; for (let i = 0; i < n; i++) { s += 1; t += s; } return t; }"
+    p6 = json.dumps(clean(srcD6, "two")["post"])
+    check("D6-TS IntDiv present",   '"IntDiv"' in p6, "Σk term needs IntDiv")
+    check("D6-TS multiple Mul",     p6.count('"Mul"') >= 2)
+
+    # ── D7-TS: count clamped for n<0 ───────────────────────────────────
+    print("D7-TS: for(i=0;i<n;i++) count must clamp to max(0,n)")
+    srcD7 = "function loop(n: number, c: number): number { let s = 0; for (let i = 0; i < n; i++) { s += c; } return s; }"
+    srcD7inc = "function loopi(n: number, c: number): number { let s = 0; for (let i = 0; i <= n; i++) { s += c; } return s; }"
+    p7  = json.dumps(clean(srcD7,   "loop")["post"])
+    p7i = json.dumps(clean(srcD7inc,"loopi")["post"])
+    check("D7-TS lt  Abs clamp",  '"Abs"' in p7,  "max(0,n) needs Abs")
+    check("D7-TS lte Abs clamp",  '"Abs"' in p7i, "max(0,n+1) needs Abs")
+
+    # ── D8-TS: fall-through branch rejected ─────────────────────────────
+    print("D8-TS: branch without return raises")
+    srcD8 = "function noret(x: number): number { if (x > 0) { return 1; } }"
+    try:
+        with_src(srcD8, "noret")
+        check("D8-TS fallthrough raises", False, "should have raised")
+    except TranslationError as e:
+        check("D8-TS fallthrough raises", True, str(e)[:60])
+    srcD8c = "function both(x: number): number { if (x > 0) { return 1; } else { return 0; } }"
+    check("D8-TS proper branch ok", clean(srcD8c, "both")["returns"][0]["ty"] == "Int")
+
+    # ── D9: float literal must raise ────────────────────────────────────
+    print("D9: float literals must raise TranslationError")
+    for src_f, label in [
+        ("function f(x: number): number { return x + 2.5; }", "2.5 raises"),
+        ("function f(x: number): number { return 2.5; }",     "bare 2.5 raises"),
+        ("function f(x: number): number { return 1e3; }",     "1e3 raises"),
+    ]:
+        try:
+            with_src(src_f, "f")
+            check(f"D9 {label}", False, "should have raised")
+        except TranslationError as e:
+            check(f"D9 {label}", True, str(e)[:60])
+    # integer literal must NOT raise
+    impl_int = clean("function f(x: number): number { return x + 2; }", "f")
+    check("D9 integer ok", '"IntLit": 2' in json.dumps(impl_int["post"]))
+
+    # ── D10: division outside Math.floor must raise ──────────────────────
+    print("D10: bare division must raise; floor(a/b) must yield IntDiv")
+    for src_d, label in [
+        ("function f(x: number): number { return x / 2; }",          "x/2 raises"),
+        ("function f(a: number, b: number): number { return Math.min(a / 2, b); }", "min(a/2,b) raises"),
+    ]:
+        try:
+            with_src(src_d, "f")
+            check(f"D10 {label}", False, "should have raised")
+        except TranslationError as e:
+            check(f"D10 {label}", True, str(e)[:60])
+    # /= must raise
+    try:
+        with_src("function f(x: number): number { x /= 2; return x; }", "f")
+        check("D10 /= raises", False, "should have raised")
+    except TranslationError as e:
+        check("D10 /= raises", True, str(e)[:60])
+    # Math.floor(a / b) must work
+    impl_floor = clean("function f(x: number, y: number): number { return Math.floor(x / y); }", "f")
+    p_floor = json.dumps(impl_floor["post"])
+    check("D10 floor/div → IntDiv", '"IntDiv"' in p_floor)
+    check("D10 floor/div no raw div error", True)
+    # banking.ts applyDiscount uses Math.floor(price * ... / 100) — must still work
+    impl_ad = strip_meta(translate_ts_function(BANKING, "applyDiscount"))
+    check("D10 banking applyDiscount still works", '"IntDiv"' in json.dumps(impl_ad["post"]))
+
+
 if __name__ == "__main__":
     run_all()
+    run_new_defect_tests()
+
 

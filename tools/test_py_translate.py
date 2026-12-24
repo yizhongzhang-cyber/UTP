@@ -437,6 +437,118 @@ def use_after_loop2(n: int) -> int:
     except TranslationError as e:
         check("T28 post-loop var raises", True, str(e)[:60])
 
+    # ── D5: two increments per iteration must BOTH count ────────────────
+    print("D5: loop body increments twice — both must count")
+    srcD5 = """
+def twice(n: int) -> int:
+    s = 0
+    for i in range(n):
+        s += 1
+        s += 1
+    return s
+"""
+    srcD5_once = """
+def once(n: int) -> int:
+    s = 0
+    for i in range(n):
+        s += 1
+    return s
+"""
+    implD5  = with_src_clean(srcD5, "twice")
+    implD5o = with_src_clean(srcD5_once, "once")
+    p2 = json.dumps(implD5["post"]); p1 = json.dumps(implD5o["post"])
+    check("D5 posts differ",      p2 != p1)
+    check("D5 two Mul increments", p2.count('"Mul"') == p1.count('"Mul"') + 1,
+          f"once={p1.count(chr(34)+'Mul'+chr(34))} twice={p2.count(chr(34)+'Mul'+chr(34))}")
+
+    # ── D6: cross-variable accumulation uses in-loop value ───────────────
+    print("D6: s += 1; t += s — t must see s's per-iteration growth")
+    srcD6 = """
+def two(n: int) -> int:
+    s = 0
+    t = 0
+    for i in range(n):
+        s += 1
+        t += s
+    return t
+"""
+    srcD6_zero = """
+def twoz(n: int) -> int:
+    s = 0
+    t = 0
+    for i in range(n):
+        s += 1
+        t += 0
+    return t
+"""
+    implD6 = with_src_clean(srcD6, "two")
+    p6 = json.dumps(implD6["post"])
+    implD6z = with_src_clean(srcD6_zero, "twoz")
+    check("D6 differs from +=0", json.dumps(implD6["post"]) != json.dumps(implD6z["post"]))
+    check("D6 triangular IntDiv", '"IntDiv"' in p6, "Σk term needs IntDiv")
+    check("D6 m*s0 term present", p6.count('"Mul"') >= 2,
+          "m*pre(s) and Δs*Σk Mul terms must both appear")
+    check("D6 mentions s0 base",  '"IntLit": 0' in p6 and '"IntLit": 1' in p6)
+
+    # ── D7: negative iteration count must clamp to zero ──────────────────
+    print("D7: loop count clamped via max(0, end-start)")
+    srcD7 = """
+def loop(n: int, c: int) -> int:
+    s = 0
+    for i in range(n):
+        s += c
+    return s
+"""
+    srcD7ab = """
+def loopab(a: int, b: int, c: int) -> int:
+    s = 0
+    for i in range(a, b):
+        s += c
+    return s
+"""
+    p7  = json.dumps(with_src_clean(srcD7,   "loop")["post"])
+    p7b = json.dumps(with_src_clean(srcD7ab, "loopab")["post"])
+    check("D7 range(n) Abs clamp",   '"Abs"' in p7,  "count=max(0,n) needs Abs")
+    check("D7 range(n) IntDiv",     '"IntDiv"' in p7)
+    check("D7 range(a,b) Abs clamp",'"Abs"' in p7b, "count=max(0,b-a) needs Abs")
+
+    # ── D8: fall-through branch must be rejected ─────────────────────────
+    print("D8: branch without return raises; both-return control still passes")
+    srcD8 = """
+def noret(x: int) -> int:
+    if x > 0:
+        return 1
+"""
+    try:
+        with_src(srcD8, "noret")
+        check("D8 fallthrough raises", False, "should have raised TranslationError")
+    except TranslationError as e:
+        check("D8 fallthrough raises", True, str(e)[:60])
+    srcD8c = """
+def both(x: int) -> int:
+    if x > 0:
+        return 1
+    else:
+        return 0
+"""
+    implD8c = with_src_clean(srcD8c, "both")
+    check("D8 control translates", len(implD8c["returns"]) == 1)
+
+    # ── extra: self-referencing assignment inside loop is rejected ──────
+    print("DX: s = s + 1 inside loop raises (per-iteration growth, not final value)")
+    srcSelf = """
+def selfref(n: int) -> int:
+    s = 0
+    for i in range(n):
+        s = s + 1
+    return s
+"""
+    try:
+        with_src(srcSelf, "selfref")
+        check("DX self-assign raises", False, "should have raised TranslationError")
+    except TranslationError as e:
+        check("DX self-assign raises", True, str(e)[:60])
+
     # ── summary ───────────────────────────────────────────────────────────────
     total = len(_results)
     passed = sum(_results)

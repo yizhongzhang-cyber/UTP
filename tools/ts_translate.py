@@ -106,7 +106,14 @@ def tokenize(source: str) -> list:
         if kind in ("WS", "LINE", "BLCK"):
             continue
         if kind == "NUM":
-            tokens.append((_TK_NUM, int(float(val)), cur_line))
+            raw = val
+            # D9: float literals (2.5, 1e3, etc.) are not sound as integers.
+            if '.' in raw or 'e' in raw.lower():
+                # Emit a sentinel keyword that _parse_primary will reject with a
+                # clear TranslationError about float literals.
+                tokens.append((_TK_KW, "__float_literal__", cur_line))
+            else:
+                tokens.append((_TK_NUM, int(raw), cur_line))
         elif kind == "STR":
             tokens.append((_TK_STR, val[1:-1], cur_line))
         elif kind == "IDENT":
@@ -492,6 +499,11 @@ class _Parser:
         if self._at(_TK_NUM):
             v = self._val(); self._advance()
             return {"kind": "Num", "value": v}
+        # D9: float literal sentinel emitted by tokenize()
+        if self._at(_TK_KW, "__float_literal__"):
+            raise TranslationError(
+                f"Line {self._line()}: float literal encountered — TS non-integer "
+                "semantics are not supported (D9)")
         if self._at(_TK_KW, "true"):
             self._advance(); return {"kind": "Bool", "value": True}
         if self._at(_TK_KW, "false"):
@@ -605,10 +617,16 @@ def _expr_to_ir(node: dict, symtab: dict):
 
     if kind == "BinOp":
         op = node["op"]
+        # D10: bare division '/' is IEEE 754 in TypeScript — not sound as IntDiv.
+        # Only Math.floor(a / b) is permitted (handled by MathCall below).
+        if op == "/":
+            raise TranslationError(
+                "Operator '/' in expression context is not supported — "
+                "TS '/' is IEEE 754 float division, not integer division. "
+                "Use Math.floor(a / b) for integer division (D10)")
         lhs = _expr_to_ir(node["left"],  symtab)
         rhs = _expr_to_ir(node["right"], symtab)
-        mapping = {"+": "Add", "-": "Sub", "*": "Mul",
-                   "/": "IntDiv", "%": "Mod"}
+        mapping = {"+": "Add", "-": "Sub", "*": "Mul", "%": "Mod"}
         if op not in mapping:
             raise TranslationError(
                 f"Operator '{op}' cannot appear in arithmetic expression context")
@@ -625,7 +643,15 @@ def _expr_to_ir(node: dict, symtab: dict):
         if func == "floor":
             if len(args) != 1:
                 raise TranslationError("Math.floor() requires one argument")
-            return _expr_to_ir(args[0], symtab)
+            # D10: Math.floor(a / b) is the ONLY sound integer division —
+            # rewrite the division node directly into IntDiv.
+            arg = args[0]
+            if (isinstance(arg, dict) and arg.get("kind") == "BinOp"
+                    and arg.get("op") == "/"):
+                a_ir = _expr_to_ir(arg["left"],  symtab)
+                b_ir = _expr_to_ir(arg["right"], symtab)
+                return {"IntDiv": [a_ir, b_ir]}
+            return _expr_to_ir(arg, symtab)
         if func == "abs":
             if len(args) != 1:
                 raise TranslationError("Math.abs() requires one argument")
@@ -696,7 +722,11 @@ def _pred_to_ir(node: dict, symtab: dict):
 # ---------------------------------------------------------------------------
 
 def _augmented_to_binop(op: str) -> str:
-    mapping = {"+=": "Add", "-=": "Sub", "*=": "Mul", "/=": "IntDiv", "%=": "Mod"}
+    # D10: '/=' is IEEE 754 float division — not supported.
+    if op == "/=":
+        raise TranslationError(
+            "Operator '/=' is not supported — TS '/=' is float division (D10)")
+    mapping = {"+=": "Add", "-=": "Sub", "*=": "Mul", "%=": "Mod"}
     if op not in mapping:
         raise TranslationError(f"Unsupported assignment operator '{op}'")
     return mapping[op]
@@ -770,7 +800,13 @@ def _stmts_to_paths(stmts: list, symtab: dict, path_cond: list) -> list:
         else:
             raise TranslationError(f"Unsupported statement kind '{kind}'")
 
-    return paths
+    # Any path that reaches this point falls off the end of the function body
+    # without a return statement (D8).  Raise so the unsound case is rejected
+    # instead of silently producing an empty path list.
+    raise TranslationError(
+        "Function may fall through without returning a value on every path — "
+        "missing return or missing else branch (D8)"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -811,12 +847,20 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
                 f"For-loop test must be '{loop_var} < end' or '{loop_var} <= end'")
         end_ir    = _expr_to_ir(test_node["right"], symtab)
         inclusive = (test_node["op"] == "<=")
-        if inclusive:
-            count_ir = {"Add": [{"Sub": [copy.deepcopy(end_ir),
-                                         copy.deepcopy(start_ir)]},
-                                 {"IntLit": 1}]}
-        else:
-            count_ir = {"Sub": [copy.deepcopy(end_ir), copy.deepcopy(start_ir)]}
+
+        # D7: iteration count must clamp to max(0, c) for negative bounds.
+        # max(0, raw) = (raw + |raw|) // 2 — sound for any integer raw.
+        def clamp_nonneg(raw_ir):
+            return {"IntDiv": [
+                {"Add": [copy.deepcopy(raw_ir), {"Abs": [copy.deepcopy(raw_ir)]}]},
+                {"IntLit": 2}
+            ]}
+        raw_count = ({"Add": [{"Sub": [copy.deepcopy(end_ir),
+                                       copy.deepcopy(start_ir)]},
+                             {"IntLit": 1}]}
+                     if inclusive else
+                     {"Sub": [copy.deepcopy(end_ir), copy.deepcopy(start_ir)]})
+        count_ir = clamp_nonneg(raw_count)
 
         loop_modified: set = set()
         for s in body_stmts:
@@ -834,7 +878,27 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
                 return tri
             return {"Add": [{"Mul": [copy.deepcopy(m_ir), copy.deepcopy(a_ir)]}, tri]}
 
+        # Triangular sums for D6 (see py_translate.py):
+        #   tri_minus(m) = m*(m-1)//2   tri_plus(m) = m*(m+1)//2
+        def tri_minus(m_ir):
+            return {"IntDiv": [
+                {"Mul": [copy.deepcopy(m_ir),
+                         {"Sub": [copy.deepcopy(m_ir), {"IntLit": 1}]}]},
+                {"IntLit": 2}]}
+        def tri_plus(m_ir):
+            return {"IntDiv": [
+                {"Mul": [copy.deepcopy(m_ir),
+                         {"Add": [copy.deepcopy(m_ir), {"IntLit": 1}]}]},
+                {"IntLit": 2}]}
+
         pre_symtab = copy.deepcopy(symtab)
+        # per_iter[v] = constant per-iteration increment of v (None = unknown)
+        per_iter = {}
+        # updated_in_body: vars updated earlier in this iteration (tri choice)
+        updated_in_body = set()
+        # eval_sym: pre-loop values with loop-modified vars left symbolic (D6)
+        eval_sym = {k: v for k, v in pre_symtab.items()
+                    if k not in loop_modified}
 
         for s in body_stmts:
             if s["kind"] == "For":
@@ -842,26 +906,83 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
                 continue
             name = s["name"]
             if s["kind"] == "VarDecl":
-                rhs_ir = _expr_to_ir(s["value"], pre_symtab)
+                rhs_ir = _expr_to_ir(s["value"], eval_sym)
                 if _expr_mentions_var(rhs_ir, loop_var):
                     raise TranslationError(
                         f"'const {name} = ...' in for-loop references loop var '{loop_var}'")
+                if _expr_mentions_var(rhs_ir, name):
+                    raise TranslationError(
+                        f"'const {name} = {name} ...' in for-loop is "
+                        f"self-referential — use '{name} += ...' instead (DX)")
+                if any(_expr_mentions_var(rhs_ir, mv)
+                       for mv in loop_modified if mv != name):
+                    raise TranslationError(
+                        f"'const {name} = ...' in for-loop depends on another "
+                        f"loop-modified variable")
                 symtab[name] = rhs_ir
+                per_iter[name] = None
                 continue
             # Assign
             op = s["op"]
-            rhs_ir = _expr_to_ir(s["value"], pre_symtab)
-            cur = copy.deepcopy(pre_symtab.get(name, {"Var": name}))
+            rhs_ir = _expr_to_ir(s["value"], eval_sym)
+            # D5: chain onto the running iteration-local accumulator.
+            cur = copy.deepcopy(symtab.get(name, pre_symtab.get(name, {"Var": name})))
             if op == "=":
                 if _expr_mentions_var(rhs_ir, loop_var):
                     raise TranslationError(
                         f"'{name} = ...' in for-loop references loop var '{loop_var}'")
+                if _expr_mentions_var(rhs_ir, name):
+                    raise TranslationError(
+                        f"'{name} = {name} ...' in for-loop is "
+                        f"self-referential — use '{name} += ...' instead (DX)")
+                if any(_expr_mentions_var(rhs_ir, mv)
+                       for mv in loop_modified if mv != name):
+                    raise TranslationError(
+                        f"'{name} = ...' in for-loop depends on another "
+                        f"loop-modified variable")
                 symtab[name] = rhs_ir
+                per_iter[name] = None
             elif op == "+=":
                 if not _expr_mentions_var(rhs_ir, loop_var):
-                    symtab[name] = {"Add": [cur, {"Mul": [copy.deepcopy(count_ir), rhs_ir]}]}
+                    rhs_ref_modified = [mv for mv in loop_modified
+                                        if mv != name
+                                        and _expr_mentions_var(rhs_ir, mv)]
+                    if not rhs_ref_modified:
+                        # Pattern 1: acc += c
+                        symtab[name] = {"Add": [cur, {"Mul": [copy.deepcopy(count_ir),
+                                                           copy.deepcopy(rhs_ir)]}]}
+                        prev = per_iter.get(name)
+                        per_iter[name] = (copy.deepcopy(rhs_ir) if prev is None
+                                          else {"Add": [copy.deepcopy(prev),
+                                                        copy.deepcopy(rhs_ir)]})
+                    elif (len(rhs_ref_modified) == 1
+                          and rhs_ir == {"Var": rhs_ref_modified[0]}):
+                        # D6: acc += v with known constant per-iter delta δv
+                        ref_var = rhs_ref_modified[0]
+                        delta_v = per_iter.get(ref_var)
+                        if delta_v is None:
+                            raise TranslationError(
+                                f"'{name} += {ref_var}' in for-loop: "
+                                f"per-iteration growth of '{ref_var}' is unknown — "
+                                "cannot produce a closed form")
+                        v0_ir = copy.deepcopy(pre_symtab.get(ref_var, {"Var": ref_var}))
+                        tri = (tri_plus(count_ir) if ref_var in updated_in_body
+                               else tri_minus(count_ir))
+                        sigma = {"Add": [
+                            {"Mul": [copy.deepcopy(count_ir), copy.deepcopy(v0_ir)]},
+                            {"Mul": [copy.deepcopy(delta_v),  copy.deepcopy(tri)]},
+                        ]}
+                        symtab[name] = {"Add": [cur, sigma]}
+                        per_iter[name] = None
+                    else:
+                        raise TranslationError(
+                            f"'{name} += ...' in for-loop references "
+                            f"loop-modified variable(s) {rhs_ref_modified} in an "
+                            f"unsupported way — cannot produce a closed form")
                 elif rhs_ir == {"Var": loop_var}:
+                    # Pattern 2: acc += i
                     symtab[name] = {"Add": [cur, sum_of_loop_var(count_ir, start_ir)]}
+                    per_iter[name] = None
                 elif (isinstance(rhs_ir, dict) and "Mul" in rhs_ir
                       and isinstance(rhs_ir["Mul"], list) and len(rhs_ir["Mul"]) == 2):
                     a_ir_m, b_ir_m = rhs_ir["Mul"]
@@ -872,14 +993,17 @@ def _apply_for_range(stmt: dict, symtab: dict) -> None:
                     else:
                         raise TranslationError(
                             f"acc += k*i: both sides reference loop var '{loop_var}'")
+                    # Pattern 3: acc += k*i
                     symtab[name] = {"Add": [cur, {"Mul": [copy.deepcopy(k_ir),
                                                            sum_of_loop_var(count_ir, start_ir)]}]}
+                    per_iter[name] = None
                 else:
                     raise TranslationError(
                         f"'{name} += ...' in for-loop references '{loop_var}' in unsupported way")
             else:
                 raise TranslationError(
                     f"Only '+=' and '=' are supported inside for-loop body (got '{op}')")
+            updated_in_body.add(name)
     finally:
         _LOOP_CTX["stack"].pop()
         _LOOP_CTX["closed"].add(loop_var)
