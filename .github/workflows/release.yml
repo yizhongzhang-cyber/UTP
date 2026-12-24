@@ -147,16 +147,15 @@ jobs:
             You vibe-code in seconds — UTP Verify proves whether the result
             actually does what you said, or hands you a concrete counterexample.
 
-            ### What's new in v1.0.0
+            ### What's new in v0.10.0
 
             - **Machine⊑Machine strengthened** — unified refinement for state-machine pairs now checks
               initial-state equality, forbidden-state containment (spec ⊆ impl), and the Z3 step-relation
               implication over a corrected disjunctive step encoding (∨ over guarded steps), which fixes
               the unsound conjunction-of-implications encoding for stricter guards.
-            - **Concurrent and Protocol compilers** — `concurrent_to_upred` (interleaving semantics,
-              namespaced `__state_<component>` variables) and `protocol_to_upred` (UTP sequential-composition
-              compatibility: `producer.post ⇒ consumer.pre`) complete paradigm coverage in the unified layer.
-            - **58 tests** (42 unit + 16 Z3 integration) all passing in CI.
+            - **Concurrent and Protocol predicates (library only)** — `concurrent_to_upred` and
+              `protocol_to_upred` compile those IRs into the unified predicate layer, with unit tests.
+              Not yet wired into any CLI command. Cross-paradigm refinement remains advisory.
 
             ### What's new in v0.9.0
 

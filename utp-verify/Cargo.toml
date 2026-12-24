@@ -1,8 +1,8 @@
 [package]
 name = "utp-verify"
-version = "1.0.0"
+version = "0.10.0"
 edition = "2021"
-description = "UTP-based refinement verification for AI-generated Python code"
+description = "UTP-based formal verification tool"
 
 [features]
 # Gate Z3-calling integration tests behind a feature flag so
