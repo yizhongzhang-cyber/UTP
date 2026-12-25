@@ -462,6 +462,93 @@ def cases_go():
                           "body": [asgn("s", add(var("s"), lit(1)))]}},
                 ret("s")]),
          [(max32, 1), (2, 1), (0, 3)]),
+
+        # Loop body: If (i+1) < n — loop-variable width
+        ("go_loop_body_if_i_plus_1",
+         "var n int32 = int32(_args[0])\n"
+         "r := int32(0)\n"
+         "for i := int32(0); i < n; i++ { if i+1 < n { r++ } }\n"
+         "fmt.Println(r)",
+         il_fn("loop_if", "go", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("n",32)], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"Loop": {"var":"i", "start": lit(0), "end": var("n"), "inclusive": False,
+                          "body":[{"If":{"cond": cmp(add(var("i"),lit(1)),"Lt",var("n")),
+                                        "then":[asgn("r",add(var("r"),lit(1)))],"else":[]}}]}},
+                ret("r")]),
+         [(3,), (1,), (0,)]),
+
+        # Loop body: Check (i+1)>0 — loop-variable width (ref uses panic; go template imports only fmt)
+        ("go_loop_body_check_i_plus_1",
+         "var n int32 = int32(_args[0])\n"
+         "r := int32(0)\n"
+         "for i := int32(0); i < n; i++ { if i+1 <= 0 { panic(\"nonpos\") }\nr++ }\n"
+         "fmt.Println(r)",
+         il_fn("loop_chk", "go", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("n",32)], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"Loop": {"var":"i", "start": lit(0), "end": var("n"), "inclusive": False,
+                          "body":[chk(cmp(add(var("i"),lit(1)),"Gt",lit(0)),"pos"),
+                                  asgn("r",add(var("r"),lit(1)))]}},
+                ret("r")]),
+         [(3,), (1,)]),
+
+        # Literal arithmetic: If (1+1)==2 uses fn_width
+        ("go_literal_if_add",
+         "r := int32(0)\n"
+         "if 1+1 == 2 { r = 1 }\n"
+         "fmt.Println(r)",
+         il_fn("lit_if", "go", {"kind":"wrap"}, {"kind":"trunc"},
+               [], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"If":{"cond": cmp(add(lit(1),lit(1)),"Eq",lit(2)),
+                       "then":[asgn("r",lit(1))],"else":[]}},
+                ret("r")]),
+         [()]),
+
+        # Literal shift: (1<<31) wraps to INT_MIN → <0
+        # Go: constant int32(1)<<31 is a compile-time overflow, use a variable shift
+        ("go_literal_shl_31",
+         "var one int32 = 1\n"
+         "r := int32(0)\n"
+         "if one<<31 < 0 { r = 1 }\n"
+         "fmt.Println(r)",
+         il_fn("shl_lit", "go", {"kind":"wrap"}, {"kind":"trunc"},
+               [], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"If":{"cond": cmp({"Shl":[lit(1),lit(31)]},"Lt",lit(0)),
+                       "then":[asgn("r",lit(1))],"else":[]}},
+                ret("r")]),
+         [()]),
+
+        # Variable shift + add: (a<<1)+1 > 0
+        ("go_shl_var_add",
+         "var a int32 = int32(_args[0])\n"
+         "r := int32(0)\n"
+         "if a<<1+1 > 0 { r = 1 }\n"
+         "fmt.Println(r)",
+         il_fn("shl_var", "go", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("a",32)], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"If":{"cond": cmp(add({"Shl":[var("a"),lit(1)]},lit(1)),"Gt",lit(0)),
+                       "then":[asgn("r",lit(1))],"else":[]}},
+                ret("r")]),
+         [(1,), (1 << 30,)]),
+
+        # Abs(INT_MIN) wraps to INT_MIN → Abs(a)<0
+        ("go_abs_int_min_lt_zero",
+         "var a int32 = int32(_args[0])\n"
+         "r := int32(0)\n"
+         "abs := a; if abs < 0 { abs = -abs }\n"
+         "if abs < 0 { r = 1 }\n"
+         "fmt.Println(r)",
+         il_fn("abs_lt", "go", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("a",32)], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"If":{"cond": cmp({"Abs": var("a")},"Lt",lit(0)),
+                       "then":[asgn("r",lit(1))],"else":[]}},
+                ret("r")]),
+         [(min32,), (-5,), (5,)]),
     ]
 
 def cases_java():
@@ -539,7 +626,120 @@ def cases_java():
                           "body": [asgn("s", add(var("s"), lit(1)))]}},
                 ret("s")]),
          [(max32, 1), (2, 1), (0, 3)]),
+
+        # Loop body: If (i+1) < n — loop-variable width
+        ("java_loop_body_if_i_plus_1",
+         "int n=(int)_args[0];\n"
+         "int r=0;\n"
+         "for(int i=0;i<n;i++){ if(i+1<n){r++;} }\n"
+         "System.out.println(r);",
+         il_fn("loop_if", "java", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("n",32)], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"Loop": {"var":"i", "start": lit(0), "end": var("n"), "inclusive": False,
+                          "body":[{"If":{"cond": cmp(add(var("i"),lit(1)),"Lt",var("n")),
+                                        "then":[asgn("r",add(var("r"),lit(1)))],"else":[]}}]}},
+                ret("r")]),
+         [(3,), (1,), (0,)]),
+
+        # Loop body: Check (i+1)>0 — loop-variable width
+        ("java_loop_body_check_i_plus_1",
+         "int n=(int)_args[0];\n"
+         "int r=0;\n"
+         "for(int i=0;i<n;i++){ if(i+1<=0){System.exit(1);} r++; }\n"
+         "System.out.println(r);",
+         il_fn("loop_chk", "java", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("n",32)], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"Loop": {"var":"i", "start": lit(0), "end": var("n"), "inclusive": False,
+                          "body":[chk(cmp(add(var("i"),lit(1)),"Gt",lit(0)),"pos"),
+                                  asgn("r",add(var("r"),lit(1)))]}},
+                ret("r")]),
+         [(3,), (1,)]),
+
+        # Literal arithmetic: If (1+1)==2 uses fn_width
+        ("java_literal_if_add",
+         "int r=0;\n"
+         "if(1+1==2){r=1;}\n"
+         "System.out.println(r);",
+         il_fn("lit_if", "java", {"kind":"wrap"}, {"kind":"trunc"},
+               [], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"If":{"cond": cmp(add(lit(1),lit(1)),"Eq",lit(2)),
+                       "then":[asgn("r",lit(1))],"else":[]}},
+                ret("r")]),
+         [()]),
+
+        # Literal arithmetic: Check (1+1)!=0
+        ("java_literal_check_add",
+         "int r=5;\n"
+         "if(1+1==0){System.exit(1);}\n"
+         "System.out.println(r);",
+         il_fn("lit_chk", "java", {"kind":"wrap"}, {"kind":"trunc"},
+               [], [wv("r",32)],
+               [chk(cmp(add(lit(1),lit(1)),"Ne",lit(0)),"nonzero"),
+                asgn("r", lit(5)),
+                ret("r")]),
+         [()]),
+
+        # Literal loop bounds: start=0+0, end=1+2
+        ("java_literal_loop_bounds",
+         "int s=0;\n"
+         "for(int i=0+0;i<1+2;i++){s++;}\n"
+         "System.out.println(s);",
+         il_fn("lit_loop", "java", {"kind":"wrap"}, {"kind":"trunc"},
+               [], [wv("s",32)],
+               [asgn("s", lit(0)),
+                {"Loop": {"var":"i",
+                          "start": add(lit(0),lit(0)),
+                          "end":   add(lit(1),lit(2)),
+                          "inclusive": False,
+                          "body":[asgn("s",add(var("s"),lit(1)))]}},
+                ret("s")]),
+         [()]),
+
+        # Literal shift: (1<<31) wraps to INT_MIN → <0
+        ("java_literal_shl_31",
+         "int r=0;\n"
+         "if((1<<31)<0){r=1;}\n"
+         "System.out.println(r);",
+         il_fn("shl_lit", "java", {"kind":"wrap"}, {"kind":"trunc"},
+               [], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"If":{"cond": cmp({"Shl":[lit(1),lit(31)]},"Lt",lit(0)),
+                       "then":[asgn("r",lit(1))],"else":[]}},
+                ret("r")]),
+         [()]),
+
+        # Variable shift + add: (a<<1)+1 > 0
+        ("java_shl_var_add",
+         "int a=(int)_args[0];\n"
+         "int r=0;\n"
+         "if((a<<1)+1>0){r=1;}\n"
+         "System.out.println(r);",
+         il_fn("shl_var", "java", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("a",32)], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"If":{"cond": cmp(add({"Shl":[var("a"),lit(1)]},lit(1)),"Gt",lit(0)),
+                       "then":[asgn("r",lit(1))],"else":[]}},
+                ret("r")]),
+         [(1,), (1 << 30,)]),
+
+        # Abs(INT_MIN) wraps to INT_MIN → Abs(a)<0
+        ("java_abs_int_min_lt_zero",
+         "int a=(int)_args[0];\n"
+         "int r=0;\n"
+         "if(Math.abs(a)<0){r=1;}\n"
+         "System.out.println(r);",
+         il_fn("abs_lt", "java", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("a",32)], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"If":{"cond": cmp({"Abs": var("a")},"Lt",lit(0)),
+                       "then":[asgn("r",lit(1))],"else":[]}},
+                ret("r")]),
+         [(min32,), (-5,), (5,)]),
     ]
+
 
 def cases_c():
     """C checked_c cases.  gcc used for reference."""

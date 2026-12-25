@@ -476,7 +476,7 @@ C06、C07 在阶段 1 可用固定上限完全展开；上限覆盖规约允许�
 | B2-loop-self | 完成 | （本次）| py/ts：`s += s` 在 for 循环体内抛 TranslationError（DX2 自引用累积）；`loop_double` → rejected(ok) | 防止未声明变量 E4 |
 | B4b | 完成 | （本次）| `tools/test_differential_2.py` 加入仓库并入 CI；py 8 match + 11 rejected(ok)，ts 7 match + 15 rejected(ok)，WRONG/OTHER = 0 | 覆盖整数条件、自引用累积等新用例 |
 | P1-1 | 完成 | （本次）| `cargo test` → 125/125；`cargo test --features z3_integration` → 146/146（含 83 个 IL 测试） | `docs/utp-il.md` + `utp-verify/src/il/mod.rs`；类型/编解码/路径敏感守卫（含赋值与循环作废）/BigLit 十进制字符串校验全部落地 |
-| P1-2 | 完成（rev）| （本次）| `cargo test` → 146/146；`cargo test --features z3_integration` → 167/167（含 21 个解释器测试）；差分（真实 Python/Go/Java/gcc/Node 对照）→ match=36 rejected_ok=5 mismatch=0 | `utp-verify/src/il/interp.rs` 任意精度重写（num-bigint，BigInt 载体，无 i128 截断）；wrap 按 Assign/Return 槽位声明宽度回绕（宽度缺失即 WidthUnknown 报错，无默认 64）；checked_c 的 INT_MIN ÷ −1 与 INT_MIN % −1（字面量或变量除数）一律 Refuted；CLI `il-run` 参数与输出按十进制字符串，2^124 可打印 |
+| P1-2 | 完成（rev3）| （本次）| `cargo test` → 164/164；`cargo test --features z3_integration` → 185/185（含 33 个解释器测试）；差分（真实 Python/Go/Java/gcc/Node 对照）→ match=80 rejected_ok=7 mismatch=0（共 87 次对照） | 逐节点 wrap（infer_width_of_expr 递归全部 IL v1 节点；字面量算术回退 loop_width / fn_width）；循环变量进入 widths 表（宽度由 start/end 推断或 fn_width）并于循环结束后移除；Abs/Shl/Shr/BitAnd/BitOr/BitXor 均按操作数宽度回绕；eval_expr_with_target 改走 eval_expr 再按槽位宽度二次回绕（幂等）；删除 eval_expr_no_rule 旧主路径 |
 | P1-3 | 未开始 | — | — | 可并行；语义文档完成后停下送审 |
 | P1-4 | 未开始 | — | — | 依赖 P1-2 |
 | P1-5 | 未开始 | — | — | Python 前端，ast 重写 |
@@ -485,7 +485,7 @@ C06、C07 在阶段 1 可用固定上限完全展开；上限覆盖规约允许�
 | P1-8 | 未开始 | — | — | Java 前端 |
 | P1-9 | 未开始 | — | — | C 前端 |
 | P1-10 | 未开始 | — | — | 依赖 P1-2、P1-4 及至少一个前端 |
-| P1-11 | 完成（框架）| （本次）| `python tools/test_il_differential.py . ` → match=36 rejected_ok=5 mismatch=0（Python/Go/Java/gcc/Node 真实运行；Windows Job 内存限制） | `tools/test_il_differential.py`；默认关闭；Windows Job Object 内存限制（无法应用则拒绝运行）；找不到 release 二进制即 FAIL；不会 SKIP 后返回 0 |
+| P1-11 | 完成（rev3）| （本次）| `python tools/test_il_differential.py .` → match=80 rejected_ok=7 mismatch=0（Python 5 组、Go 12 组、Java 12 组、C 3 组、Node 2 组；共 87 次对照）| 新增 If/Check/Loop 体内循环变量算术、字面量算术、Abs/Shl wrap 差分用例；Go 编译期常量溢出改用变量移位规避 |
 | P1-12 | 未开始 | — | — | 依赖 P1-11 |
 
 **已知限制（阶段 1 前适用）**

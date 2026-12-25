@@ -7,19 +7,21 @@
 //!
 //! Rules:
 //! - bigint (Python): unbounded mathematical integers.
-//! - wrap (Go/Java): every arithmetic NODE — Add/Sub/Mul/Neg/Div/Mod/Abs —
-//!   reduces its result two's-complement at the WInt width inferred from the
-//!   operands of that node (maximum width of the WInt variables appearing in
-//!   the node's subtree; literals contribute no width).  Assign and Return
-//!   additionally wrap at the declared width of their target slot (idempotent
-//!   when the widths agree; it also covers literal-only right-hand sides).
-//!   If.cond, Check.pred and Loop.start/end are evaluated through the SAME
-//!   node-wrapping evaluator, so comparisons and loop bounds always see
-//!   post-wrap values: under int32, a=INT_MAX and b=1 make (a+b) evaluate to
-//!   INT_MIN before `< 0` / `!= 0` / the iteration-count computation run.
-//!   There is no "default 64" fallback and no WidthUnknown escape on these
-//!   paths; WidthUnknown can only be raised when a Wrap arithmetic node has
-//!   neither a WInt variable in its subtree nor an Assign/Return slot width.
+//! - wrap (Go/Java): the wrap width of an arithmetic node is determined by
+//!   its OPERANDS, never by an assignment target: the maximum WInt width
+//!   among the variables appearing in the node's subtree; if the subtree has
+//!   no WInt variable (literal-only arithmetic such as `1+1` or `1<<31`),
+//!   the in-scope loop-variable width when executing inside a loop body, else
+//!   the function's unique declared WInt width.  EVERY arithmetic node —
+//!   Add/Sub/Mul/Neg/Div/Mod/Abs/Shl/Shr/BitAnd/BitOr/BitXor — reduces its
+//!   result two's-complement at that width.  If.cond, Check.pred,
+//!   Loop.start/end, Assign and Return all go through this one evaluator;
+//!   Assign/Return additionally wrap at the target slot's declared width
+//!   (idempotent when the widths agree).  Loop variables are registered in
+//!   the width table while their loop runs (width inferred from start/end,
+//!   else the function's unique WInt width) and removed afterwards.  A width
+//!   that cannot be uniquely determined raises WidthUnknown; there is no
+//!   default-64 fallback.
 //! - safe_int (TypeScript): result outside ±(2^53−1) → Refuted.
 //!   Div/Mod → Refuted outright.
 //! - checked_c (C): result outside [−2^(w−1), 2^(w−1)−1] → Refuted.
@@ -116,10 +118,18 @@ const SAFE_INT_MAX_I64: i64 = 9_007_199_254_740_991; // 2^53 − 1
 struct Ctx<'a> {
     int_rule: &'a IntRule,
     div_rule: &'a DivRule,
-    /// Declared WInt widths by variable name.
+    /// Declared WInt widths by variable name (loop variables are inserted
+    /// while their loop runs and removed afterwards).
     widths:   HashMap<String, u8>,
     /// Return-slot names in declaration order (for Return-expression wrapping).
     ret_names: Vec<String>,
+    /// Width of the innermost executing loop variable — Wrap fallback for
+    /// literal-only arithmetic evaluated inside a loop body.
+    loop_width: Option<u8>,
+    /// The function's unique declared WInt width (all WInt variables share
+    /// one width) — Wrap fallback for literal-only arithmetic outside loops.
+    /// None when the function mixes WInt widths.
+    fn_width: Option<u8>,
     budget:   u64,
 }
 
@@ -152,6 +162,21 @@ impl<'a> Ctx<'a> {
 // Width helper
 // ---------------------------------------------------------------------------
 
+/// Compute the function's unique declared WInt width (None if zero or mixed).
+fn fn_unique_width(func: &IlFunction) -> Option<u8> {
+    let mut unique: Option<u8> = None;
+    for v in func.params.iter().chain(func.returns.iter()).chain(func.locals.iter()) {
+        if let Ty::WInt { width } = v.ty {
+            match unique {
+                None => unique = Some(width),
+                Some(w) if w == width => {}
+                Some(_) => return None, // mixed widths
+            }
+        }
+    }
+    unique
+}
+
 fn var_widths(func: &IlFunction) -> HashMap<String, u8> {
     let mut m = HashMap::new();
     for v in func.params.iter().chain(func.returns.iter()).chain(func.locals.iter()) {
@@ -160,27 +185,88 @@ fn var_widths(func: &IlFunction) -> HashMap<String, u8> {
     m
 }
 
+// ---------------------------------------------------------------------------
+// Width inference (Wrap rule)
+// ---------------------------------------------------------------------------
+
+/// Merge two optional widths, keeping the maximum.
+fn merge_width(a: Option<u8>, b: Option<u8>) -> Option<u8> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.max(y)),
+        (Some(x), None) | (None, Some(x)) => Some(x),
+        (None, None) => None,
+    }
+}
+
 /// Infer the WInt bit-width of an expression under the Wrap rule.
 ///
-/// Returns the maximum width found by scanning for `Var` nodes whose name
-/// is in `widths`.  Literals carry no intrinsic width.  Returns `None` when
-/// no WInt variable appears anywhere in the subtree.
+/// Recurses over EVERY IL v1 expression node (arithmetic, bitwise, shifts,
+/// Abs, string/seq/map containers) and returns the maximum width found among
+/// the `Var` nodes in the subtree.  Literals carry no intrinsic width, so a
+/// literal-only subtree yields None — callers then fall back to the
+/// in-scope loop width or the function's unique WInt width.
 fn infer_width_of_expr(e: &Expr, widths: &HashMap<String, u8>) -> Option<u8> {
+    use Expr::*;
     match e {
-        Expr::Var(n) => widths.get(n.as_str()).copied(),
-        Expr::Neg(a) | Expr::Abs(a) => infer_width_of_expr(a, widths),
-        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b)
-        | Expr::Div(a, b) | Expr::Mod(a, b) => {
-            let wa = infer_width_of_expr(a, widths);
-            let wb = infer_width_of_expr(b, widths);
-            match (wa, wb) {
-                (Some(x), Some(y)) => Some(x.max(y)),
-                (Some(x), None) | (None, Some(x)) => Some(x),
-                (None, None) => None,
-            }
-        }
-        _ => None,
+        Var(n)         => widths.get(n.as_str()).copied(),
+        PrimedVar(n)   => widths.get(n.as_str()).copied(),
+        IntLit(_) | BigLit(_) | BoolLit(_) | StrLit(_) | CharLit(_)
+        | MachineRef(_) | EnumVal { .. } | StateRef { .. }
+        | FloatLit(_) | IntDiv(_, _) => None,
+        Neg(a) | Abs(a) | Floor(a) | Ceil(a) | StrLen(a) | SeqLen(a)
+        | OkVal(a) | ErrVal(a) => infer_width_of_expr(a, widths),
+        Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Mod(a, b)
+        | StrIndexOf(a, b) | SeqConcat(a, b) | StrConcat(a, b)
+        | BitAnd(a, b) | BitOr(a, b) | BitXor(a, b) | Shl(a, b) | Shr(a, b)
+        | SeqNth(a, b) => merge_width(
+            infer_width_of_expr(a, widths),
+            infer_width_of_expr(b, widths),
+        ),
+        TupleLit { elems } => elems.iter().fold(None, |acc, c|
+            merge_width(acc, infer_width_of_expr(c, widths))),
+        TupleGet { tup, .. } => infer_width_of_expr(tup, widths),
+        FieldGet { rec, .. } => infer_width_of_expr(rec, widths),
+        MapGet { map, key, .. } => merge_width(
+            infer_width_of_expr(map, widths),
+            infer_width_of_expr(key, widths),
+        ),
+        MapSet { map, key, val } => merge_width(merge_width(
+            infer_width_of_expr(map, widths),
+            infer_width_of_expr(key, widths)),
+            infer_width_of_expr(val, widths)),
+        SetAdd { set, elem } => merge_width(
+            infer_width_of_expr(set, widths),
+            infer_width_of_expr(elem, widths)),
+        MapDelete { map, key, sentinel } => merge_width(merge_width(
+            infer_width_of_expr(map, widths),
+            infer_width_of_expr(key, widths)),
+            infer_width_of_expr(sentinel, widths)),
+        SetRemove { set, elem } => merge_width(
+            infer_width_of_expr(set, widths),
+            infer_width_of_expr(elem, widths)),
+        StrSubstr(s, start, len) => merge_width(merge_width(
+            infer_width_of_expr(s, widths),
+            infer_width_of_expr(start, widths)),
+            infer_width_of_expr(len, widths)),
+        StrReplace(s, from, to) => merge_width(merge_width(
+            infer_width_of_expr(s, widths),
+            infer_width_of_expr(from, widths)),
+            infer_width_of_expr(to, widths)),
+        StrAt { s, i } => merge_width(
+            infer_width_of_expr(s, widths),
+            infer_width_of_expr(i, widths)),
     }
+}
+
+/// Resolve the wrap width for the arithmetic node `e`:
+/// operand-inferred width, then the in-scope loop-variable width, then the
+/// function's unique declared WInt width.  No default-64 fallback — an
+/// unresolvable width is an error.
+fn wrap_width_for(e: &Expr, ctx: &Ctx) -> Result<u8> {
+    if let Some(w) = infer_width_of_expr(e, &ctx.widths) { return Ok(w); }
+    if let Some(w) = ctx.loop_width { return Ok(w); }
+    if let Some(w) = ctx.fn_width  { return Ok(w); }
+    Err(InterpError::WidthUnknown(format!("expression {:?}", e)))
 }
 
 /// Two's-complement wrap of `v` to signed `width`-bit value.
@@ -270,11 +356,13 @@ pub fn run(func: &IlFunction, args: Vec<Value>) -> std::result::Result<InterpOut
         env.insert(v.name.clone(), default_val(&v.ty));
     }
     let mut ctx = Ctx {
-        int_rule: &func.int_rule,
-        div_rule:  &func.div_rule,
-        widths:    var_widths(func),
-        ret_names: func.returns.iter().map(|v| v.name.clone()).collect(),
-        budget:    STEP_BUDGET,
+        int_rule:   &func.int_rule,
+        div_rule:   &func.div_rule,
+        widths:     var_widths(func),
+        ret_names:  func.returns.iter().map(|v| v.name.clone()).collect(),
+        loop_width: None,
+        fn_width:   fn_unique_width(func),
+        budget:     STEP_BUDGET,
     };
     match exec_seq(&func.body, &mut env, &mut ctx) {
         Ok(flow) => match flow {
@@ -337,19 +425,47 @@ fn exec_stmt(stmt: &Stmt, env: &mut Env, ctx: &mut Ctx) -> Result<Flow> {
             else    { exec_seq(&s.else_, env, ctx) }
         }
         Stmt::Loop(s) => {
+            // Evaluate start/end before inserting the loop variable (which
+            // doesn't exist yet).  Under Wrap we also need their widths to
+            // determine the loop-variable width.
             let start_v = eval_expr_int(&s.start, env, ctx)?;
             let end_v   = eval_expr_int(&s.end, env, ctx)?;
             let top = if s.inclusive { end_v.clone() } else { &end_v - 1i64 };
             if &top - &start_v + 1i64 > BigInt::from(LOOP_ITER_MAX) {
                 return Err(InterpError::LoopTooLong);
             }
+
+            // Register the loop variable in the width table (Wrap rule).
+            // Priority: infer from start/end expressions; else fn_width.
+            if matches!(ctx.int_rule, IntRule::Wrap) {
+                let w = infer_width_of_expr(&s.start, &ctx.widths)
+                    .or_else(|| infer_width_of_expr(&s.end, &ctx.widths))
+                    .or(ctx.fn_width)
+                    .ok_or_else(|| InterpError::WidthUnknown(
+                        format!("loop variable '{}': cannot determine WInt width", s.var)))?;
+                ctx.widths.insert(s.var.clone(), w);
+                ctx.loop_width = Some(w);
+            }
+
             let mut i = start_v;
             while i <= top {
                 ctx.tick()?;
                 env.insert(s.var.clone(), Value::Int(i.clone()));
                 let flow = exec_seq(&s.body, env, ctx)?;
-                if flow.is_terminal() { return Ok(flow); }
+                if flow.is_terminal() {
+                    // Clean up before propagating terminal flow.
+                    if matches!(ctx.int_rule, IntRule::Wrap) {
+                        ctx.widths.remove(&s.var);
+                        ctx.loop_width = None;
+                    }
+                    env.remove(&s.var);
+                    return Ok(flow);
+                }
                 i += 1i64;
+            }
+            if matches!(ctx.int_rule, IntRule::Wrap) {
+                ctx.widths.remove(&s.var);
+                ctx.loop_width = None;
             }
             env.remove(&s.var);
             Ok(Flow::Continue)
@@ -392,123 +508,17 @@ fn eval_expr_int(e: &Expr, env: &Env, ctx: &mut Ctx) -> Result<BigInt> {
 }
 
 /// Evaluate `e` applying `int_rule` with `target_width` for the Wrap rule.
+/// For Wrap, eval_expr already wraps every arithmetic node at operand width;
+/// this additionally wraps the final result at the target slot width
+/// (idempotent when widths match, handles literal-only RHS without variables).
 fn eval_expr_with_target(e: &Expr, env: &Env, ctx: &mut Ctx, target_width: Option<u8>) -> Result<Value> {
-    // Most expr variants ignore target_width; only Add/Sub/Mul/Neg/Div/Mod
-    // need it for the Wrap rule (applied at the top of the binary op).
-    // We call eval_expr which always uses None for inner nodes, then apply
-    // the rule at the outermost level here when target_width is given.
-    match ctx.int_rule {
-        IntRule::Wrap => {
-            // For Wrap, we evaluate the expression to a raw BigInt and then
-            // wrap at the target width.  Inner sub-expressions are also
-            // evaluated under their own widths if they come from named variables.
-            let v = eval_expr_raw(e, env, ctx)?;
-            match v {
-                Value::Int(raw) => {
-                    let w = target_width.ok_or_else(|| {
-                        InterpError::WidthUnknown(format!("target expression {:?}", e))
-                    })?;
-                    Ok(Value::Int(twos_wrap(raw, w)))
-                }
-                other => Ok(other),
-            }
+    let v = eval_expr(e, env, ctx)?;
+    if matches!(ctx.int_rule, IntRule::Wrap) {
+        if let (Value::Int(raw), Some(w)) = (v.clone(), target_width) {
+            return Ok(Value::Int(twos_wrap(raw, w)));
         }
-        _ => eval_expr(e, env, ctx),
     }
-}
-
-/// Raw evaluation: compute the BigInt without any top-level rule application.
-/// For Wrap, the sub-expressions are also "raw" (the wrap happens at Assign).
-fn eval_expr_raw(e: &Expr, env: &Env, ctx: &mut Ctx) -> Result<Value> {
-    // Delegate to the same logic as eval_expr but skip apply_rule.
-    // We re-use eval_expr; for Wrap intermediate results aren't clamped until
-    // assigned.  safe_int and checked_c need per-operation checks, so they
-    // go through eval_expr normally.
-    match ctx.int_rule {
-        IntRule::Wrap => eval_expr_no_rule(e, env, ctx),
-        _ => eval_expr(e, env, ctx),
-    }
-}
-
-/// Evaluate expr WITHOUT applying int_rule (used for Wrap: rule is applied
-/// at Assign time, not inside sub-expressions).
-fn eval_expr_no_rule(e: &Expr, env: &Env, ctx: &mut Ctx) -> Result<Value> {
-    ctx.tick()?;
-    use Expr::*;
-    match e {
-        Var(n) => env.get(n.as_str()).cloned().ok_or_else(|| InterpError::UnboundVar(n.clone())),
-        IntLit(v) => Ok(Value::Int(BigInt::from(*v))),
-        BigLit(s) => {
-            let n = s.parse::<BigInt>().map_err(|_| {
-                InterpError::Arithmetic(format!("BigLit '{}' is not a valid integer", s))
-            })?;
-            Ok(Value::Int(n))
-        }
-        BoolLit(b) => Ok(Value::Bool(*b)),
-        StrLit(s)  => Ok(Value::Str(s.clone())),
-        Neg(a) => {
-            let n = eval_expr_int_no_rule(a, env, ctx)?;
-            Ok(Value::Int(-n))
-        }
-        Add(a, b) => {
-            let (x, y) = (eval_expr_int_no_rule(a, env, ctx)?, eval_expr_int_no_rule(b, env, ctx)?);
-            Ok(Value::Int(x + y))
-        }
-        Sub(a, b) => {
-            let (x, y) = (eval_expr_int_no_rule(a, env, ctx)?, eval_expr_int_no_rule(b, env, ctx)?);
-            Ok(Value::Int(x - y))
-        }
-        Mul(a, b) => {
-            let (x, y) = (eval_expr_int_no_rule(a, env, ctx)?, eval_expr_int_no_rule(b, env, ctx)?);
-            Ok(Value::Int(x * y))
-        }
-        Div(a, b) => {
-            let (x, y) = (eval_expr_int_no_rule(a, env, ctx)?, eval_expr_int_no_rule(b, env, ctx)?);
-            if y.is_zero() { return Err(InterpError::Arithmetic("division by zero".into())); }
-            let r = match ctx.div_rule { DivRule::Floor => div_floor(&x, &y), DivRule::Trunc => div_trunc(&x, &y) };
-            Ok(Value::Int(r))
-        }
-        Mod(a, b) => {
-            let (x, y) = (eval_expr_int_no_rule(a, env, ctx)?, eval_expr_int_no_rule(b, env, ctx)?);
-            if y.is_zero() { return Err(InterpError::Arithmetic("modulo by zero".into())); }
-            let r = match ctx.div_rule { DivRule::Floor => mod_floor(&x, &y), DivRule::Trunc => mod_trunc(&x, &y) };
-            Ok(Value::Int(r))
-        }
-        Abs(a) => {
-            use num_traits::Signed;
-            let n = eval_expr_int_no_rule(a, env, ctx)?;
-            Ok(Value::Int(n.abs()))
-        }
-        BitAnd(a, b) => bin_bit(a, b, env, ctx, |x, y| x & y),
-        BitOr (a, b) => bin_bit(a, b, env, ctx, |x, y| x | y),
-        BitXor(a, b) => bin_bit(a, b, env, ctx, |x, y| x ^ y),
-        Shl(a, b) => {
-            let (x, y) = (eval_expr_int_no_rule(a, env, ctx)?, eval_expr_int_no_rule(b, env, ctx)?);
-            let sh = y.to_u64().unwrap_or(0);
-            Ok(Value::Int(x << sh as usize))
-        }
-        Shr(a, b) => {
-            let (x, y) = (eval_expr_int_no_rule(a, env, ctx)?, eval_expr_int_no_rule(b, env, ctx)?);
-            let sh = y.to_u64().unwrap_or(63).min(63) as usize;
-            Ok(Value::Int(x >> sh))
-        }
-        _ => eval_expr_common(e, env, ctx),
-    }
-}
-
-fn eval_expr_int_no_rule(e: &Expr, env: &Env, ctx: &mut Ctx) -> Result<BigInt> {
-    match eval_expr_no_rule(e, env, ctx)? {
-        Value::Int(n) => Ok(n),
-        v => Err(InterpError::Arithmetic(format!("expected Int, got {:?}", v))),
-    }
-}
-
-/// Helper for no-rule integer-only bit ops.
-fn bin_bit<F: Fn(BigInt, BigInt) -> BigInt>(
-    a: &Expr, b: &Expr, env: &Env, ctx: &mut Ctx, op: F,
-) -> Result<Value> {
-    let (x, y) = (eval_expr_int_no_rule(a, env, ctx)?, eval_expr_int_no_rule(b, env, ctx)?);
-    Ok(Value::Int(op(x, y)))
+    Ok(v)
 }
 
 // ---------------------------------------------------------------------------
@@ -534,44 +544,28 @@ pub fn eval_expr(e: &Expr, env: &Env, ctx: &mut Ctx) -> Result<Value> {
             let n = eval_expr_int(a, env, ctx)?;
             let raw = -n;
             match ctx.int_rule {
-                IntRule::Wrap => {
-                    let w = infer_width_of_expr(e, &ctx.widths)
-                        .ok_or_else(|| InterpError::WidthUnknown("Neg".into()))?;
-                    Ok(Value::Int(twos_wrap(raw, w)))
-                }
+                IntRule::Wrap => Ok(Value::Int(twos_wrap(raw, wrap_width_for(e, ctx)?))),
                 _ => apply_rule(raw, ctx, None, "Neg").map(Value::Int),
             }
         }
         Add(a, b) => {
             let (x, y) = (eval_expr_int(a, env, ctx)?, eval_expr_int(b, env, ctx)?);
             match ctx.int_rule {
-                IntRule::Wrap => {
-                    let w = infer_width_of_expr(e, &ctx.widths)
-                        .ok_or_else(|| InterpError::WidthUnknown("Add".into()))?;
-                    Ok(Value::Int(twos_wrap(x + y, w)))
-                }
+                IntRule::Wrap => Ok(Value::Int(twos_wrap(x + y, wrap_width_for(e, ctx)?))),
                 _ => apply_rule(x + y, ctx, None, "Add").map(Value::Int),
             }
         }
         Sub(a, b) => {
             let (x, y) = (eval_expr_int(a, env, ctx)?, eval_expr_int(b, env, ctx)?);
             match ctx.int_rule {
-                IntRule::Wrap => {
-                    let w = infer_width_of_expr(e, &ctx.widths)
-                        .ok_or_else(|| InterpError::WidthUnknown("Sub".into()))?;
-                    Ok(Value::Int(twos_wrap(x - y, w)))
-                }
+                IntRule::Wrap => Ok(Value::Int(twos_wrap(x - y, wrap_width_for(e, ctx)?))),
                 _ => apply_rule(x - y, ctx, None, "Sub").map(Value::Int),
             }
         }
         Mul(a, b) => {
             let (x, y) = (eval_expr_int(a, env, ctx)?, eval_expr_int(b, env, ctx)?);
             match ctx.int_rule {
-                IntRule::Wrap => {
-                    let w = infer_width_of_expr(e, &ctx.widths)
-                        .ok_or_else(|| InterpError::WidthUnknown("Mul".into()))?;
-                    Ok(Value::Int(twos_wrap(x * y, w)))
-                }
+                IntRule::Wrap => Ok(Value::Int(twos_wrap(x * y, wrap_width_for(e, ctx)?))),
                 _ => apply_rule(x * y, ctx, None, "Mul").map(Value::Int),
             }
         }
@@ -584,11 +578,9 @@ pub fn eval_expr(e: &Expr, env: &Env, ctx: &mut Ctx) -> Result<Value> {
             }
             let (x, y) = (eval_expr_int(a, env, ctx)?, eval_expr_int(b, env, ctx)?);
             if y.is_zero() { return Err(InterpError::Arithmetic("division by zero".into())); }
-            // INT_MIN / (±1) under checked_c → Refuted (not Arithmetic)
             if let IntRule::CheckedC { width } = ctx.int_rule {
                 let int_min = ctx.checked_c_int_min(*width);
-                let one = BigInt::one();
-                let minus_one = -BigInt::one();
+                let one = BigInt::one(); let minus_one = -BigInt::one();
                 if x == int_min && (y == one || y == minus_one) {
                     return Err(InterpError::Refuted {
                         label: "checked_c_intmin_div".into(),
@@ -596,13 +588,11 @@ pub fn eval_expr(e: &Expr, env: &Env, ctx: &mut Ctx) -> Result<Value> {
                     });
                 }
             }
-            let raw = match ctx.div_rule { DivRule::Floor => div_floor(&x, &y), DivRule::Trunc => div_trunc(&x, &y) };
+            let raw = match ctx.div_rule {
+                DivRule::Floor => div_floor(&x, &y), DivRule::Trunc => div_trunc(&x, &y)
+            };
             match ctx.int_rule {
-                IntRule::Wrap => {
-                    let w = infer_width_of_expr(e, &ctx.widths)
-                        .ok_or_else(|| InterpError::WidthUnknown("Div".into()))?;
-                    Ok(Value::Int(twos_wrap(raw, w)))
-                }
+                IntRule::Wrap => Ok(Value::Int(twos_wrap(raw, wrap_width_for(e, ctx)?))),
                 _ => Ok(Value::Int(raw)),
             }
         }
@@ -617,8 +607,7 @@ pub fn eval_expr(e: &Expr, env: &Env, ctx: &mut Ctx) -> Result<Value> {
             if y.is_zero() { return Err(InterpError::Arithmetic("modulo by zero".into())); }
             if let IntRule::CheckedC { width } = ctx.int_rule {
                 let int_min = ctx.checked_c_int_min(*width);
-                let one = BigInt::one();
-                let minus_one = -BigInt::one();
+                let one = BigInt::one(); let minus_one = -BigInt::one();
                 if x == int_min && (y == one || y == minus_one) {
                     return Err(InterpError::Refuted {
                         label: "checked_c_intmin_mod".into(),
@@ -626,33 +615,64 @@ pub fn eval_expr(e: &Expr, env: &Env, ctx: &mut Ctx) -> Result<Value> {
                     });
                 }
             }
-            let raw = match ctx.div_rule { DivRule::Floor => mod_floor(&x, &y), DivRule::Trunc => mod_trunc(&x, &y) };
+            let raw = match ctx.div_rule {
+                DivRule::Floor => mod_floor(&x, &y), DivRule::Trunc => mod_trunc(&x, &y)
+            };
             match ctx.int_rule {
-                IntRule::Wrap => {
-                    let w = infer_width_of_expr(e, &ctx.widths)
-                        .ok_or_else(|| InterpError::WidthUnknown("Mod".into()))?;
-                    Ok(Value::Int(twos_wrap(raw, w)))
-                }
+                IntRule::Wrap => Ok(Value::Int(twos_wrap(raw, wrap_width_for(e, ctx)?))),
                 _ => Ok(Value::Int(raw)),
             }
         }
         Abs(a) => {
             use num_traits::Signed;
             let n = eval_expr_int(a, env, ctx)?;
-            Ok(Value::Int(n.abs()))
+            let raw = n.abs();
+            match ctx.int_rule {
+                IntRule::Wrap => Ok(Value::Int(twos_wrap(raw, wrap_width_for(e, ctx)?))),
+                _ => Ok(Value::Int(raw)),
+            }
         }
-        BitAnd(a, b) => { let (x,y)=(eval_expr_int(a,env,ctx)?,eval_expr_int(b,env,ctx)?); Ok(Value::Int(x&y)) }
-        BitOr (a, b) => { let (x,y)=(eval_expr_int(a,env,ctx)?,eval_expr_int(b,env,ctx)?); Ok(Value::Int(x|y)) }
-        BitXor(a, b) => { let (x,y)=(eval_expr_int(a,env,ctx)?,eval_expr_int(b,env,ctx)?); Ok(Value::Int(x^y)) }
+        BitAnd(a, b) => {
+            let (x, y) = (eval_expr_int(a, env, ctx)?, eval_expr_int(b, env, ctx)?);
+            let raw = x & y;
+            match ctx.int_rule {
+                IntRule::Wrap => Ok(Value::Int(twos_wrap(raw, wrap_width_for(e, ctx)?))),
+                _ => Ok(Value::Int(raw)),
+            }
+        }
+        BitOr(a, b) => {
+            let (x, y) = (eval_expr_int(a, env, ctx)?, eval_expr_int(b, env, ctx)?);
+            let raw = x | y;
+            match ctx.int_rule {
+                IntRule::Wrap => Ok(Value::Int(twos_wrap(raw, wrap_width_for(e, ctx)?))),
+                _ => Ok(Value::Int(raw)),
+            }
+        }
+        BitXor(a, b) => {
+            let (x, y) = (eval_expr_int(a, env, ctx)?, eval_expr_int(b, env, ctx)?);
+            let raw = x ^ y;
+            match ctx.int_rule {
+                IntRule::Wrap => Ok(Value::Int(twos_wrap(raw, wrap_width_for(e, ctx)?))),
+                _ => Ok(Value::Int(raw)),
+            }
+        }
         Shl(a, b) => {
-            let (x,y)=(eval_expr_int(a,env,ctx)?,eval_expr_int(b,env,ctx)?);
+            let (x, y) = (eval_expr_int(a, env, ctx)?, eval_expr_int(b, env, ctx)?);
             let sh = y.to_u64().unwrap_or(0) as usize;
-            Ok(Value::Int(x << sh))
+            let raw = x << sh;
+            match ctx.int_rule {
+                IntRule::Wrap => Ok(Value::Int(twos_wrap(raw, wrap_width_for(e, ctx)?))),
+                _ => Ok(Value::Int(raw)),
+            }
         }
         Shr(a, b) => {
-            let (x,y)=(eval_expr_int(a,env,ctx)?,eval_expr_int(b,env,ctx)?);
+            let (x, y) = (eval_expr_int(a, env, ctx)?, eval_expr_int(b, env, ctx)?);
             let sh = y.to_u64().unwrap_or(63).min(63) as usize;
-            Ok(Value::Int(x >> sh))
+            let raw = x >> sh;
+            match ctx.int_rule {
+                IntRule::Wrap => Ok(Value::Int(twos_wrap(raw, wrap_width_for(e, ctx)?))),
+                _ => Ok(Value::Int(raw)),
+            }
         }
 
         // forward remaining nodes
@@ -1442,6 +1462,335 @@ mod tests {
         let max32 = BigInt::from(i32::MAX);
         let out = run(&f, vec![Value::Int(max32), Value::Int(BigInt::one())]).unwrap();
         assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::zero())]));
+    }
+
+    // ── Wrap: loop variable has a width; body If (i+1)<n evaluates ─────────
+
+    fn wrap_loop_body_if(lang: Lang) -> IlFunction {
+        // r = 0; for i in [0, n) { if (i+1) < n { r = r+1 } }; return r
+        // With n=3: iterations i=0,1,2 → (1<3, 2<3, 3<3) → r=2
+        IlFunction {
+            name: "loop_if".into(), lang: lang.clone(),
+            int_rule: IntRule::Wrap, div_rule: DivRule::Trunc,
+            params:  vec![wv("n", 32)],
+            returns: vec![wv("r", 32)],
+            locals:  vec![],
+            body: vec![
+                Stmt::Assign(AssignStmt { lhs: "r".into(), rhs: Expr::IntLit(0) }),
+                Stmt::Loop(LoopStmt {
+                    var: "i".into(),
+                    start: Expr::IntLit(0),
+                    end:   Expr::Var("n".into()),
+                    inclusive: false,
+                    body: vec![Stmt::If(IfStmt {
+                        cond: Pred::Cmp {
+                            lhs: Expr::Add(Box::new(Expr::Var("i".into())), Box::new(Expr::IntLit(1))),
+                            op:  CmpOp::Lt,
+                            rhs: Expr::Var("n".into()),
+                        },
+                        then_: vec![Stmt::Assign(AssignStmt { lhs: "r".into(),
+                            rhs: Expr::Add(Box::new(Expr::Var("r".into())), Box::new(Expr::IntLit(1))) })],
+                        else_: vec![],
+                    })],
+                }),
+                Stmt::Return(ReturnStmt { values: vec![Expr::Var("r".into())] }),
+            ],
+            il_version: IL_VERSION,
+        }
+    }
+
+    #[test]
+    fn interp_go_loop_body_if_uses_loop_var_width() {
+        let f = wrap_loop_body_if(Lang::Go);
+        let out = run(&f, vec![Value::Int(BigInt::from(3i64))]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::from(2i64))]));
+    }
+
+    #[test]
+    fn interp_java_loop_body_if_uses_loop_var_width() {
+        let f = wrap_loop_body_if(Lang::Java);
+        let out = run(&f, vec![Value::Int(BigInt::from(3i64))]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::from(2i64))]));
+    }
+
+    // ── Wrap: loop-body Check (i+1)>0 evaluates (loop-var width) ──────────
+
+    fn wrap_loop_body_check(lang: Lang) -> IlFunction {
+        // r = 0; for i in [0, n) { Check((i+1) > 0); r = r+1 }; return r
+        IlFunction {
+            name: "loop_chk".into(), lang: lang.clone(),
+            int_rule: IntRule::Wrap, div_rule: DivRule::Trunc,
+            params:  vec![wv("n", 32)],
+            returns: vec![wv("r", 32)],
+            locals:  vec![],
+            body: vec![
+                Stmt::Assign(AssignStmt { lhs: "r".into(), rhs: Expr::IntLit(0) }),
+                Stmt::Loop(LoopStmt {
+                    var: "i".into(),
+                    start: Expr::IntLit(0),
+                    end:   Expr::Var("n".into()),
+                    inclusive: false,
+                    body: vec![
+                        Stmt::Check(CheckStmt {
+                            pred: Pred::Cmp {
+                                lhs: Expr::Add(Box::new(Expr::Var("i".into())), Box::new(Expr::IntLit(1))),
+                                op:  CmpOp::Gt,
+                                rhs: Expr::IntLit(0),
+                            },
+                            label: "pos".into(),
+                        }),
+                        Stmt::Assign(AssignStmt { lhs: "r".into(),
+                            rhs: Expr::Add(Box::new(Expr::Var("r".into())), Box::new(Expr::IntLit(1))) }),
+                    ],
+                }),
+                Stmt::Return(ReturnStmt { values: vec![Expr::Var("r".into())] }),
+            ],
+            il_version: IL_VERSION,
+        }
+    }
+
+    #[test]
+    fn interp_go_loop_body_check_uses_loop_var_width() {
+        let f = wrap_loop_body_check(Lang::Go);
+        let out = run(&f, vec![Value::Int(BigInt::from(3i64))]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::from(3i64))]));
+    }
+
+    #[test]
+    fn interp_java_loop_body_check_uses_loop_var_width() {
+        let f = wrap_loop_body_check(Lang::Java);
+        let out = run(&f, vec![Value::Int(BigInt::from(3i64))]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::from(3i64))]));
+    }
+
+    // ── Wrap: literal-only arithmetic in If.cond / Check.pred / Loop bounds ─
+
+    fn wrap_literal_cond_fns(lang: Lang) -> Vec<IlFunction> {
+        // (a) if (1+1)==2 then r=1 else r=0
+        let f_if = IlFunction {
+            name: "lit_if".into(), lang: lang.clone(),
+            int_rule: IntRule::Wrap, div_rule: DivRule::Trunc,
+            params: vec![], returns: vec![wv("r", 32)], locals: vec![],
+            body: vec![
+                Stmt::Assign(AssignStmt { lhs: "r".into(), rhs: Expr::IntLit(0) }),
+                Stmt::If(IfStmt {
+                    cond: Pred::Cmp {
+                        lhs: Expr::Add(Box::new(Expr::IntLit(1)), Box::new(Expr::IntLit(1))),
+                        op:  CmpOp::Eq,
+                        rhs: Expr::IntLit(2),
+                    },
+                    then_: vec![Stmt::Assign(AssignStmt { lhs: "r".into(), rhs: Expr::IntLit(1) })],
+                    else_: vec![],
+                }),
+                Stmt::Return(ReturnStmt { values: vec![Expr::Var("r".into())] }),
+            ],
+            il_version: IL_VERSION,
+        };
+        // (b) Check((1+1) != 0); r = 5
+        let f_chk = IlFunction {
+            name: "lit_chk".into(), lang: lang.clone(),
+            int_rule: IntRule::Wrap, div_rule: DivRule::Trunc,
+            params: vec![], returns: vec![wv("r", 32)], locals: vec![],
+            body: vec![
+                Stmt::Check(CheckStmt {
+                    pred: Pred::Cmp {
+                        lhs: Expr::Add(Box::new(Expr::IntLit(1)), Box::new(Expr::IntLit(1))),
+                        op:  CmpOp::Ne,
+                        rhs: Expr::IntLit(0),
+                    },
+                    label: "nonzero".into(),
+                }),
+                Stmt::Assign(AssignStmt { lhs: "r".into(), rhs: Expr::IntLit(5) }),
+                Stmt::Return(ReturnStmt { values: vec![Expr::Var("r".into())] }),
+            ],
+            il_version: IL_VERSION,
+        };
+        // (c) s = 0; for i in [0+0, 1+2) { s = s+1 }; return s  → 3 iterations
+        let f_loop = IlFunction {
+            name: "lit_loop".into(), lang: lang.clone(),
+            int_rule: IntRule::Wrap, div_rule: DivRule::Trunc,
+            params: vec![], returns: vec![wv("s", 32)], locals: vec![],
+            body: vec![
+                Stmt::Assign(AssignStmt { lhs: "s".into(), rhs: Expr::IntLit(0) }),
+                Stmt::Loop(LoopStmt {
+                    var: "i".into(),
+                    start: Expr::Add(Box::new(Expr::IntLit(0)), Box::new(Expr::IntLit(0))),
+                    end:   Expr::Add(Box::new(Expr::IntLit(1)), Box::new(Expr::IntLit(2))),
+                    inclusive: false,
+                    body: vec![Stmt::Assign(AssignStmt {
+                        lhs: "s".into(),
+                        rhs: Expr::Add(Box::new(Expr::Var("s".into())), Box::new(Expr::IntLit(1))),
+                    })],
+                }),
+                Stmt::Return(ReturnStmt { values: vec![Expr::Var("s".into())] }),
+            ],
+            il_version: IL_VERSION,
+        };
+        vec![f_if, f_chk, f_loop]
+    }
+
+    #[test]
+    fn interp_go_literal_arith_in_if_check_loop() {
+        let fns = wrap_literal_cond_fns(Lang::Go);
+        // If (1+1)==2 → r=1
+        assert_eq!(run(&fns[0], vec![]).unwrap(),
+                   InterpOutcome::Returned(vec![Value::Int(BigInt::one())]));
+        // Check (1+1)!=0 passes → r=5
+        assert_eq!(run(&fns[1], vec![]).unwrap(),
+                   InterpOutcome::Returned(vec![Value::Int(BigInt::from(5i64))]));
+        // Loop [0+0, 1+2) → 3 iterations
+        assert_eq!(run(&fns[2], vec![]).unwrap(),
+                   InterpOutcome::Returned(vec![Value::Int(BigInt::from(3i64))]));
+    }
+
+    #[test]
+    fn interp_java_literal_arith_in_if_check_loop() {
+        let fns = wrap_literal_cond_fns(Lang::Java);
+        assert_eq!(run(&fns[0], vec![]).unwrap(),
+                   InterpOutcome::Returned(vec![Value::Int(BigInt::one())]));
+        assert_eq!(run(&fns[1], vec![]).unwrap(),
+                   InterpOutcome::Returned(vec![Value::Int(BigInt::from(5i64))]));
+        assert_eq!(run(&fns[2], vec![]).unwrap(),
+                   InterpOutcome::Returned(vec![Value::Int(BigInt::from(3i64))]));
+    }
+
+    // ── Wrap: Abs(INT_MIN) wraps to INT_MIN → Abs(a)<0 is TRUE ─────────────
+
+    fn wrap_if_abs_lt_zero(lang: Lang) -> IlFunction {
+        // if Abs(a) < 0 { r = 1 } else { r = 0 }
+        IlFunction {
+            name: "abs_lt".into(), lang: lang.clone(),
+            int_rule: IntRule::Wrap, div_rule: DivRule::Trunc,
+            params:  vec![wv("a", 32)],
+            returns: vec![wv("r", 32)],
+            locals:  vec![],
+            body: vec![
+                Stmt::Assign(AssignStmt { lhs: "r".into(), rhs: Expr::IntLit(0) }),
+                Stmt::If(IfStmt {
+                    cond: Pred::Cmp {
+                        lhs: Expr::Abs(Box::new(Expr::Var("a".into()))),
+                        op:  CmpOp::Lt,
+                        rhs: Expr::IntLit(0),
+                    },
+                    then_: vec![Stmt::Assign(AssignStmt { lhs: "r".into(), rhs: Expr::IntLit(1) })],
+                    else_: vec![],
+                }),
+                Stmt::Return(ReturnStmt { values: vec![Expr::Var("r".into())] }),
+            ],
+            il_version: IL_VERSION,
+        }
+    }
+
+    #[test]
+    fn interp_java_abs_int_min_wraps_in_if() {
+        let f = wrap_if_abs_lt_zero(Lang::Java);
+        let min32 = BigInt::from(i32::MIN);
+        // Math.abs(INT_MIN) == INT_MIN < 0 → branch taken → r=1
+        let out = run(&f, vec![Value::Int(min32)]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::one())]));
+        // Abs(-5) = 5, not < 0 → r=0
+        let ok = run(&f, vec![Value::Int(BigInt::from(-5i64))]).unwrap();
+        assert_eq!(ok, InterpOutcome::Returned(vec![Value::Int(BigInt::zero())]));
+    }
+
+    #[test]
+    fn interp_go_abs_int_min_wraps_in_if() {
+        let f = wrap_if_abs_lt_zero(Lang::Go);
+        let min32 = BigInt::from(i32::MIN);
+        let out = run(&f, vec![Value::Int(min32)]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::one())]));
+    }
+
+    // ── Wrap: literal shift (1<<31) wraps to INT_MIN → < 0 is TRUE ────────
+
+    fn wrap_if_shl_literal_lt_zero(lang: Lang) -> IlFunction {
+        // if (1 << 31) < 0 { r = 1 } else { r = 0 }
+        IlFunction {
+            name: "shl_lit".into(), lang: lang.clone(),
+            int_rule: IntRule::Wrap, div_rule: DivRule::Trunc,
+            params:  vec![],
+            returns: vec![wv("r", 32)],
+            locals:  vec![],
+            body: vec![
+                Stmt::Assign(AssignStmt { lhs: "r".into(), rhs: Expr::IntLit(0) }),
+                Stmt::If(IfStmt {
+                    cond: Pred::Cmp {
+                        lhs: Expr::Shl(Box::new(Expr::IntLit(1)), Box::new(Expr::IntLit(31))),
+                        op:  CmpOp::Lt,
+                        rhs: Expr::IntLit(0),
+                    },
+                    then_: vec![Stmt::Assign(AssignStmt { lhs: "r".into(), rhs: Expr::IntLit(1) })],
+                    else_: vec![],
+                }),
+                Stmt::Return(ReturnStmt { values: vec![Expr::Var("r".into())] }),
+            ],
+            il_version: IL_VERSION,
+        }
+    }
+
+    #[test]
+    fn interp_java_shl_literal_31_wraps_in_if() {
+        let f = wrap_if_shl_literal_lt_zero(Lang::Java);
+        // (1<<31) wraps to INT_MIN at i32 → INT_MIN < 0 → r=1
+        let out = run(&f, vec![]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::one())]));
+    }
+
+    #[test]
+    fn interp_go_shl_literal_31_wraps_in_if() {
+        let f = wrap_if_shl_literal_lt_zero(Lang::Go);
+        let out = run(&f, vec![]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::one())]));
+    }
+
+    // ── Wrap: shift of a variable inside arithmetic — (a<<1)+1 > 0 ────────
+
+    fn wrap_if_shl_var_add_gt_zero(lang: Lang) -> IlFunction {
+        // if (a << 1) + 1 > 0 { r = 1 } else { r = 0 }
+        // a=1 → (1<<1)+1 = 3 > 0 → r=1
+        IlFunction {
+            name: "shl_var".into(), lang: lang.clone(),
+            int_rule: IntRule::Wrap, div_rule: DivRule::Trunc,
+            params:  vec![wv("a", 32)],
+            returns: vec![wv("r", 32)],
+            locals:  vec![],
+            body: vec![
+                Stmt::Assign(AssignStmt { lhs: "r".into(), rhs: Expr::IntLit(0) }),
+                Stmt::If(IfStmt {
+                    cond: Pred::Cmp {
+                        lhs: Expr::Add(
+                            Box::new(Expr::Shl(Box::new(Expr::Var("a".into())), Box::new(Expr::IntLit(1)))),
+                            Box::new(Expr::IntLit(1)),
+                        ),
+                        op:  CmpOp::Gt,
+                        rhs: Expr::IntLit(0),
+                    },
+                    then_: vec![Stmt::Assign(AssignStmt { lhs: "r".into(), rhs: Expr::IntLit(1) })],
+                    else_: vec![],
+                }),
+                Stmt::Return(ReturnStmt { values: vec![Expr::Var("r".into())] }),
+            ],
+            il_version: IL_VERSION,
+        }
+    }
+
+    #[test]
+    fn interp_go_shl_var_add_gt_zero_in_if() {
+        let f = wrap_if_shl_var_add_gt_zero(Lang::Go);
+        // a=1 → 3 > 0 → r=1
+        let out = run(&f, vec![Value::Int(BigInt::one())]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::one())]));
+        // a = 2^30 → (2^30<<1) wraps to 2^31 → INT_MIN; +1 wraps to INT_MIN+1 < 0 → r=0
+        let p30 = BigInt::from(1i64 << 30);
+        let neg = run(&f, vec![Value::Int(p30)]).unwrap();
+        assert_eq!(neg, InterpOutcome::Returned(vec![Value::Int(BigInt::zero())]));
+    }
+
+    #[test]
+    fn interp_java_shl_var_add_gt_zero_in_if() {
+        let f = wrap_if_shl_var_add_gt_zero(Lang::Java);
+        let out = run(&f, vec![Value::Int(BigInt::one())]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::one())]));
     }
 
     // ── Loop sum ──────────────────────────────────────────────────────────
