@@ -7,10 +7,19 @@
 //!
 //! Rules:
 //! - bigint (Python): unbounded mathematical integers.
-//! - wrap (Go/Java): every arithmetic result is reduced two's-complement at
-//!   the declared WInt width of the assignment target.  Width is REQUIRED
-//!   for every Assign/Return slot under this rule; there is no "default 64"
-//!   fallback.
+//! - wrap (Go/Java): every arithmetic NODE — Add/Sub/Mul/Neg/Div/Mod/Abs —
+//!   reduces its result two's-complement at the WInt width inferred from the
+//!   operands of that node (maximum width of the WInt variables appearing in
+//!   the node's subtree; literals contribute no width).  Assign and Return
+//!   additionally wrap at the declared width of their target slot (idempotent
+//!   when the widths agree; it also covers literal-only right-hand sides).
+//!   If.cond, Check.pred and Loop.start/end are evaluated through the SAME
+//!   node-wrapping evaluator, so comparisons and loop bounds always see
+//!   post-wrap values: under int32, a=INT_MAX and b=1 make (a+b) evaluate to
+//!   INT_MIN before `< 0` / `!= 0` / the iteration-count computation run.
+//!   There is no "default 64" fallback and no WidthUnknown escape on these
+//!   paths; WidthUnknown can only be raised when a Wrap arithmetic node has
+//!   neither a WInt variable in its subtree nor an Assign/Return slot width.
 //! - safe_int (TypeScript): result outside ±(2^53−1) → Refuted.
 //!   Div/Mod → Refuted outright.
 //! - checked_c (C): result outside [−2^(w−1), 2^(w−1)−1] → Refuted.
@@ -149,6 +158,29 @@ fn var_widths(func: &IlFunction) -> HashMap<String, u8> {
         if let Ty::WInt { width } = v.ty { m.insert(v.name.clone(), width); }
     }
     m
+}
+
+/// Infer the WInt bit-width of an expression under the Wrap rule.
+///
+/// Returns the maximum width found by scanning for `Var` nodes whose name
+/// is in `widths`.  Literals carry no intrinsic width.  Returns `None` when
+/// no WInt variable appears anywhere in the subtree.
+fn infer_width_of_expr(e: &Expr, widths: &HashMap<String, u8>) -> Option<u8> {
+    match e {
+        Expr::Var(n) => widths.get(n.as_str()).copied(),
+        Expr::Neg(a) | Expr::Abs(a) => infer_width_of_expr(a, widths),
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b)
+        | Expr::Div(a, b) | Expr::Mod(a, b) => {
+            let wa = infer_width_of_expr(a, widths);
+            let wb = infer_width_of_expr(b, widths);
+            match (wa, wb) {
+                (Some(x), Some(y)) => Some(x.max(y)),
+                (Some(x), None) | (None, Some(x)) => Some(x),
+                (None, None) => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 /// Two's-complement wrap of `v` to signed `width`-bit value.
@@ -501,19 +533,47 @@ pub fn eval_expr(e: &Expr, env: &Env, ctx: &mut Ctx) -> Result<Value> {
         Neg(a) => {
             let n = eval_expr_int(a, env, ctx)?;
             let raw = -n;
-            apply_rule(raw, ctx, None, "Neg").map(Value::Int)
+            match ctx.int_rule {
+                IntRule::Wrap => {
+                    let w = infer_width_of_expr(e, &ctx.widths)
+                        .ok_or_else(|| InterpError::WidthUnknown("Neg".into()))?;
+                    Ok(Value::Int(twos_wrap(raw, w)))
+                }
+                _ => apply_rule(raw, ctx, None, "Neg").map(Value::Int),
+            }
         }
         Add(a, b) => {
             let (x, y) = (eval_expr_int(a, env, ctx)?, eval_expr_int(b, env, ctx)?);
-            apply_rule(x + y, ctx, None, "Add").map(Value::Int)
+            match ctx.int_rule {
+                IntRule::Wrap => {
+                    let w = infer_width_of_expr(e, &ctx.widths)
+                        .ok_or_else(|| InterpError::WidthUnknown("Add".into()))?;
+                    Ok(Value::Int(twos_wrap(x + y, w)))
+                }
+                _ => apply_rule(x + y, ctx, None, "Add").map(Value::Int),
+            }
         }
         Sub(a, b) => {
             let (x, y) = (eval_expr_int(a, env, ctx)?, eval_expr_int(b, env, ctx)?);
-            apply_rule(x - y, ctx, None, "Sub").map(Value::Int)
+            match ctx.int_rule {
+                IntRule::Wrap => {
+                    let w = infer_width_of_expr(e, &ctx.widths)
+                        .ok_or_else(|| InterpError::WidthUnknown("Sub".into()))?;
+                    Ok(Value::Int(twos_wrap(x - y, w)))
+                }
+                _ => apply_rule(x - y, ctx, None, "Sub").map(Value::Int),
+            }
         }
         Mul(a, b) => {
             let (x, y) = (eval_expr_int(a, env, ctx)?, eval_expr_int(b, env, ctx)?);
-            apply_rule(x * y, ctx, None, "Mul").map(Value::Int)
+            match ctx.int_rule {
+                IntRule::Wrap => {
+                    let w = infer_width_of_expr(e, &ctx.widths)
+                        .ok_or_else(|| InterpError::WidthUnknown("Mul".into()))?;
+                    Ok(Value::Int(twos_wrap(x * y, w)))
+                }
+                _ => apply_rule(x * y, ctx, None, "Mul").map(Value::Int),
+            }
         }
         Div(a, b) => {
             if matches!(ctx.int_rule, IntRule::SafeInt) {
@@ -537,7 +597,14 @@ pub fn eval_expr(e: &Expr, env: &Env, ctx: &mut Ctx) -> Result<Value> {
                 }
             }
             let raw = match ctx.div_rule { DivRule::Floor => div_floor(&x, &y), DivRule::Trunc => div_trunc(&x, &y) };
-            Ok(Value::Int(raw))
+            match ctx.int_rule {
+                IntRule::Wrap => {
+                    let w = infer_width_of_expr(e, &ctx.widths)
+                        .ok_or_else(|| InterpError::WidthUnknown("Div".into()))?;
+                    Ok(Value::Int(twos_wrap(raw, w)))
+                }
+                _ => Ok(Value::Int(raw)),
+            }
         }
         Mod(a, b) => {
             if matches!(ctx.int_rule, IntRule::SafeInt) {
@@ -560,7 +627,14 @@ pub fn eval_expr(e: &Expr, env: &Env, ctx: &mut Ctx) -> Result<Value> {
                 }
             }
             let raw = match ctx.div_rule { DivRule::Floor => mod_floor(&x, &y), DivRule::Trunc => mod_trunc(&x, &y) };
-            Ok(Value::Int(raw))
+            match ctx.int_rule {
+                IntRule::Wrap => {
+                    let w = infer_width_of_expr(e, &ctx.widths)
+                        .ok_or_else(|| InterpError::WidthUnknown("Mod".into()))?;
+                    Ok(Value::Int(twos_wrap(raw, w)))
+                }
+                _ => Ok(Value::Int(raw)),
+            }
         }
         Abs(a) => {
             use num_traits::Signed;
@@ -1221,6 +1295,153 @@ mod tests {
         };
         let out = run(&f, args(&[1])).unwrap();
         assert_eq!(out, InterpOutcome::Unsupported("while-loop".into()));
+    }
+
+    // ── Wrap: If.cond with arithmetic — INT_MAX+1 wraps before comparison ───
+
+    fn wrap_if_add_lt_zero(lang: Lang) -> IlFunction {
+        // if (a + b) < 0 { r = 1 } else { r = 0 }; return r
+        // With a=INT_MAX, b=1 → a+b wraps to INT_MIN → INT_MIN < 0 → r=1
+        IlFunction {
+            name: "if_add_lt".into(), lang: lang.clone(),
+            int_rule: IntRule::Wrap, div_rule: DivRule::Trunc,
+            params:  vec![wv("a", 32), wv("b", 32)],
+            returns: vec![wv("r", 32)],
+            locals:  vec![],
+            body: vec![
+                Stmt::Assign(AssignStmt { lhs: "r".into(), rhs: Expr::IntLit(0) }),
+                Stmt::If(IfStmt {
+                    cond: Pred::Cmp {
+                        lhs: Expr::Add(Box::new(Expr::Var("a".into())), Box::new(Expr::Var("b".into()))),
+                        op:  CmpOp::Lt,
+                        rhs: Expr::IntLit(0),
+                    },
+                    then_: vec![Stmt::Assign(AssignStmt { lhs: "r".into(), rhs: Expr::IntLit(1) })],
+                    else_: vec![],
+                }),
+                Stmt::Return(ReturnStmt { values: vec![Expr::Var("r".into())] }),
+            ],
+            il_version: IL_VERSION,
+        }
+    }
+
+    #[test]
+    fn interp_go_if_add_wraps_before_cmp() {
+        let f = wrap_if_add_lt_zero(Lang::Go);
+        let max32 = BigInt::from(i32::MAX);
+        // INT_MAX + 1 → wraps to INT_MIN → INT_MIN < 0 → branch taken → r=1
+        let out = run(&f, vec![Value::Int(max32), Value::Int(BigInt::one())]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::one())]));
+        // 1 + 1 = 2 → not < 0 → r=0
+        let ok = run(&f, vec![Value::Int(BigInt::one()), Value::Int(BigInt::one())]).unwrap();
+        assert_eq!(ok, InterpOutcome::Returned(vec![Value::Int(BigInt::zero())]));
+    }
+
+    #[test]
+    fn interp_java_if_add_wraps_before_cmp() {
+        let f = wrap_if_add_lt_zero(Lang::Java);
+        let max32 = BigInt::from(i32::MAX);
+        let out = run(&f, vec![Value::Int(max32), Value::Int(BigInt::one())]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::one())]));
+    }
+
+    // ── Wrap: Check.pred with arithmetic — INT_MAX+1 wraps before ≠ 0 check ─
+
+    fn wrap_check_add_ne_zero(lang: Lang) -> IlFunction {
+        // Check((a+b) != 0); return a+b
+        // a=INT_MAX, b=1 → a+b wraps to INT_MIN → INT_MIN != 0 → Check passes
+        IlFunction {
+            name: "chk_add_ne".into(), lang: lang.clone(),
+            int_rule: IntRule::Wrap, div_rule: DivRule::Trunc,
+            params:  vec![wv("a", 32), wv("b", 32)],
+            returns: vec![wv("r", 32)],
+            locals:  vec![],
+            body: vec![
+                Stmt::Check(CheckStmt {
+                    pred: Pred::Cmp {
+                        lhs: Expr::Add(Box::new(Expr::Var("a".into())), Box::new(Expr::Var("b".into()))),
+                        op:  CmpOp::Ne,
+                        rhs: Expr::IntLit(0),
+                    },
+                    label: "nonzero".into(),
+                }),
+                Stmt::Assign(AssignStmt { lhs: "r".into(),
+                    rhs: Expr::Add(Box::new(Expr::Var("a".into())), Box::new(Expr::Var("b".into()))) }),
+                Stmt::Return(ReturnStmt { values: vec![Expr::Var("r".into())] }),
+            ],
+            il_version: IL_VERSION,
+        }
+    }
+
+    #[test]
+    fn interp_go_check_add_wraps_ne_zero() {
+        let f = wrap_check_add_ne_zero(Lang::Go);
+        let max32 = BigInt::from(i32::MAX);
+        let min32 = BigInt::from(i32::MIN);
+        // INT_MAX+1 wraps to INT_MIN; INT_MIN != 0 → Check passes; r = INT_MIN
+        let out = run(&f, vec![Value::Int(max32), Value::Int(BigInt::one())]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(min32)]));
+        // -1 + 1 = 0 → Check fails → Refuted
+        let refuted = run(&f, vec![Value::Int(BigInt::from(-1i64)), Value::Int(BigInt::one())]).unwrap();
+        assert!(matches!(refuted, InterpOutcome::Refuted { label, .. } if label == "nonzero"));
+    }
+
+    #[test]
+    fn interp_java_check_add_wraps_ne_zero() {
+        let f = wrap_check_add_ne_zero(Lang::Java);
+        let max32 = BigInt::from(i32::MAX);
+        let min32 = BigInt::from(i32::MIN);
+        let out = run(&f, vec![Value::Int(max32), Value::Int(BigInt::one())]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(min32)]));
+    }
+
+    // ── Wrap: Loop.end is an arithmetic expr — wraps before iteration count ─
+
+    fn wrap_loop_end_add(lang: Lang) -> IlFunction {
+        // s = 0; for i in [0, a+b): s = s + 1; return s
+        // a=INT_MAX, b=1 → end = INT_MIN → [0, INT_MIN) has 0 iterations
+        IlFunction {
+            name: "loop_end_add".into(), lang: lang.clone(),
+            int_rule: IntRule::Wrap, div_rule: DivRule::Trunc,
+            params:  vec![wv("a", 32), wv("b", 32)],
+            returns: vec![wv("s", 32)],
+            locals:  vec![],
+            body: vec![
+                Stmt::Assign(AssignStmt { lhs: "s".into(), rhs: Expr::IntLit(0) }),
+                Stmt::Loop(LoopStmt {
+                    var:       "i".into(),
+                    start:     Expr::IntLit(0),
+                    end:       Expr::Add(Box::new(Expr::Var("a".into())), Box::new(Expr::Var("b".into()))),
+                    inclusive: false,
+                    body: vec![Stmt::Assign(AssignStmt {
+                        lhs: "s".into(),
+                        rhs: Expr::Add(Box::new(Expr::Var("s".into())), Box::new(Expr::IntLit(1))),
+                    })],
+                }),
+                Stmt::Return(ReturnStmt { values: vec![Expr::Var("s".into())] }),
+            ],
+            il_version: IL_VERSION,
+        }
+    }
+
+    #[test]
+    fn interp_go_loop_end_wraps_zero_iterations() {
+        let f = wrap_loop_end_add(Lang::Go);
+        let max32 = BigInt::from(i32::MAX);
+        // end = INT_MAX+1 wraps to INT_MIN; [0, INT_MIN) → 0 iterations
+        let out = run(&f, vec![Value::Int(max32), Value::Int(BigInt::one())]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::zero())]));
+        // end = 3 → [0,3) = 3 iterations
+        let ok = run(&f, vec![Value::Int(BigInt::from(2i64)), Value::Int(BigInt::one())]).unwrap();
+        assert_eq!(ok, InterpOutcome::Returned(vec![Value::Int(BigInt::from(3i64))]));
+    }
+
+    #[test]
+    fn interp_java_loop_end_wraps_zero_iterations() {
+        let f = wrap_loop_end_add(Lang::Java);
+        let max32 = BigInt::from(i32::MAX);
+        let out = run(&f, vec![Value::Int(max32), Value::Int(BigInt::one())]).unwrap();
+        assert_eq!(out, InterpOutcome::Returned(vec![Value::Int(BigInt::zero())]));
     }
 
     // ── Loop sum ──────────────────────────────────────────────────────────

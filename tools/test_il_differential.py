@@ -420,6 +420,48 @@ def cases_go():
                 asgn("r", div_(var("a"), var("b"))),
                 ret("r")]),
          [(min32, -1), (-7, 2), (7, -2)]),
+
+        # If.cond: (a+b)<0 — INT_MAX+1 must wrap to INT_MIN before comparison
+        ("go_if_add_wraps_lt",
+         "var a, b int32 = int32(_args[0]), int32(_args[1])\n"
+         "r := int32(0)\n"
+         "if a+b < 0 { r = 1 }\n"
+         "fmt.Println(r)",
+         il_fn("if_add_lt", "go", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("a",32),wv("b",32)], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"If": {"cond": cmp(add(var("a"),var("b")), "Lt", lit(0)),
+                        "then": [asgn("r", lit(1))], "else": []}},
+                ret("r")]),
+         [(max32, 1), (1, 1), (0, 0), (min32, -1)]),
+
+        # Check.pred: (a+b)!=0 — INT_MAX+1 wraps to INT_MIN (non-zero) → Check passes
+        ("go_check_add_wraps_ne",
+         "var a, b int32 = int32(_args[0]), int32(_args[1])\n"
+         "if a+b == 0 { panic(\"zero\") }\n"
+         "fmt.Println(a+b)",
+         il_fn("chk_add_ne", "go", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("a",32),wv("b",32)], [wv("r",32)],
+               [chk(cmp(add(var("a"),var("b")), "Ne", lit(0)), "nonzero"),
+                asgn("r", add(var("a"),var("b"))),
+                ret("r")]),
+         [(max32, 1), (1, 1), (-1, 1)]),
+
+        # Loop.end: a+b wraps — INT_MAX+1 gives INT_MIN upper bound → 0 iterations
+        ("go_loop_end_wraps",
+         "var a, b int32 = int32(_args[0]), int32(_args[1])\n"
+         "s := int32(0)\n"
+         "for i := int32(0); i < a+b; i++ { s++ }\n"
+         "fmt.Println(s)",
+         il_fn("loop_end_add", "go", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("a",32),wv("b",32)], [wv("s",32)],
+               [asgn("s", lit(0)),
+                {"Loop": {"var": "i", "start": lit(0),
+                          "end": add(var("a"),var("b")),
+                          "inclusive": False,
+                          "body": [asgn("s", add(var("s"), lit(1)))]}},
+                ret("s")]),
+         [(max32, 1), (2, 1), (0, 3)]),
     ]
 
 def cases_java():
@@ -447,7 +489,7 @@ def cases_java():
                [asgn("r", neg(var("a"))), ret("r")]),
          [(min32,), (1,), (-1,)]),
 
-        # INT_MIN / -1 wraps in Java (ArithmeticException? No — Java wraps silently)
+        # INT_MIN / -1 wraps in Java (Java wraps silently, no exception)
         ("java_int_min_div_minus_one",
          "int a=(int)_args[0],b=(int)_args[1];\n"
          "if(b==0){System.out.println(\"EXC\");return;}\n"
@@ -458,6 +500,45 @@ def cases_java():
                 asgn("r", div_(var("a"), var("b"))),
                 ret("r")]),
          [(min32, -1), (-7, 2), (7, -2)]),
+
+        # If.cond: (a+b)<0 — INT_MAX+1 must wrap to INT_MIN before comparison
+        ("java_if_add_wraps_lt",
+         "int a=(int)_args[0],b=(int)_args[1];\n"
+         "int r=0; if(a+b<0){r=1;} System.out.println(r);",
+         il_fn("if_add_lt", "java", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("a",32),wv("b",32)], [wv("r",32)],
+               [asgn("r", lit(0)),
+                {"If": {"cond": cmp(add(var("a"),var("b")), "Lt", lit(0)),
+                        "then": [asgn("r", lit(1))], "else": []}},
+                ret("r")]),
+         [(max32, 1), (1, 1), (0, 0), (min32, -1)]),
+
+        # Check.pred: (a+b)!=0 — INT_MAX+1 wraps to INT_MIN (non-zero) → Check passes
+        ("java_check_add_wraps_ne",
+         "int a=(int)_args[0],b=(int)_args[1];\n"
+         "if(a+b==0){System.exit(1);}\n"
+         "System.out.println(a+b);",
+         il_fn("chk_add_ne", "java", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("a",32),wv("b",32)], [wv("r",32)],
+               [chk(cmp(add(var("a"),var("b")), "Ne", lit(0)), "nonzero"),
+                asgn("r", add(var("a"),var("b"))),
+                ret("r")]),
+         [(max32, 1), (1, 1), (-1, 1)]),
+
+        # Loop.end: a+b wraps — INT_MAX+1 gives INT_MIN upper bound → 0 iterations
+        ("java_loop_end_wraps",
+         "int a=(int)_args[0],b=(int)_args[1],s=0;\n"
+         "for(int i=0;i<a+b;i++){s++;}\n"
+         "System.out.println(s);",
+         il_fn("loop_end_add", "java", {"kind":"wrap"}, {"kind":"trunc"},
+               [wv("a",32),wv("b",32)], [wv("s",32)],
+               [asgn("s", lit(0)),
+                {"Loop": {"var": "i", "start": lit(0),
+                          "end": add(var("a"),var("b")),
+                          "inclusive": False,
+                          "body": [asgn("s", add(var("s"), lit(1)))]}},
+                ret("s")]),
+         [(max32, 1), (2, 1), (0, 3)]),
     ]
 
 def cases_c():
