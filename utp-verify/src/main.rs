@@ -558,6 +558,7 @@ fn main() -> Result<()> {
         }
         Commands::IlRun { spec, args, output } => {
             use il::interp::{run as il_run, Value, InterpOutcome};
+            use num_bigint::BigInt;
             let json = std::fs::read_to_string(&spec)
                 .map_err(|e| anyhow::anyhow!("Cannot read {}: {}", spec, e))?;
             let func: il::IlFunction = serde_json::from_str(&json)
@@ -566,14 +567,14 @@ fn main() -> Result<()> {
                 for e in &errs { eprintln!("validation: {}", e); }
                 std::process::exit(2);
             }
-            // Parse comma-separated integer arguments
+            // Parse comma-separated arbitrary-precision integer arguments.
             let arg_vals: Vec<Value> = if args.trim().is_empty() {
                 vec![]
             } else {
                 args.split(',').enumerate()
-                    .map(|(i, s)| s.trim().parse::<i64>()
-                        .map(|n| Value::Int(n as i128))
-                        .map_err(|_| anyhow::anyhow!("arg[{}] '{}' is not an integer", i, s.trim())))
+                    .map(|(i, s)| s.trim().parse::<BigInt>()
+                        .map(Value::Int)
+                        .map_err(|_| anyhow::anyhow!("arg[{}] '{}' is not a decimal integer", i, s.trim())))
                     .collect::<anyhow::Result<Vec<_>>>()?
             };
             match il_run(&func, arg_vals) {
@@ -585,20 +586,17 @@ fn main() -> Result<()> {
                     match &outcome {
                         InterpOutcome::Returned(vals) => {
                             if output == "json" {
+                                // Output integers as decimal strings to avoid
+                                // JSON number precision loss on large values.
                                 let vs: Vec<serde_json::Value> = vals.iter().map(|v| match v {
-                                    Value::Int(n) => serde_json::json!(n),
+                                    Value::Int(n) => serde_json::Value::String(n.to_str_radix(10)),
                                     Value::Bool(b) => serde_json::json!(b),
-                                    Value::Str(s) => serde_json::json!(s),
-                                    Value::Seq(_) => serde_json::json!("[seq]"),
+                                    Value::Str(s)  => serde_json::json!(s),
+                                    Value::Seq(_)  => serde_json::json!("[seq]"),
                                 }).collect();
                                 println!("{}", serde_json::json!({"status":"returned","values":vs}));
                             } else {
-                                let strs: Vec<String> = vals.iter().map(|v| match v {
-                                    Value::Int(n) => n.to_string(),
-                                    Value::Bool(b) => b.to_string(),
-                                    Value::Str(s) => format!("{:?}", s),
-                                    Value::Seq(v) => format!("[{}]", v.len()),
-                                }).collect();
+                                let strs: Vec<String> = vals.iter().map(|v| v.to_display()).collect();
                                 println!("returned: {}", strs.join(", "));
                             }
                         }

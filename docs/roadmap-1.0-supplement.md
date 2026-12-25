@@ -476,7 +476,7 @@ C06、C07 在阶段 1 可用固定上限完全展开；上限覆盖规约允许�
 | B2-loop-self | 完成 | （本次）| py/ts：`s += s` 在 for 循环体内抛 TranslationError（DX2 自引用累积）；`loop_double` → rejected(ok) | 防止未声明变量 E4 |
 | B4b | 完成 | （本次）| `tools/test_differential_2.py` 加入仓库并入 CI；py 8 match + 11 rejected(ok)，ts 7 match + 15 rejected(ok)，WRONG/OTHER = 0 | 覆盖整数条件、自引用累积等新用例 |
 | P1-1 | 完成 | （本次）| `cargo test` → 125/125；`cargo test --features z3_integration` → 146/146（含 83 个 IL 测试） | `docs/utp-il.md` + `utp-verify/src/il/mod.rs`；类型/编解码/路径敏感守卫（含赋值与循环作废）/BigLit 十进制字符串校验全部落地 |
-| P1-2 | 完成 | （本次）| `cargo test` → 137/137；`cargo test --features z3_integration` → 158/158（含 12 个解释器测试）；差分：match=38 rejected_ok=4 mismatch=0 | `utp-verify/src/il/interp.rs`；bigint/wrap/safe_int/checked_c 四规则，floor/trunc 两种除法；Check 失败→Refuted，Unsupported→UNSUPPORTED；CLI `il-run`；P1-11 差分框架 `tools/test_il_differential.py`（默认关闭） |
+| P1-2 | 完成（rev）| （本次）| `cargo test` → 146/146；`cargo test --features z3_integration` → 167/167（含 21 个解释器测试）；差分（真实 Python/Go/Java/gcc/Node 对照）→ match=36 rejected_ok=5 mismatch=0 | `utp-verify/src/il/interp.rs` 任意精度重写（num-bigint，BigInt 载体，无 i128 截断）；wrap 按 Assign/Return 槽位声明宽度回绕（宽度缺失即 WidthUnknown 报错，无默认 64）；checked_c 的 INT_MIN ÷ −1 与 INT_MIN % −1（字面量或变量除数）一律 Refuted；CLI `il-run` 参数与输出按十进制字符串，2^124 可打印 |
 | P1-3 | 未开始 | — | — | 可并行；语义文档完成后停下送审 |
 | P1-4 | 未开始 | — | — | 依赖 P1-2 |
 | P1-5 | 未开始 | — | — | Python 前端，ast 重写 |
@@ -485,7 +485,7 @@ C06、C07 在阶段 1 可用固定上限完全展开；上限覆盖规约允许�
 | P1-8 | 未开始 | — | — | Java 前端 |
 | P1-9 | 未开始 | — | — | C 前端 |
 | P1-10 | 未开始 | — | — | 依赖 P1-2、P1-4 及至少一个前端 |
-| P1-11 | 未开始 | — | — | P1-2 完成后立即建立；逐前端运行 |
+| P1-11 | 完成（框架）| （本次）| `python tools/test_il_differential.py . ` → match=36 rejected_ok=5 mismatch=0（Python/Go/Java/gcc/Node 真实运行；Windows Job 内存限制） | `tools/test_il_differential.py`；默认关闭；Windows Job Object 内存限制（无法应用则拒绝运行）；找不到 release 二进制即 FAIL；不会 SKIP 后返回 0 |
 | P1-12 | 未开始 | — | — | 依赖 P1-11 |
 
 **已知限制（阶段 1 前适用）**
